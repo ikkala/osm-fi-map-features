@@ -1,0 +1,120 @@
+// The bare ground under bridges. The elevation model has no ground under a deck, only the gap spanned from the ground
+// around, which takes in the embankments and abutments at the bridge's ends: a hump under the deck, which a way
+// passing under it would lie on, and which reaches a little past the deck's sides. Under a bridge the ground is
+// spanned across it instead, square to its way, from the model's ground on either side, past the bridges beside it;
+// where the model's is lower, it stays.
+import { indexBoxes, pointInPolygon, type Point, type Rect } from "./geometry.ts";
+import type { HeightAt } from "./ground.ts";
+import { bounds, type BridgeOutline } from "./osm.ts";
+import { DECK_EDGE_M, isRoad, widthOf, type Way } from "./ways.ts";
+
+/** The model's span of a bridge's gap reaches this far (m) past the deck's sides */
+export const GAP_EDGE_M = 2;
+/** The ground beside a bridge is looked for this far out at most (m), at these steps */
+const BESIDE_M = 60;
+const LOOK_STEP_M = 0.5;
+
+interface Span {
+  a: Point;
+  /** Unit vector along the segment, its length, and how far across it the gap reaches */
+  ue: number;
+  un: number;
+  length: number;
+  half: number;
+  /** Its way's points between segments, where the gap reaches round the joint */
+  joint: boolean;
+}
+
+/**
+ * The ground under the bridges (ways with `bridge`, not boardwalks, which lie on the ground) and under their outlines
+ * with a bridge way in them: spanned across from the ground on either side, `below` elsewhere
+ */
+export function bareUnderBridges(ways: readonly Way[], outlines: readonly BridgeOutline[], below: HeightAt): HeightAt {
+  const spans: Span[] = [];
+  for (const way of ways) {
+    if (!way.bridge || (isRoad(way) && way.boardwalk) || way.line.length < 2) {
+      continue;
+    }
+    const half = widthOf(way) / 2 + DECK_EDGE_M + GAP_EDGE_M;
+    way.line.slice(1).forEach((b, i) => {
+      const a = way.line[i];
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (length > 1e-6) {
+        spans.push({ a, ue: (b[0] - a[0]) / length, un: (b[1] - a[1]) / length, length, half, joint: i > 0 });
+      }
+    });
+  }
+  if (spans.length === 0) {
+    return below;
+  }
+  const boxOf = ({ a, ue, un, length, half }: Span): Rect => {
+    const box = bounds([a, [a[0] + ue * length, a[1] + un * length]]);
+    return { minX: box.minX - half, minY: box.minY - half, maxX: box.maxX + half, maxY: box.maxY + half };
+  };
+  // an outline's gap goes across its bridge ways
+  const decks = outlines
+    .map((o) => ({ polygon: o.polygon, box: bounds(o.polygon.outer), spans: spans.filter(({ a }) => pointInPolygon(a, o.polygon)) }))
+    .filter((deck) => deck.spans.length > 0);
+  const boxes = [...spans.map(boxOf), ...decks.map(({ box }) => box)];
+  const near = indexBoxes(boxes, bounds(boxes.flatMap((r): Point[] => [[r.minX, r.minY], [r.maxX, r.maxY]])));
+  const across = (span: Span, [e, n]: Point) => {
+    const t = (e - span.a[0]) * span.ue + (n - span.a[1]) * span.un;
+    return { t, off: (n - span.a[1]) * span.ue - (e - span.a[0]) * span.un };
+  };
+  const inSpan = (span: Span, p: Point) => {
+    const { t, off } = across(span, p);
+    return (t >= 0 && t <= span.length && Math.abs(off) <= span.half) || (span.joint && Math.hypot(p[0] - span.a[0], p[1] - span.a[1]) <= span.half);
+  };
+  const under = (p: Point) =>
+    near({ minX: p[0], minY: p[1], maxX: p[0], maxY: p[1] }).some((i) =>
+      i < spans.length ? inSpan(spans[i], p) : pointInPolygon(p, decks[i - spans.length].polygon),
+    );
+  return (e, n) => {
+    const h = below(e, n);
+    const p: Point = [e, n];
+    if (h === undefined) {
+      return h;
+    }
+    // the way of the nearest bridge over the point gives the gap's direction
+    let nearest: Span | undefined;
+    let distance = Infinity;
+    let inside = false;
+    const candidates = new Set<Span>();
+    for (const i of near({ minX: e, minY: n, maxX: e, maxY: n })) {
+      if (i < spans.length) {
+        candidates.add(spans[i]);
+        inside ||= inSpan(spans[i], p);
+      } else if (pointInPolygon(p, decks[i - spans.length].polygon)) {
+        inside = true;
+        decks[i - spans.length].spans.forEach((span) => candidates.add(span));
+      }
+    }
+    for (const span of candidates) {
+      const { t, off } = across(span, p);
+      const d = t >= 0 && t <= span.length ? Math.abs(off) : Math.hypot(e - span.a[0], n - span.a[1]);
+      if (d < distance) {
+        nearest = span;
+        distance = d;
+      }
+    }
+    if (!inside || !nearest) {
+      return h;
+    }
+    const [ue, un] = [-nearest.un, nearest.ue];
+    const side = (sign: number) => {
+      for (let d = LOOK_STEP_M; d <= BESIDE_M; d += LOOK_STEP_M) {
+        const q: Point = [e + ue * sign * d, n + un * sign * d];
+        if (!under(q)) {
+          const height = below(...q);
+          return height === undefined ? undefined : { d, height };
+        }
+      }
+      return undefined;
+    };
+    const [left, right] = [side(1), side(-1)];
+    if (!left || !right) {
+      return h;
+    }
+    return Math.min(h, right.height + ((left.height - right.height) * right.d) / (left.d + right.d));
+  };
+}

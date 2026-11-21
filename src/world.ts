@@ -7,6 +7,7 @@ import { applyAges } from "./ages.ts";
 import { applyRegister, BUILDING_REGISTER_ATTRIBUTION, fetchBuildingRegister } from "./buildingRegister.ts";
 import { leaveOutOnDecks, openBarriers } from "./barriers.ts";
 import { MAX_PLINTH_M, setBuildingBases } from "./bases.ts";
+import { bareUnderBridges } from "./bareGround.ts";
 import { inheritFromOutlines } from "./buildingParts.ts";
 import { buildingSteps } from "./buildingSteps.ts";
 import { setBridgeDecks } from "./bridges.ts";
@@ -100,6 +101,13 @@ export function osmWorld(elements: OsmElement[], origin: GeoPoint, logger: Logge
     barrier.line = simplifyLine(barrier.line, LINE_TOLERANCE_M);
   }
   return world;
+}
+
+/** The bare ground under the bridges, where the elevation model has none (the ground's bare layer) */
+export function bareStage(world: OsmWorld, ground: Ground, logger: Logger): void {
+  const ways = [...world.features.roads, ...world.features.rails];
+  ground.lay("bare", (below) => bareUnderBridges(ways, world.bridgeOutlines, below));
+  logger.log(`${ways.filter((w) => w.bridge).length} bridge ways with the ground spanned across under them`);
 }
 
 /** The ground stepped at the retaining walls and at the edges flights of steps climb (its walls and flights layers) */
