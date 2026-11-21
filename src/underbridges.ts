@@ -2,6 +2,7 @@
 // ground there (bareGround.ts), often has too little room under the deck. The deck stays straight; the way goes down
 // into a cut under it instead, ramping down to the floor the room needs, and up again.
 import { deckAt } from "./bridges.ts";
+import { DeckIndex } from "./deckIndex.ts";
 import { distanceToSegment, indexBoxes, MinHeap, pointInPolygon, pointKey, type Point, type Rect } from "./geometry.ts";
 import { bounds, type BridgeDeck, type BridgeOutline } from "./osm.ts";
 import { DECK_EDGE_M, DECK_THICKNESS_M, GRADE, isRoad, LEAST_CLEARANCE_M, MIN_CLEARANCE_M, TRAM_CUT_CLEARANCE_M, TRAMWAYS, userOf, widthOf, type Way } from "./ways.ts";
@@ -14,122 +15,9 @@ const FLOOR_TOLERANCE_M = 0.02;
 /** A cut goes no deeper than this (m). Where the room needs more, the way goes down this far if that leaves it
  * LEAST_CLEARANCE_M, else it is left as it is */
 const MAX_DEPTH_M = 3;
-/** The cut's bottom reaches this far (m) past a deck's edge */
-const BOTTOM_SIDE_M = 1;
 /** A way is looked at this often (m), and lowered by less than this (m) not at all */
 const SAMPLE_M = 1;
 const MIN_DEPTH_M = 0.05;
-/** An outline's deck is the nearest bridge way's within this far (m) */
-const OUTLINE_REACH_M = 30;
-
-/**
- * The deck over a point of a way on a layer (and its bridge's id): a bridge's within its width, or its outline's. With
- * the outlines' decks as built (setOutlineDecks), an outline's is theirs where they are over the point, the lower of it
- * and a bridge's there, and none where they leave the outline open; else the nearest bridge way's in the outline.
- */
-export function decksOver(bridges: Way[], outlines: BridgeOutline[], decks?: BridgeDeck[]): (p: Point, layer: number) => { deck: number; osm: string } | undefined {
-  const built = decks && builtDeckAt(decks);
-  const spans = bridges
-    .filter((b) => b.bridge && b.deck && b.line.length >= 2)
-    .map((b) => ({ osm: b.osm, line: b.line, deck: b.deck ?? [], box: bounds(b.line), half: widthOf(b) / 2 + DECK_EDGE_M, layer: Math.max(b.layer, 1) }));
-  const shapes = outlines.map((o) => ({ polygon: o.polygon, box: bounds(o.polygon.outer) }));
-  const reaches = spans.map(({ box }) => ({ minX: box.minX - OUTLINE_REACH_M, minY: box.minY - OUTLINE_REACH_M, maxX: box.maxX + OUTLINE_REACH_M, maxY: box.maxY + OUTLINE_REACH_M }));
-  const near = indexBoxes(reaches, bounds(reaches.flatMap((r): Point[] => [[r.minX, r.minY], [r.maxX, r.maxY]])));
-  return ([e, n], layer) => {
-    let nearest: { d: number; deck: number; osm: string } | undefined;
-    for (const index of near({ minX: e, minY: n, maxX: e, maxY: n })) {
-      const span = spans[index];
-      if (span.layer <= layer || e < span.box.minX - OUTLINE_REACH_M || e > span.box.maxX + OUTLINE_REACH_M || n < span.box.minY - OUTLINE_REACH_M || n > span.box.maxY + OUTLINE_REACH_M) {
-        continue;
-      }
-      for (let i = 0; i + 1 < span.line.length; i++) {
-        const d = distanceToSegment([e, n], span.line[i], span.line[i + 1]) - span.half - BOTTOM_SIDE_M;
-        if (!nearest || d < nearest.d) {
-          nearest = { d, deck: deckAt(span.line, span.deck, [e, n]), osm: span.osm };
-        }
-      }
-    }
-    const within = nearest && nearest.d <= 0 ? nearest : undefined;
-    if (built) {
-      // an outline's deck is over ways under its layer, as a bridge's is
-      const piece = layer < 1 ? built([e, n]) : undefined;
-      return piece && (!within || piece.deck < within.deck) ? piece : within;
-    }
-    if (!nearest || nearest.d > OUTLINE_REACH_M) {
-      return undefined;
-    }
-    if (within) {
-      return within;
-    }
-    const inOutline = shapes.some(({ polygon, box }) => e >= box.minX && e <= box.maxX && n >= box.minY && n <= box.maxY && pointInPolygon([e, n], polygon));
-    return inOutline ? nearest : undefined;
-  };
-}
-
-/** The lowest of the decks' triangles over a point, at its height there (and its outline's id) */
-function builtDeckAt(decks: BridgeDeck[]): (p: Point) => { deck: number; osm: string } | undefined {
-  const triangles = decks.flatMap((d) => {
-    const found: { osm: string; corners: Point[]; heights: number[]; box: Rect }[] = [];
-    for (let i = 0; i + 2 < d.triangles.length; i += 3) {
-      const ks = [d.triangles[i], d.triangles[i + 1], d.triangles[i + 2]];
-      const corners = ks.map((k) => d.vertices[k]);
-      found.push({ osm: d.osm, corners, heights: ks.map((k) => d.heights[k]), box: bounds(corners) });
-    }
-    return found;
-  });
-  if (triangles.length === 0) {
-    return () => undefined;
-  }
-  const near = indexBoxes(
-    triangles.map((t) => t.box),
-    bounds(triangles.flatMap((t) => t.corners)),
-  );
-  return ([e, n]) => {
-    let lowest: { deck: number; osm: string } | undefined;
-    for (const index of near({ minX: e, minY: n, maxX: e, maxY: n })) {
-      const { corners, heights, osm } = triangles[index];
-      const [[ax, ay], [bx, by], [cx, cy]] = corners;
-      const area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
-      if (Math.abs(area) < 1e-9) {
-        continue;
-      }
-      // barycentric weights of b and c; inside where all three are at least 0
-      const wb = ((e - ax) * (cy - ay) - (cx - ax) * (n - ay)) / area;
-      const wc = ((bx - ax) * (n - ay) - (e - ax) * (by - ay)) / area;
-      const wa = 1 - wb - wc;
-      if (wa < -1e-9 || wb < -1e-9 || wc < -1e-9) {
-        continue;
-      }
-      const deck = wa * heights[0] + wb * heights[1] + wc * heights[2];
-      if (!lowest || deck < lowest.deck) {
-        lowest = { deck, osm };
-      }
-    }
-    return lowest;
-  };
-}
-
-/**
- * Whether a point is under a bridge (within its way's width, or in its outline with a bridge way in it), where the
- * elevation model has no ground
- */
-export function underBridges(bridges: Way[], outlines: BridgeOutline[]): (p: Point) => boolean {
-  const spans = bridges
-    .filter((b) => b.bridge && b.line.length >= 2)
-    .map((b) => ({ line: b.line, box: bounds(b.line), half: widthOf(b) / 2 + DECK_EDGE_M }));
-  const shapes = outlines
-    .map((o) => ({ polygon: o.polygon, box: bounds(o.polygon.outer) }))
-    .filter(({ polygon }) => spans.some(({ line }) => line.some((p) => pointInPolygon(p, polygon))));
-  return ([e, n]) =>
-    spans.some(
-      ({ line, box, half }) =>
-        e >= box.minX - half &&
-        e <= box.maxX + half &&
-        n >= box.minY - half &&
-        n <= box.maxY + half &&
-        line.some((a, i) => i + 1 < line.length && distanceToSegment([e, n], a, line[i + 1]) <= half),
-    ) || shapes.some(({ polygon, box }) => e >= box.minX && e <= box.maxX && n >= box.minY && n <= box.maxY && pointInPolygon([e, n], polygon));
-}
 
 /**
  * The highest a tramway's bed may be at a point under a deck, leaving a tram its room: under the decks of the bridges
@@ -142,9 +30,9 @@ export function tramBedCeiling(
   outlines: BridgeOutline[],
   heightAt: (e: number, n: number) => number | undefined,
 ): (p: Point, layer: number) => number | undefined {
-  const over = decksOver(bridges.filter((b) => !TRAMWAYS.has(b.kind)), outlines);
+  const decks = new DeckIndex(bridges.filter((b) => !TRAMWAYS.has(b.kind)), outlines);
   return (p, layer) => {
-    const deck = over(p, layer);
+    const deck = decks.over(p, layer);
     const ground = heightAt(...p);
     if (!deck || ground === undefined) {
       return undefined;
@@ -162,7 +50,7 @@ export function tramBedCeiling(
  * them all, so that paths meeting under a bridge stay joined. A cut is left out where MAX_DEPTH_M would leave less
  * than LEAST_CLEARANCE_M, where a way ends in it, and where another way meets it (of another kind or layer, a bridge or a
  * way on one, or one of `others`: a junction or a level crossing, which would be left over it); so are the bridges
- * themselves and the ways on them. An outline's deck is the one built (decks), where given (decksOver). Returns how
+ * themselves and the ways on them. An outline's deck is the one built (decks), where given (DeckIndex). Returns how
  * many cuts; the OSM ids of the bridges over them go into `over` (a cut may tell of a bridge's ends too low in the
  * model).
  */
@@ -175,7 +63,8 @@ export function lowerUnderBridges<T extends Way>(
   others: Way[] = ways,
   decks?: BridgeDeck[],
 ): number {
-  const deckOver = decksOver(bridges, outlines, decks);
+  const index = new DeckIndex(bridges, outlines, decks);
+  const deckOver = (p: Point, layer: number) => index.over(p, layer);
   const eligible = ways.filter((w) => !w.bridge && !w.tunnel && !w.deck && !w.floor && !w.lid && w.line.length >= 2);
   // each way's samples, every SAMPLE_M along it and at its points, and which point a sample is (-1: none)
   const lines = eligible.map((way) => {

@@ -10,6 +10,7 @@ import { applyRegister, BUILDING_REGISTER_ATTRIBUTION, fetchBuildingRegister } f
 import { leaveOutOnDecks, openBarriers } from "./barriers.ts";
 import { MAX_PLINTH_M, setBuildingBases } from "./bases.ts";
 import { bareUnderBridges } from "./bareGround.ts";
+import { DeckIndex } from "./deckIndex.ts";
 import { inheritFromOutlines } from "./buildingParts.ts";
 import { buildingSteps } from "./buildingSteps.ts";
 import { setBridgeDecks } from "./bridges.ts";
@@ -48,7 +49,7 @@ import { placeStreetNodes } from "./streets.ts";
 import { setTrackBeds } from "./trackbeds.ts";
 import { fetchTreeRegister, type RegisterTree, type TreeRegisterSource } from "./treeRegister.ts";
 import { fitRoomsUnderDecks, openPortals, portalWallsAt, raiseToWalls, setTunnelFloors, setTunnelRooms, uncoverAtGrade } from "./tunnels.ts";
-import { decksOver, lowerUnderBridges, tramBedCeiling, underBridges } from "./underbridges.ts";
+import { lowerUnderBridges, tramBedCeiling } from "./underbridges.ts";
 import { parseWaterways, setWaterLevels, waterwayQuery, type WaterLevels } from "./waterways.ts";
 import { GRADE, isRoad, userOf, type Way } from "./ways.ts";
 import { assignWindows } from "./windows.ts";
@@ -188,9 +189,8 @@ export function tunnelStage(world: OsmWorld, spanned: Spanned, knownFloors: { p:
   const { features, bridgeOutlines, levels } = world;
   const { ground } = spanned;
   const heightAt = ground.at("flights");
-  const ways = [...features.roads, ...features.rails];
-  const decks = decksOver(ways.filter((w) => w.bridge && w.deck), bridgeOutlines);
-  const tunnels = setTunnelFloors(features, heightAt, levels, underBridges(ways, bridgeOutlines), knownFloors, decks);
+  const decks = new DeckIndex([...features.roads, ...features.rails], bridgeOutlines);
+  const tunnels = setTunnelFloors(features, heightAt, levels, (p) => decks.under(p), knownFloors, (p, layer) => decks.over(p, layer));
   logger.log(`${tunnels.floors} tunnel ways under hills and lakes get floors, ${tunnels.ramps} ways out of their portals ramps, ${tunnels.walls.length} stretches of ground raised over portals`);
   if (knownFloors.length > 0) {
     logger.log(`${tunnels.known} of ${knownFloors.length} known tunnel floors on a tunnel`);
@@ -241,7 +241,8 @@ export function deckStage(world: OsmWorld, tunnelled: Tunnelled, logger: Logger)
     lowerUnderBridges(features.roads, bridges, bridgeOutlines, heightAt, over, features.rails, features.bridgeDecks) +
     lowerUnderBridges(features.rails, bridges, bridgeOutlines, heightAt, over, features.roads, features.bridgeDecks);
   logger.log(`${cuts} ways lowered into cuts under ${over.size} bridges too low over them (their ends may be too low): ${[...over].join(", ")}`);
-  logger.log(`${fitRoomsUnderDecks(features.roads, decksOver(bridges, bridgeOutlines, features.bridgeDecks))} tunnels under bridges' decks get a lower room`);
+  const built = new DeckIndex(bridges, bridgeOutlines, features.bridgeDecks);
+  logger.log(`${fitRoomsUnderDecks(features.roads, (p, layer) => built.over(p, layer))} tunnels under bridges' decks get a lower room`);
   return { bridges };
 }
 

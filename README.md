@@ -128,7 +128,8 @@ Where to look:
 - Tunnels: `src/tunnels.ts` (floors, rooms, ramps at the portals, floors known at points: `tunnelFloors`) and
   `src/cuts.ts` (a shallow tunnel the model has as an open cut, under a lid).
 - Bridges: `src/bridges.ts` (decks of spans and boardwalks, and steps telling a deck's height), `src/decks.ts`
-  (bridge outlines as decks), `src/underbridges.ts` (ways under a deck), `src/stairs.ts` (staircases' landings).
+  (bridge outlines as decks), `src/deckIndex.ts` (the decks' heights, and what is under or on one),
+  `src/underbridges.ts` (ways under a deck), `src/stairs.ts` (staircases' landings).
 - Railways and tramways: `src/trackbeds.ts`; platforms `src/platforms.ts`; pitches and level paved areas
   `src/pitches.ts`.
 - Trees `src/forests.ts` and `src/treeRegister.ts`, street lamps `src/lamps.ts`, crossings, traffic signals and
