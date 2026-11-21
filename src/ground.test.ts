@@ -80,10 +80,10 @@ test("the walls' stretches join into lines along their walls, each with the side
     [stretch("w1", [0, 0], [1, 0], 1), stretch("w1", [1, 0], [2, 0], 1), stretch("w1", [3, 0], [4, 0], 1), stretch("w2", [4, 0], [5, 0], -1)],
     "high",
   );
+  // a straight wall's stretches one segment
   assert.deepEqual(lines, [
     [
       [2, 0],
-      [1, 0],
       [0, 0],
     ],
     [

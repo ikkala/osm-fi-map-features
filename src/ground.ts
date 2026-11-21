@@ -3,12 +3,14 @@
 // layer once and asks for the ground as of the layer it needs, so that every stage after it sees the same ground,
 // and the tiles' heights are the ground with all its layers.
 import { bounds } from "./osm.ts";
-import { distanceToSegment, indexBoxes, type Point } from "./geometry.ts";
+import { distanceToSegment, indexBoxes, simplifyLine, type Point } from "./geometry.ts";
 import { REACH_M, type GroundStep } from "./retainingWalls.ts";
 import { latticeProjection, tileName, type Heights, type Tile } from "./tiles.ts";
 
 /** A point this near a step line (m) is on it: the tiles have the lines to decimeters */
 const ON_LINE_M = 0.1;
+/** A step line keeps the points it needs to stay within this (m) of its walls' stretches: straight along a straight wall */
+const STEP_TOLERANCE_M = 0.05;
 /** A tile's step lines are looked up in squares this big (m) */
 const STEP_CELL_M = 8;
 
@@ -110,8 +112,8 @@ export function stepLines(steps: readonly GroundStep[], on: "high" | "low", stan
     }
     last = step;
   }
-  // low 1 is on a stretch's left
-  return lines.map(({ line, low }) => ((low === 1) === (on === "high") ? line.reverse() : line));
+  // low 1 is on a stretch's left; the stretches of a straight wall one segment, so that no point falls between them
+  return lines.map(({ line, low }) => simplifyLine((low === 1) === (on === "high") ? line.reverse() : line, STEP_TOLERANCE_M));
 }
 
 /**
