@@ -41,10 +41,10 @@ export interface Tile extends TileKey, MapFeatures {
   /** The waterways in the tile's water, where the elevation model was there to level it */
   waterways?: Waterway[];
   /**
-   * The stretches of buildings' walls, the tile's and those around it, where the ground steps down outside them
-   * (buildingSteps.ts): from a to b with the building on the left, its outside on the right
+   * The lines where the ground steps, which its heights smooth into a slope (retaining walls and buildings' walls,
+   * those of the tiles around within reach too), each with its low side on its right: read the ground by tileGroundAt
    */
-  buildingSteps?: { a: Point; b: Point }[];
+  groundSteps?: Point[][];
 }
 
 /** Areas are simplified to this many meters before cutting. */

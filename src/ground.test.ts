@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Ground, latticed } from "./ground.ts";
+import { cutGroundSteps, Ground, latticed, stepLines, stepReach, tileGroundAt } from "./ground.ts";
+import type { Point } from "./geometry.ts";
+import type { GroundStep } from "./retainingWalls.ts";
+import { REACH_M } from "./retainingWalls.ts";
+import { cutIntoTiles, tileName } from "./tiles.ts";
 
 test("a ground's layers lie over those under them, in their order, and each stays as it was laid", () => {
   const ground = new Ground((e) => e);
@@ -33,4 +37,103 @@ test("latticed is the projection at the lattice's points and continuous across s
     const [a, b] = [at(e - 1e-9, n - 1e-9), at(e, n)];
     assert.ok(Math.abs(a[0] - b[0]) < 1e-6 && Math.abs(a[1] - b[1]) < 1e-6);
   }
+});
+
+test("a tile's ground near a step line is the grid's out on the point's side, on the line its low side's", () => {
+  // heights rising 1 m a column, a step line north up the middle: its low side, the right, is the east
+  const count = 5;
+  const values = Array.from({ length: count * count }, (_, i) => (i % count) * 10);
+  const heights = { step: 2, count, values };
+  const line: Point[] = [
+    [4, 0],
+    [4, 8],
+  ];
+  const ground = tileGroundAt(heights, [line]);
+  const plain = tileGroundAt(heights);
+  const reach = stepReach(2);
+  assert.equal(plain(4.5, 4), 2.25);
+  assert.equal(ground(4.5, 4), plain(4 + reach, 4));
+  assert.equal(ground(3.5, 4), plain(4 - reach, 4));
+  assert.equal(ground(4, 4), plain(4 + reach, 4));
+  // the lines are to decimeters: a point that near is on it
+  assert.equal(ground(3.95, 4), plain(4 + reach, 4));
+  assert.equal(ground(4 + reach + 0.1, 4), plain(4 + reach + 0.1, 4));
+  // past the line's ends, the grid's own
+  assert.equal(ground(4.5, 9), plain(4.5, 9));
+});
+
+const stretch = (wall: string, a: Point, b: Point, low: 1 | -1): GroundStep => ({
+  wall,
+  a,
+  b,
+  low,
+  foot: 0,
+  footOut: 2,
+  top: 0,
+  topIn: 0,
+  shareA: 1,
+  shareB: 1,
+});
+
+test("the walls' stretches join into lines along their walls, each with its low side on its right", () => {
+  const lines = stepLines([
+    stretch("w1", [0, 0], [1, 0], 1),
+    stretch("w1", [1, 0], [2, 0], 1),
+    stretch("w1", [3, 0], [4, 0], 1),
+    stretch("w2", [4, 0], [5, 0], -1),
+  ]);
+  assert.deepEqual(lines, [
+    [
+      [2, 0],
+      [1, 0],
+      [0, 0],
+    ],
+    [
+      [4, 0],
+      [3, 0],
+    ],
+    [
+      [4, 0],
+      [5, 0],
+    ],
+  ]);
+});
+
+test("with the walls' lines standing, only the stretches on them join", () => {
+  const steps = [stretch("w1", [0, 0], [1, 0], -1), stretch("w1", [1, 0], [2, 0], -1), stretch("w1", [2, 0], [3, 0], -1)];
+  const standing: Point[][] = [
+    [
+      [0, 0],
+      [1.2, 0],
+    ],
+    [
+      [2.2, 0],
+      [3, 0],
+    ],
+  ];
+  assert.deepEqual(stepLines(steps, standing), [
+    [
+      [0, 0],
+      [1, 0],
+    ],
+    [
+      [2, 0],
+      [3, 0],
+    ],
+  ]);
+});
+
+test("a tile gets the pieces of the step lines within reach of it", () => {
+  const empty = { roads: [], rails: [], buildings: [], areas: [], trees: [], lamps: [], crossings: [], signals: [], gates: [], barriers: [], playEquipment: [], bridgeDecks: [] };
+  const tiles = new Map(cutIntoTiles(empty, [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 }], 100).map((tile) => [tileName(tile), tile]));
+  const line: Point[] = [
+    [10, 50],
+    [90, 50],
+    [150, 50],
+    [150, 99 - REACH_M],
+  ];
+  cutGroundSteps(tiles, [line], 100);
+  assert.deepEqual(tiles.get("0_0")?.groundSteps, [line.slice(0, 3)]);
+  assert.deepEqual(tiles.get("1_0")?.groundSteps, [line.slice(1)]);
+  assert.equal(tiles.get("0_1")?.groundSteps, undefined);
 });

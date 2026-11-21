@@ -61,7 +61,8 @@ const builder = new MapBuilder({
 const info = await builder.info(); // tiles, OSM timestamp, attributions
 for (const key of info.tiles) {
   const tile = await builder.tile(key); // roads, rails, buildings, areas, trees, lamps, crossings, signals, gates, barriers, playEquipment, bridgeDecks,
-  // seamarks, landmarks, piers, dams, rides, powerLines, pistes, bicycleParkings, pitches, waterways, heights
+  // seamarks, landmarks, piers, dams, rides, powerLines, pistes, bicycleParkings, pitches, waterways, heights,
+  // groundSteps (the ground read from heights and groundSteps by tileGroundAt)
 
 }
 ```

@@ -2,7 +2,15 @@
 // order, each correcting what the model has wrong or adding what the map builds into the ground. A stage lays its
 // layer once and asks for the ground as of the layer it needs, so that every stage after it sees the same ground,
 // and the tiles' heights are the ground with all its layers.
-import { latticeProjection } from "./tiles.ts";
+import { bounds } from "./osm.ts";
+import { distanceToSegment, indexBoxes, type Point } from "./geometry.ts";
+import { REACH_M, type GroundStep } from "./retainingWalls.ts";
+import { latticeProjection, tileName, type Heights, type Tile } from "./tiles.ts";
+
+/** A point this near a step line (m) is on it: the tiles have the lines to decimeters */
+const ON_LINE_M = 0.1;
+/** A tile's step lines are looked up in squares this big (m) */
+const STEP_CELL_M = 8;
 
 export type HeightAt = (e: number, n: number) => number | undefined;
 
@@ -70,4 +78,129 @@ export function latticed(toTm: (e: number, n: number) => [number, number], size:
     }
     return at(e, n);
   };
+}
+
+/**
+ * The walls' stretches (retainingWalls.ts' and buildingSteps.ts' GroundStep) joined end to end along their wall into
+ * lines, each turned to have its low side on its right; with `standing`, only the stretches whose middle is on one of
+ * those lines (a retaining wall's pieces left once it is opened for the ways through it and left out on decks)
+ */
+export function stepLines(steps: readonly GroundStep[], standing?: readonly Point[][]): Point[][] {
+  const pieces = (standing ?? []).flatMap((line) => line.slice(1).map((b, i) => ({ a: line[i], b, box: bounds([line[i], b]) })));
+  const near = pieces.length > 0 ? indexBoxes(pieces.map(({ box }) => box), bounds(pieces.flatMap(({ a, b }) => [a, b]))) : () => [];
+  const stands = ({ a, b }: GroundStep) => {
+    const mid: Point = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const box = { minX: mid[0] - ON_LINE_M, minY: mid[1] - ON_LINE_M, maxX: mid[0] + ON_LINE_M, maxY: mid[1] + ON_LINE_M };
+    return near(box).some((i) => distanceToSegment(mid, pieces[i].a, pieces[i].b) <= ON_LINE_M);
+  };
+  const lines: { line: Point[]; low: number }[] = [];
+  let last: GroundStep | undefined;
+  for (const step of steps) {
+    if (standing && !stands(step)) {
+      last = undefined;
+      continue;
+    }
+    const on = last && last.wall === step.wall && last.low === step.low && last.b[0] === step.a[0] && last.b[1] === step.a[1];
+    if (on) {
+      lines[lines.length - 1].line.push(step.b);
+    } else {
+      lines.push({ line: [step.a, step.b], low: step.low });
+    }
+    last = step;
+  }
+  // the low side, 1 on a stretch's left, goes to the right
+  return lines.map(({ line, low }) => (low === 1 ? line.reverse() : line));
+}
+
+/**
+ * Gives each tile (Tile.groundSteps) the pieces of the step lines within REACH_M of it, so that the ground beside its
+ * edges, and under its buildings reaching past them, steps where theirs do
+ */
+export function cutGroundSteps(tiles: Map<string, Tile>, lines: readonly Point[][], size: number): void {
+  for (const line of lines) {
+    const pieces = new Map<Tile, Point[][]>();
+    line.slice(1).forEach((b, i) => {
+      const a = line[i];
+      const box = bounds([a, b]);
+      for (let y = Math.floor((box.minY - REACH_M) / size); y <= Math.floor((box.maxY + REACH_M) / size); y++) {
+        for (let x = Math.floor((box.minX - REACH_M) / size); x <= Math.floor((box.maxX + REACH_M) / size); x++) {
+          const tile = tiles.get(tileName({ x, y }));
+          if (!tile) {
+            continue;
+          }
+          const own = pieces.get(tile) ?? [];
+          const piece = own[own.length - 1];
+          if (piece && piece[piece.length - 1] === a) {
+            piece.push(b);
+          } else {
+            own.push([a, b]);
+          }
+          pieces.set(tile, own);
+        }
+      }
+    });
+    for (const [tile, own] of pieces) {
+      (tile.groundSteps ??= []).push(...own);
+    }
+  }
+}
+
+/**
+ * A tile's ground as read from its heights and its step lines (Tile.groundSteps): the grid's bilinear height, but
+ * within stepReach(step) of a step line the grid's height that far out on the point's side of it, square to the line
+ * (on the line, within ON_LINE_M, its low side's), since the grid smooths the step into a slope a cell wide. `e` and
+ * `n` are meters from the grid's south-west point, which has `columns` by `rows` points (a square of `count` a side
+ * by default). Programs reading the tiles read the ground by this rule, so that they agree on it.
+ */
+export function tileGroundAt(heights: Heights & { columns?: number; rows?: number }, steps: readonly Point[][] = []): (e: number, n: number) => number {
+  const { step, values } = heights;
+  const columns = heights.columns ?? heights.count;
+  const rows = heights.rows ?? heights.count;
+  const reach = stepReach(step);
+  const cells = new Map<string, { a: Point; ue: number; un: number; length: number }[]>();
+  for (const line of steps) {
+    line.slice(1).forEach((b, i) => {
+      const a = line[i];
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (length <= 1e-3) {
+        return;
+      }
+      const segment = { a, ue: (b[0] - a[0]) / length, un: (b[1] - a[1]) / length, length };
+      const box = bounds([a, b]);
+      for (let x = Math.floor((box.minX - reach) / STEP_CELL_M); x <= Math.floor((box.maxX + reach) / STEP_CELL_M); x++) {
+        for (let y = Math.floor((box.minY - reach) / STEP_CELL_M); y <= Math.floor((box.maxY + reach) / STEP_CELL_M); y++) {
+          cells.set(`${x},${y}`, [...(cells.get(`${x},${y}`) ?? []), segment]);
+        }
+      }
+    });
+  }
+  return (e, n) => {
+    // the nearest step's side, as far out as its reach
+    let nearest = reach;
+    let [pe, pn] = [e, n];
+    for (const { a, ue, un, length } of cells.get(`${Math.floor(e / STEP_CELL_M)},${Math.floor(n / STEP_CELL_M)}`) ?? []) {
+      const t = (e - a[0]) * ue + (n - a[1]) * un;
+      const across = (n - a[1]) * ue - (e - a[0]) * un;
+      if (t >= 0 && t <= length && Math.abs(across) < nearest) {
+        nearest = Math.abs(across);
+        // the low side is the right: a point on the line is on it
+        const out = across >= ON_LINE_M ? reach : -reach;
+        [pe, pn] = [a[0] + ue * t - un * out, a[1] + un * t + ue * out];
+      }
+    }
+    const fc = Math.max(0, Math.min(columns - 1, pe / step));
+    const fr = Math.max(0, Math.min(rows - 1, pn / step));
+    const c0 = Math.min(Math.floor(fc), columns - 2);
+    const r0 = Math.min(Math.floor(fr), rows - 2);
+    const [tc, tr] = [fc - c0, fr - r0];
+    const i = r0 * columns + c0;
+    const south = values[i] + (values[i + 1] - values[i]) * tc;
+    const north = values[i + columns] + (values[i + columns + 1] - values[i + columns]) * tc;
+    return (south + (north - south) * tr) / 10;
+  };
+}
+
+/** How far from a step line a tile's ground takes its side's height (tileGroundAt): a cell's diagonal, so that the cell there is all on that side */
+export function stepReach(step: number): number {
+  return step * Math.SQRT2;
 }

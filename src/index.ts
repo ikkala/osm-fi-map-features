@@ -105,6 +105,7 @@ export { TAMPERE_TREE_REGISTER, TREE_REGISTERS, type TreeRegisterSource } from "
 export { lightPhases, type Light, type LightSector, type Seamark, type SeamarkKind } from "./seamarks.ts";
 export { readText, type TextSource } from "./text.ts";
 export { tileName, tileRect, type Heights, type Tile, type TileKey } from "./tiles.ts";
+export { stepReach, tileGroundAt } from "./ground.ts";
 export { parseTunnelFloors, readTunnelFloors, type TunnelFloor } from "./tunnelFloors.ts";
 export type { Waterway, WaterwayKind } from "./waterways.ts";
 export { WAY_DIMENSIONS, type WayUser } from "./ways.ts";

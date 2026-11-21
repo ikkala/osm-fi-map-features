@@ -1,12 +1,11 @@
 // Builds the map's tiles from OpenStreetMap and the open data sources, laid out in meters around the origin.
 // The first tile asked for builds the whole area: bridges, tunnels and multipolygons reach over tile edges.
 import type { SourceCache } from "./cache.ts";
-import { cutBuildingSteps } from "./buildingSteps.ts";
 import { elevationAt, ELEVATION_ATTRIBUTION, fetchElevation, toTm35fin, type ElevationGrid } from "./elevation.ts";
 import type { Point, Rect } from "./geometry.ts";
 import { bounds, elementsWithin, fetchOverpass, mergeOverpass, overpassQuery, type GeoBox, type OsmElement } from "./osm.ts";
 import { inGeoBox, LocalProjection, type GeoPoint } from "./projection.ts";
-import { Ground, latticed } from "./ground.ts";
+import { cutGroundSteps, Ground, latticed, stepLines } from "./ground.ts";
 import { ROOF_TOP_SOURCES, type RoofTopSource } from "./roofTops.ts";
 import { cutIntoTiles, tileHeights, tileName, tilePieces, tilesCoveringAny, type Tile, type TileKey } from "./tiles.ts";
 import { overlaps, TREE_REGISTERS, type TreeRegisterSource } from "./treeRegister.ts";
@@ -400,8 +399,10 @@ export class MapBuilder {
     if (water) {
       cutWaterways(tiles, water.waterways, size);
     }
-    if (buildingGround) {
-      cutBuildingSteps(tiles, buildingGround.steps, size);
+    if (shaped && buildingGround) {
+      // the retaining walls' steps where the walls stand once opened for the ways through them, as the tiles have them
+      const walls = features.barriers.filter((b) => b.kind === "retaining_wall").map((b) => b.line);
+      cutGroundSteps(tiles, [...stepLines(shaped.stepped.steps, walls), ...stepLines(buildingGround.steps)], size);
     }
     return { info: { origin, tileSize: size, tiles: keys, osmTimestamp, attributions }, tiles, ground: buildingGround && ground };
   }
