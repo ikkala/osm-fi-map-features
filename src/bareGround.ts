@@ -1,8 +1,9 @@
 // The bare ground under bridges. The elevation model has no ground under a deck, only the gap spanned from the ground
 // around, which takes in the embankments and abutments at the bridge's ends: a hump under the deck, which a way
 // passing under it would lie on, and which reaches a little past the deck's sides. Under a bridge the ground is
-// spanned across it instead, square to its way, from the model's ground on either side, past the bridges beside it;
-// where the model's is lower, it stays.
+// spanned instead from the model's ground on either side, past the bridges beside it: along a way passing under the
+// deck, on and beside it, whose cut or valley runs along it however it crosses; elsewhere across the bridge, square
+// to its way. Where the model's is lower, it stays.
 import { indexBoxes, pointInPolygon, type Point, type Rect } from "./geometry.ts";
 import type { HeightAt } from "./ground.ts";
 import { bounds, type BridgeOutline } from "./osm.ts";
@@ -47,6 +48,16 @@ export function bareUnderBridges(ways: readonly Way[], outlines: readonly Bridge
   if (spans.length === 0) {
     return below;
   }
+  // the ways that may pass under the decks, a segment each, as far out as the gap reaches past their sides
+  const passing: Span[] = ways.flatMap((way) =>
+    way.bridge || way.tunnel || way.line.length < 2
+      ? []
+      : way.line.slice(1).flatMap((b, i) => {
+          const a = way.line[i];
+          const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+          return length > 1e-6 ? [{ a, ue: (b[0] - a[0]) / length, un: (b[1] - a[1]) / length, length, half: widthOf(way) / 2 + GAP_EDGE_M, joint: false }] : [];
+        }),
+  );
   const boxOf = ({ a, ue, un, length, half }: Span): Rect => {
     const box = bounds([a, [a[0] + ue * length, a[1] + un * length]]);
     return { minX: box.minX - half, minY: box.minY - half, maxX: box.maxX + half, maxY: box.maxY + half };
@@ -57,6 +68,8 @@ export function bareUnderBridges(ways: readonly Way[], outlines: readonly Bridge
     .filter((deck) => deck.spans.length > 0);
   const boxes = [...spans.map(boxOf), ...decks.map(({ box }) => box)];
   const near = indexBoxes(boxes, bounds(boxes.flatMap((r): Point[] => [[r.minX, r.minY], [r.maxX, r.maxY]])));
+  const passingBoxes = passing.map(boxOf);
+  const nearPassing = passingBoxes.length > 0 ? indexBoxes(passingBoxes, bounds(passingBoxes.flatMap((r): Point[] => [[r.minX, r.minY], [r.maxX, r.maxY]]))) : () => [];
   const across = (span: Span, [e, n]: Point) => {
     const t = (e - span.a[0]) * span.ue + (n - span.a[1]) * span.un;
     return { t, off: (n - span.a[1]) * span.ue - (e - span.a[0]) * span.un };
@@ -100,7 +113,18 @@ export function bareUnderBridges(ways: readonly Way[], outlines: readonly Bridge
     if (!inside || !nearest) {
       return h;
     }
-    const [ue, un] = [-nearest.un, nearest.ue];
+    // along the nearest way passing under, where the point is on or beside it, else across the bridge
+    let along: Span | undefined;
+    let off = Infinity;
+    for (const i of nearPassing({ minX: e, minY: n, maxX: e, maxY: n })) {
+      const span = passing[i];
+      const at = across(span, p);
+      if (at.t >= 0 && at.t <= span.length && Math.abs(at.off) <= span.half && Math.abs(at.off) < off) {
+        along = span;
+        off = Math.abs(at.off);
+      }
+    }
+    const [ue, un] = along ? [along.ue, along.un] : [-nearest.un, nearest.ue];
     const side = (sign: number) => {
       for (let d = LOOK_STEP_M; d <= BESIDE_M; d += LOOK_STEP_M) {
         const q: Point = [e + ue * sign * d, n + un * sign * d];

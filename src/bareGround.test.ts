@@ -36,3 +36,13 @@ test("under a bridge's outline the gap goes across its bridge way", () => {
   const ground = bareUnderBridges([road("w1", [[-9, 0], [9, 0]])], [outline], (e, n) => (Math.abs(n) < 12 ? 14 : 10));
   assert.equal(ground(0, 11), 10);
 });
+
+test("along a way passing under a bridge at a slant the ground is spanned along the way, from where it comes out", () => {
+  // a road in a cut running north-east under the bridge, at 10 m, its banks rising 1 m a meter beside it
+  const cut = (e: number, n: number) => 10 + Math.abs(e - n) / Math.SQRT2;
+  const hump = (e: number, n: number) => (Math.abs(n) < reach && Math.abs(e) < 10 ? 14 : cut(e, n));
+  const under = { ...road("w2", [[-30, -30], [30, 30]]), layer: 0, bridge: false };
+  const ground = bareUnderBridges([road("w1", [[-10, 0], [10, 0]]), under], [], hump);
+  assert.ok(Math.abs(defined(ground(0, 0)) - 10) < 0.01, `${ground(0, 0)}`);
+  assert.ok(Math.abs(defined(ground(1, 1)) - 10) < 0.01);
+});

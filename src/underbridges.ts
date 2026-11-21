@@ -1,8 +1,6 @@
-// Ways under bridges. A bridge's deck runs straight from the ground at its ends, and the elevation model has no
-// ground under it, only the gap spanned from the ground around: a way under a bridge often has too little room
-// under the deck, or lies on the span rising with the embankments beside it. The deck stays straight; the way goes
-// down into a cut under it instead, ramping down to the floor the room needs, or to its own ground spanned along it
-// from either side of the bridge, and up again.
+// Ways under bridges. A bridge's deck runs straight from the ground at its ends, and a way under it, on the bare
+// ground there (bareGround.ts), often has too little room under the deck. The deck stays straight; the way goes down
+// into a cut under it instead, ramping down to the floor the room needs, and up again.
 import { deckAt } from "./bridges.ts";
 import { distanceToSegment, indexBoxes, MinHeap, pointInPolygon, pointKey, type Point, type Rect } from "./geometry.ts";
 import { bounds, type BridgeDeck, type BridgeOutline } from "./osm.ts";
@@ -21,10 +19,6 @@ const BOTTOM_SIDE_M = 1;
 /** A way is looked at this often (m), and lowered by less than this (m) not at all */
 const SAMPLE_M = 1;
 const MIN_DEPTH_M = 0.05;
-/** The model's span of a bridge's gap reaches this far (m) past the bridge's sides along a way */
-const GAP_EDGE_M = 2;
-/** A way under a deck with room enough goes down to its own ground only where the model's is this much (m) over it */
-const MIN_RISE_M = 0.5;
 /** An outline's deck is the nearest bridge way's within this far (m) */
 const OUTLINE_REACH_M = 30;
 
@@ -242,68 +236,24 @@ export function lowerUnderBridges<T extends Way>(
     }
     return grounds.get(id);
   };
-  // the ground along a way where the model has none, under a bridge: spanned along the way from where it has, on
-  // either side (the model's own span, across the bridge, rises with the embankments beside the way)
-  const gap = underBridges(bridges, outlines);
-  const spanned = (w: number): (number | undefined)[] => {
-    const { ds } = lines[w];
-    const inGap = ds.map((_, i) => gap(pointAt(w, i)));
-    const under = ds.map((d, i) => {
-      for (let j = i; j >= 0 && d - ds[j] <= GAP_EDGE_M; j--) {
-        if (inGap[j]) {
-          return true;
-        }
-      }
-      for (let j = i + 1; j < ds.length && ds[j] - d <= GAP_EDGE_M; j++) {
-        if (inGap[j]) {
-          return true;
-        }
-      }
-      return false;
-    });
-    const own = ds.map((_, i) => (under[i] ? undefined : groundOf(w, i)));
-    return ds.map((d, i) => {
-      if (!under[i]) {
-        return own[i];
-      }
-      let a = i;
-      while (a >= 0 && own[a] === undefined) {
-        a--;
-      }
-      let b = i;
-      while (b < ds.length && own[b] === undefined) {
-        b++;
-      }
-      const before = a >= 0 ? own[a] : undefined;
-      const after = b < ds.length ? own[b] : undefined;
-      if (before === undefined || after === undefined) {
-        return before ?? after ?? groundOf(w, i);
-      }
-      return before + ((after - before) * (d - ds[a])) / (ds[b] - ds[a]);
-    });
-  };
-  // where the deck is too low over a way, or the model's ground under it over the way's own: the floor it needs
-  // there, and the bridge; where the deck would need it deeper than MAX_DEPTH_M
+  // where the deck is too low over a way: the floor it needs there, and the bridge; where the deck would need it
+  // deeper than MAX_DEPTH_M
   const needs = new Map<string, { floor: number; osm: string; room: number }>();
   const tooDeep = new Set<string>();
   lines.forEach((line, w) => {
-    let own: (number | undefined)[] | undefined;
     for (let i = 0; i < line.ds.length; i++) {
       const deck = deckOver(pointAt(w, i), line.way.layer);
       const ground = deck && groundOf(w, i);
       if (!deck || ground === undefined) {
         continue;
       }
-      own ??= spanned(w);
-      const base = own[i] ?? ground;
       const underside = deck.deck - DECK_THICKNESS_M;
       // the floor the room needs, or no deeper than MAX_DEPTH_M where that leaves the least room
-      const room = Math.max(underside - line.room, base - MAX_DEPTH_M);
-      const floor = Math.min(room, base);
+      const floor = Math.max(underside - line.room, ground - MAX_DEPTH_M);
       const id = nodeId(w, i);
-      if (underside - room < line.least) {
+      if (underside - floor < line.least) {
         tooDeep.add(id);
-      } else if (ground - floor > (floor === room ? MIN_DEPTH_M : MIN_RISE_M) && floor < (needs.get(id)?.floor ?? Infinity)) {
+      } else if (ground - floor > MIN_DEPTH_M && floor < (needs.get(id)?.floor ?? Infinity)) {
         needs.set(id, { floor, osm: deck.osm, room: underside - floor });
       }
     }
