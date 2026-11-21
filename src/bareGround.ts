@@ -2,15 +2,21 @@
 // around, which takes in the embankments and abutments at the bridge's ends: a hump under the deck, which a way
 // passing under it would lie on, and which reaches a little past the deck's sides. Under a bridge the ground is
 // spanned instead from the model's ground on either side, past the bridges beside it: along a way passing under the
-// deck, on and beside it, whose cut or valley runs along it however it crosses; elsewhere across the bridge, square
-// to its way. Where the model's is lower, it stays.
+// deck, on and beside it, whose cut or valley runs along it however it crosses; elsewhere (and beside a way running
+// along under the bridge) across the bridge, square to its way. Where the model's is lower it stays, and so it does
+// over a tunnel just under the ground (OSM's layer -1) passing under a bridge, which stands there on the ground the
+// tunnel goes through, an abutment.
 import { indexBoxes, pointInPolygon, type Point, type Rect } from "./geometry.ts";
 import type { HeightAt } from "./ground.ts";
 import { bounds, type BridgeOutline } from "./osm.ts";
-import { DECK_EDGE_M, isRoad, widthOf, type Way } from "./ways.ts";
+import { DECK_EDGE_M, isRoad, ROOM_SIDE_M, widthOf, type Way } from "./ways.ts";
 
 /** The model's span of a bridge's gap reaches this far (m) past the deck's sides */
 export const GAP_EDGE_M = 2;
+/** A way crosses under a bridge, its valley along it, where it turns more than this off the bridge's way (rad) */
+const CROSSING_RAD = Math.PI / 6;
+/** Over a tunnel passing under a bridge the model's ground stays this far (m) past the tunnel's room */
+const ABUTMENT_M = 2 * GAP_EDGE_M;
 /** The ground beside a bridge is looked for this far out at most (m), at these steps */
 const BESIDE_M = 60;
 const LOOK_STEP_M = 0.5;
@@ -48,16 +54,16 @@ export function bareUnderBridges(ways: readonly Way[], outlines: readonly Bridge
   if (spans.length === 0) {
     return below;
   }
-  // the ways that may pass under the decks, a segment each, as far out as the gap reaches past their sides
-  const passing: Span[] = ways.flatMap((way) =>
-    way.bridge || way.tunnel || way.line.length < 2
-      ? []
-      : way.line.slice(1).flatMap((b, i) => {
-          const a = way.line[i];
-          const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-          return length > 1e-6 ? [{ a, ue: (b[0] - a[0]) / length, un: (b[1] - a[1]) / length, length, half: widthOf(way) / 2 + GAP_EDGE_M, joint: false }] : [];
-        }),
-  );
+  // the ways that may pass under the decks, a segment each, as far out as the gap reaches past their sides; and the
+  // tunnels, as far as their abutments reach
+  const segments = (way: Way, half: number): Span[] =>
+    way.line.slice(1).flatMap((b, i) => {
+      const a = way.line[i];
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      return length > 1e-6 ? [{ a, ue: (b[0] - a[0]) / length, un: (b[1] - a[1]) / length, length, half, joint: false }] : [];
+    });
+  const passing = ways.flatMap((way) => (way.bridge || way.tunnel ? [] : segments(way, widthOf(way) / 2 + GAP_EDGE_M)));
+  const tunnels = ways.flatMap((way) => (way.tunnel && !way.bridge && way.layer >= -1 ? segments(way, widthOf(way) / 2 + ROOM_SIDE_M + ABUTMENT_M) : []));
   const boxOf = ({ a, ue, un, length, half }: Span): Rect => {
     const box = bounds([a, [a[0] + ue * length, a[1] + un * length]]);
     return { minX: box.minX - half, minY: box.minY - half, maxX: box.maxX + half, maxY: box.maxY + half };
@@ -68,8 +74,16 @@ export function bareUnderBridges(ways: readonly Way[], outlines: readonly Bridge
     .filter((deck) => deck.spans.length > 0);
   const boxes = [...spans.map(boxOf), ...decks.map(({ box }) => box)];
   const near = indexBoxes(boxes, bounds(boxes.flatMap((r): Point[] => [[r.minX, r.minY], [r.maxX, r.maxY]])));
-  const passingBoxes = passing.map(boxOf);
-  const nearPassing = passingBoxes.length > 0 ? indexBoxes(passingBoxes, bounds(passingBoxes.flatMap((r): Point[] => [[r.minX, r.minY], [r.maxX, r.maxY]]))) : () => [];
+  const indexOf = (list: Span[]) => {
+    const found = list.map(boxOf);
+    return found.length > 0 ? indexBoxes(found, bounds(found.flatMap((r): Point[] => [[r.minX, r.minY], [r.maxX, r.maxY]]))) : () => [];
+  };
+  const nearPassing = indexOf(passing);
+  const nearTunnels = indexOf(tunnels);
+  const within = (span: Span, p: Point) => {
+    const { t, off } = across(span, p);
+    return t >= 0 && t <= span.length && Math.abs(off) <= span.half;
+  };
   const across = (span: Span, [e, n]: Point) => {
     const t = (e - span.a[0]) * span.ue + (n - span.a[1]) * span.un;
     return { t, off: (n - span.a[1]) * span.ue - (e - span.a[0]) * span.un };
@@ -110,7 +124,7 @@ export function bareUnderBridges(ways: readonly Way[], outlines: readonly Bridge
         distance = d;
       }
     }
-    if (!inside || !nearest) {
+    if (!inside || !nearest || nearTunnels({ minX: e, minY: n, maxX: e, maxY: n }).some((i) => within(tunnels[i], p))) {
       return h;
     }
     // along the nearest way passing under, where the point is on or beside it, else across the bridge
@@ -119,7 +133,8 @@ export function bareUnderBridges(ways: readonly Way[], outlines: readonly Bridge
     for (const i of nearPassing({ minX: e, minY: n, maxX: e, maxY: n })) {
       const span = passing[i];
       const at = across(span, p);
-      if (at.t >= 0 && at.t <= span.length && Math.abs(at.off) <= span.half && Math.abs(at.off) < off) {
+      const crossing = Math.abs(span.ue * nearest.ue + span.un * nearest.un) < Math.cos(CROSSING_RAD);
+      if (crossing && at.t >= 0 && at.t <= span.length && Math.abs(at.off) <= span.half && Math.abs(at.off) < off) {
         along = span;
         off = Math.abs(at.off);
       }

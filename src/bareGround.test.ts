@@ -46,3 +46,18 @@ test("along a way passing under a bridge at a slant the ground is spanned along 
   assert.ok(Math.abs(defined(ground(0, 0)) - 10) < 0.01, `${ground(0, 0)}`);
   assert.ok(Math.abs(defined(ground(1, 1)) - 10) < 0.01);
 });
+
+test("over a tunnel passing under a bridge the model's ground stays: the bridge stands on it there", () => {
+  const tunnel = { ...road("w3", [[0, -30], [0, 30]]), layer: -1, bridge: false, tunnel: true };
+  const ground = bareUnderBridges([road("w1", [[-10, 0], [10, 0]]), tunnel], [], model);
+  assert.equal(ground(0, 0), 14);
+  // a tunnel deeper down passes under it as under any ground
+  const deep = bareUnderBridges([road("w1", [[-10, 0], [10, 0]]), { ...tunnel, layer: -2 }], [], model);
+  assert.ok(Math.abs(defined(deep(0, 0)) - 10) < 0.01);
+});
+
+test("beside a way running along under a bridge the ground is spanned across the bridge", () => {
+  const along = { ...road("w2", [[-30, 1], [30, 1]]), layer: 0, bridge: false };
+  const ground = bareUnderBridges([road("w1", [[-10, 0], [10, 0]]), along], [], model);
+  assert.ok(Math.abs(defined(ground(0, 1)) - 10.01) < 0.01);
+});
