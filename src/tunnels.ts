@@ -5,7 +5,8 @@
 // Tunnels in cuts (cuts.ts) are left to their cut.
 import { pointAlong } from "./bridges.ts";
 import { distanceToRing, MinHeap, nearestOnLine, pointInPolygon, pointKey, type Point } from "./geometry.ts";
-import { bounds, LANE_WIDTH_M, openPassages, type Building, type MapFeatures, type Opening, type Rail, type Road } from "./osm.ts";
+import { openPassages } from "./passages.ts";
+import { bounds, LANE_WIDTH_M, type Building, type MapFeatures, type Opening, type Rail, type Road } from "./osm.ts";
 import { CLEARANCE_M, isRoad, ROOF_M, ROOM_SIDE_M, STAIRS_GRADE, TUNNEL_GRADE, userOf, WALKWAYS, widthOf, type Way } from "./ways.ts";
 
 /** A road's room is as low as its maxheight=*, but no lower than this (m): lower is a mistake in the data */

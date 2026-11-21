@@ -61,7 +61,9 @@ export {
   type PowerLine,
 } from "./landmarks.ts";
 export { ORTHO_ATTRIBUTION } from "./ortho.ts";
-export { inheritFromOutlines, parseOsm, parseOverpassResponse, type OsmElement, type OverpassResponse, type ParseResult } from "./osm.ts";
+export { inheritFromOutlines } from "./buildingParts.ts";
+export { parseOsm, parseOverpassResponse, type OsmElement, type OverpassResponse, type ParseResult } from "./osm.ts";
+export { openBuildings, type ThroughBuildings } from "./passages.ts";
 export type {
   Area,
   AreaKind,

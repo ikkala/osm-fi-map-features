@@ -2,9 +2,9 @@
 // often runs on over a path with no opening of its own. A wall is cut open at a tunnel's portal in it too. A parapet
 // stands on a bridge's deck, over the ways passing under it, and so does a railing on a layer over the ground: they
 // open at their gates alone.
-import { distanceToSegment, pointKey, type Point } from "./geometry.ts";
+import { crossing, distanceToSegment, pointKey, type Point } from "./geometry.ts";
 import { deckAt } from "./bridges.ts";
-import { bounds, crossing, type Barrier, type Gate, type MapFeatures } from "./osm.ts";
+import { bounds, type Barrier, type Gate, type MapFeatures } from "./osm.ts";
 import { DECK_EDGE_M, LID_EDGE_M, ROOM_SIDE_M, widthOf } from "./ways.ts";
 
 /** An opening is this much (m) wider than the way through it */

@@ -3,8 +3,8 @@
 // outline is triangulated in short pieces with the deck's heights so the area between the ways, and trees and
 // lamps on it, have a deck.
 import { crests, deckAt, pointAlong, rounded, upperHull } from "./bridges.ts";
-import { dedupe, distanceToSegment, nearestOnLine, nearestOnSegment, nearestPlace, orientedBox, pointInPolygon, pointInRing, ringArea, triangulate, type Point, type Polygon, type Rect, type Ring } from "./geometry.ts";
-import { bounds, crossing, type BridgeDeck, type BridgeOutline } from "./osm.ts";
+import { crossing, dedupe, distanceToSegment, nearestOnLine, nearestOnSegment, nearestPlace, orientedBox, pointInPolygon, pointInRing, ringArea, triangulate, type Point, type Polygon, type Rect, type Ring } from "./geometry.ts";
+import { bounds, type BridgeDeck, type BridgeOutline } from "./osm.ts";
 import { GRADE, RAIL_WIDTH_M, WALKWAYS } from "./ways.ts";
 
 /** A road or railway: a bridge's (bridge, deck) or not */

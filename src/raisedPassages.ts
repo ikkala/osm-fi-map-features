@@ -3,7 +3,8 @@
 // it has a ground for each section, a few metres apart, and its ceiling follows them.
 import { deckAt } from "./bridges.ts";
 import { nearestOnLine, pointInRing, type Point } from "./geometry.ts";
-import { NEAR_ROOMS_M, type Building, type PassageRoom } from "./osm.ts";
+import type { Building, PassageRoom } from "./osm.ts";
+import { NEAR_ROOMS_M } from "./passages.ts";
 
 /** An opening or a room's section is the way's when its middle is within this of the way's side (m) */
 const SIDE_M = 0.5;

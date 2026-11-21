@@ -105,11 +105,13 @@ whole map's tiles; `tile()` gives only those built.
 ## How the map is built
 
 How each feature is made from its tags, the registers and the elevation model is in its module's comments in `src/`,
-and what a tile's fields hold in the types (`src/osm.ts` and the modules it names). Where to look:
+and what a tile's fields hold in the types (`src/osm.ts` and the modules it names). `src/osm.ts` parses the elements
+into features; `src/world.ts` has the stages that build the world from them, in the order `MapBuilder` runs them.
+Where to look:
 
-- Buildings (`src/osm.ts`): which are left out under the ground, the filling under parts raised off it, heights from
-  `height`, storeys or the kind of building, guessed roofs, passages through buildings and their rooms, materials,
-  colours and surfaces. With them `src/buildingRegister.ts` (storeys, materials, uses and years from Ryhti),
+- Buildings (`src/osm.ts`): which are left out under the ground, heights from `height`, storeys or the kind of
+  building, guessed roofs, materials, colours and surfaces; `src/buildingParts.ts` (parts and their outlines, the
+  filling under parts raised off the ground) and `src/passages.ts` (passages through buildings and their rooms). With them `src/buildingRegister.ts` (storeys, materials, uses and years from Ryhti),
   `src/startDates.ts` and `src/ages.ts` (when a building was built, and its storeys' height then), `src/bases.ts`
   (where a building stands on a slope), `src/roofRidges.ts` (roofs drawn by their ridge lines), `src/roofTops.ts`
   and `src/laserScanning.ts` (measured roof tops, brought down to the laser-scanned roof), `src/laserRoofShapes.ts` and `src/roofWings.ts`

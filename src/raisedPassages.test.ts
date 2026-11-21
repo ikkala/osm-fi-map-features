@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { openPassages, type Building } from "./osm.ts";
+import type { Building } from "./osm.ts";
+import { openPassages } from "./passages.ts";
 import { matchOpeningsToRooms, passagesUpSlopes, raisePassages } from "./raisedPassages.ts";
 
 function block(): Building {

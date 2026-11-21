@@ -1,9 +1,10 @@
 // Tunnels in cuts. The bare-ground elevation model shows a shallow decked tunnel as an open cut, so it gets
 // a lid at the cut's rim and a floor at its bottom, the ways over it become bridges, and buildings over it
 // open. Deep tunnels are left to tunnels.ts.
-import { crossing, openPassages, type MapFeatures } from "./osm.ts";
+import type { MapFeatures } from "./osm.ts";
+import { openPassages } from "./passages.ts";
 import { deckAt } from "./bridges.ts";
-import type { Point } from "./geometry.ts";
+import { crossing, type Point } from "./geometry.ts";
 import { LID_EDGE_M, LID_THICKNESS_M, MIN_CLEARANCE_M, userOf, widthOf, type Way } from "./ways.ts";
 
 /** The ground beside a tunnel is looked for this far out on both sides, this often (m) */
