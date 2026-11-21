@@ -2,6 +2,7 @@
 // y*size ... (y+1)*size meters from the map origin. Lines and areas are cut at tile edges; buildings,
 // points and bridge deck pieces belong whole to the tile of their centre.
 import { deckAt } from "./bridges.ts";
+import { profileOf } from "./profile.ts";
 import { clipPolygon, clipPolyline, ringCentroid, simplifyRing, type Point, type Polygon, type Rect, type Ring } from "./geometry.ts";
 import {
   bounds,
@@ -148,10 +149,10 @@ export function cutIntoTiles(features: MapFeatures, keys: TileKey[], size: numbe
     for (const tile of touched(road.line)) {
       for (const line of clipPolyline(road.line, tileRect(tile, size))) {
         const { footfall, cycling } = road;
+        const piece = { ...road, line, ...clippedDeck(road, line) };
         tile.roads.push({
-          ...road,
-          line,
-          ...clippedDeck(road, line),
+          ...piece,
+          profile: profileOf(piece).kind,
           ...(footfall && { footfall: line.map((p) => Math.round(deckAt(road.line, footfall, p))) }),
           ...(cycling && { cycling: line.map((p) => Math.round(deckAt(road.line, cycling, p))) }),
         } satisfies Road);
@@ -161,7 +162,8 @@ export function cutIntoTiles(features: MapFeatures, keys: TileKey[], size: numbe
   for (const rail of features.rails) {
     for (const tile of touched(rail.line)) {
       for (const line of clipPolyline(rail.line, tileRect(tile, size))) {
-        tile.rails.push({ ...rail, line, ...clippedDeck(rail, line) } satisfies Rail);
+        const piece = { ...rail, line, ...clippedDeck(rail, line) };
+        tile.rails.push({ ...piece, profile: profileOf(piece).kind } satisfies Rail);
       }
     }
   }

@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import type { CacheOptions } from "./cache.ts";
 import type { Dam, Landmark, Pier, Piste, PowerLine } from "./landmarks.ts";
 import type { Pitch, PitchOutline } from "./pitches.ts";
+import type { ProfileKind } from "./profile.ts";
 import type { Ride } from "./rides.ts";
 import type { Seamark } from "./seamarks.ts";
 import { field, isObject, items, optionalNumber, optionalString } from "./json.ts";
@@ -74,6 +75,8 @@ export interface Road {
   onLid?: boolean;
   /** Other tunnels and ramps to their portals: the floor (m above sea level) at every point of line, when known */
   floor?: number[];
+  /** In a map's tiles: what the way's surface lies on (profile.ts), its heights the field the kind names */
+  profile?: ProfileKind;
   /** People walking along the way per average day, both directions, at every point of line (see footfall.ts) */
   footfall?: number[];
   /** People cycling along the way on an average day of the year, as footfall (see footfall.ts) */
@@ -126,6 +129,8 @@ export interface Rail {
   floor?: number[];
   /** Other railways: the track bed (m above sea level) at every point of line, the ground smoothed along it */
   bed?: number[];
+  /** In a map's tiles: what the way's surface lies on (profile.ts), its heights the field the kind names */
+  profile?: ProfileKind;
 }
 
 export interface Building {
