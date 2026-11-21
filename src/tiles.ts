@@ -42,7 +42,8 @@ export interface Tile extends TileKey, MapFeatures {
   waterways?: Waterway[];
   /**
    * The lines where the ground steps, which its heights smooth into a slope (retaining walls and buildings' walls,
-   * those of the tiles around within reach too), each with its low side on its right: read the ground by tileGroundAt
+   * those of the tiles around within reach too), each with on its left the side a point on it takes (a retaining
+   * wall's top, a building's outside): read the ground by tileGroundAt
    */
   groundSteps?: Point[][];
 }

@@ -82,10 +82,12 @@ export function latticed(toTm: (e: number, n: number) => [number, number], size:
 
 /**
  * The walls' stretches (retainingWalls.ts' and buildingSteps.ts' GroundStep) joined end to end along their wall into
- * lines, each turned to have its low side on its right; with `standing`, only the stretches whose middle is on one of
- * those lines (a retaining wall's pieces left once it is opened for the ways through it and left out on decks)
+ * lines, each turned to have on its left the side a point on it takes (tileGroundAt): the high side, `on` "high", as
+ * at a retaining wall, on whose top what stands on its line stands; the low side, "low", as at a building's wall, the
+ * outside. With `standing`, only the stretches whose middle is on one of those lines (a retaining wall's pieces left
+ * once it is opened for the ways through it and left out on decks).
  */
-export function stepLines(steps: readonly GroundStep[], standing?: readonly Point[][]): Point[][] {
+export function stepLines(steps: readonly GroundStep[], on: "high" | "low", standing?: readonly Point[][]): Point[][] {
   const pieces = (standing ?? []).flatMap((line) => line.slice(1).map((b, i) => ({ a: line[i], b, box: bounds([line[i], b]) })));
   const near = pieces.length > 0 ? indexBoxes(pieces.map(({ box }) => box), bounds(pieces.flatMap(({ a, b }) => [a, b]))) : () => [];
   const stands = ({ a, b }: GroundStep) => {
@@ -108,8 +110,8 @@ export function stepLines(steps: readonly GroundStep[], standing?: readonly Poin
     }
     last = step;
   }
-  // the low side, 1 on a stretch's left, goes to the right
-  return lines.map(({ line, low }) => (low === 1 ? line.reverse() : line));
+  // low 1 is on a stretch's left
+  return lines.map(({ line, low }) => ((low === 1) === (on === "high") ? line.reverse() : line));
 }
 
 /**
@@ -148,7 +150,7 @@ export function cutGroundSteps(tiles: Map<string, Tile>, lines: readonly Point[]
 /**
  * A tile's ground as read from its heights and its step lines (Tile.groundSteps): the grid's bilinear height, but
  * within stepReach(step) of a step line the grid's height that far out on the point's side of it, square to the line
- * (on the line, within ON_LINE_M, its low side's), since the grid smooths the step into a slope a cell wide. `e` and
+ * (on the line, within ON_LINE_M, its left side's), since the grid smooths the step into a slope a cell wide. `e` and
  * `n` are meters from the grid's south-west point, which has `columns` by `rows` points (a square of `count` a side
  * by default). Programs reading the tiles read the ground by this rule, so that they agree on it.
  */
@@ -183,8 +185,8 @@ export function tileGroundAt(heights: Heights & { columns?: number; rows?: numbe
       const across = (n - a[1]) * ue - (e - a[0]) * un;
       if (t >= 0 && t <= length && Math.abs(across) < nearest) {
         nearest = Math.abs(across);
-        // the low side is the right: a point on the line is on it
-        const out = across >= ON_LINE_M ? reach : -reach;
+        // a point on the line takes its left side's
+        const out = across > -ON_LINE_M ? reach : -reach;
         [pe, pn] = [a[0] + ue * t - un * out, a[1] + un * t + ue * out];
       }
     }

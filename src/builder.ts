@@ -402,7 +402,7 @@ export class MapBuilder {
     if (shaped && buildingGround) {
       // the retaining walls' steps where the walls stand once opened for the ways through them, as the tiles have them
       const walls = features.barriers.filter((b) => b.kind === "retaining_wall").map((b) => b.line);
-      cutGroundSteps(tiles, [...stepLines(shaped.stepped.steps, walls), ...stepLines(buildingGround.steps)], size);
+      cutGroundSteps(tiles, [...stepLines(shaped.stepped.steps, "high", walls), ...stepLines(buildingGround.steps, "low")], size);
     }
     return { info: { origin, tileSize: size, tiles: keys, osmTimestamp, attributions }, tiles, ground: buildingGround && ground };
   }
