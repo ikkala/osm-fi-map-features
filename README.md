@@ -119,6 +119,8 @@ and what a tile's fields hold in the types (`src/osm.ts` and the modules it name
   each shows), `src/raisedPassages.ts` (passages on a bridge's deck).
 - The ground where the elevation model's 2 m grid smooths a step: `src/retainingWalls.ts`, `src/flights.ts` (steps
   up an edge) and `src/buildingSteps.ts` (a building cut into a slope).
+- Ways' users and dimensions (widths, clearances, the decks', lids' and roofs' thickness and reach, grades), which
+  the modules building around them share: `src/ways.ts`, exported as data in `WAY_DIMENSIONS`.
 - Tunnels: `src/tunnels.ts` (floors, rooms, ramps at the portals, floors known at points: `tunnelFloors`) and
   `src/cuts.ts` (a shallow tunnel the model has as an open cut, under a lid).
 - Bridges: `src/bridges.ts` (decks of spans and boardwalks, and steps telling a deck's height), `src/decks.ts`

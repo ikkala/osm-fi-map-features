@@ -4,9 +4,8 @@
 // open at their gates alone.
 import { distanceToSegment, pointKey, type Point } from "./geometry.ts";
 import { deckAt } from "./bridges.ts";
-import { LID_EDGE_M } from "./cuts.ts";
 import { bounds, crossing, type Barrier, type Gate, type MapFeatures } from "./osm.ts";
-import { ROOM_SIDE_M } from "./tunnels.ts";
+import { DECK_EDGE_M, LID_EDGE_M, ROOM_SIDE_M, widthOf } from "./ways.ts";
 
 /** An opening is this much (m) wider than the way through it */
 const OPENING_MARGIN_M = 0.4;
@@ -17,7 +16,6 @@ const GATE_ALONG_COS = Math.cos(Math.PI / 4);
 /** A barrier is on a deck or lid this far (m) out of its edge, which is at least this much over the ground (m) */
 const ON_DECK_M = 1.5;
 const OVER_GROUND_M = 1;
-const DECK_EDGE_M = 0.5;
 /** A barrier crossing a bridge's way at this sine or more passes under it, at less runs along it */
 const CROSSING_SINE = 0.5;
 /** A barrier passing under a deck that is less than this (m) over its top is left out there */
@@ -35,7 +33,7 @@ const MIN_PIECE_M = 0.3;
  */
 export function openBarriers(features: MapFeatures): number {
   const ways = [
-    ...[...features.roads.map((r) => ({ line: r.line, width: r.width, over: r.bridge || r.tunnel })), ...features.rails.map((r) => ({ line: r.line, width: RAIL_WIDTH_M, over: r.bridge || r.tunnel }))]
+    ...[...features.roads.map((r) => ({ line: r.line, width: r.width, over: r.bridge || r.tunnel })), ...features.rails.map((r) => ({ line: r.line, width: widthOf(r), over: r.bridge || r.tunnel }))]
       .filter((w) => !w.over && w.line.length >= 2),
     ...portals(features),
   ].map((w) => ({ ...w, box: bounds(w.line) }));
@@ -82,7 +80,7 @@ function portals(features: MapFeatures): { line: Point[]; width: number }[] {
   }
   const result: { line: Point[]; width: number }[] = [];
   for (const way of tunnels) {
-    const width = ("width" in way ? way.width : RAIL_WIDTH_M) + ROOM_SIDE_M * 2;
+    const width = widthOf(way) + ROOM_SIDE_M * 2;
     for (const line of [way.line, [...way.line].reverse()]) {
       const lengths = cumulative(line);
       const [end, next] = [line[0], line[1]];
@@ -101,9 +99,6 @@ function bridgeRailing(barrier: Barrier): boolean {
   return barrier.kind === "fence" && barrier.material === "railing" && (barrier.layer ?? 0) > 0;
 }
 
-/** Railway tracks are this wide (m) where they go through a fence */
-const RAIL_WIDTH_M = 3;
-
 /** Meters along the line to each of its points */
 /**
  * Leaves out the stretches of barriers on bridges' decks and tunnels' lids (a railing along a bridge): a barrier
@@ -116,7 +111,7 @@ export function leaveOutOnDecks(features: MapFeatures, heightAt: (e: number, n: 
   // across: how far out of a bridge's way's line its deck is (m), none for a lid
   const decks = [...features.roads, ...features.rails]
     .flatMap((w): { line: Point[]; heights: number[]; reach: number; across?: number }[] => {
-      const half = ("width" in w ? w.width : RAIL_WIDTH_M) / 2;
+      const half = widthOf(w) / 2;
       if (w.bridge && w.deck) {
         return [{ line: w.line, heights: w.deck, reach: half + DECK_EDGE_M + ON_DECK_M, across: half + DECK_EDGE_M }];
       }

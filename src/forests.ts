@@ -3,6 +3,7 @@
 // area's leaf type).
 import { bounds, type Area, type MapFeatures, type Rail, type Road, type Tree } from "./osm.ts";
 import { distanceToRing, distanceToSegment, pointInPolygon, polygonTest, RectGrid, type Point, type Rect } from "./geometry.ts";
+import { RAIL_WIDTH_M } from "./ways.ts";
 
 /** An OSM tree this close (m) to a register tree is the same tree */
 const SAME_TREE_M = 4;
@@ -67,7 +68,6 @@ const WOODS_MIXES: Record<NonNullable<Area["leafType"]>, Mix> = {
 const PLANT_GAP_M = 2.5;
 const ROAD_CLEARANCE_M = 1.5;
 const BUILDING_CLEARANCE_M = 2;
-const RAIL_WIDTH_M = 3;
 /** Areas where nothing is planted even inside woods */
 const BARE_AREAS = new Set<Area["kind"]>(["water", "paved", "pitch"]);
 

@@ -22,7 +22,7 @@ import { fetchLaserRoofs, LASER_ATTRIBUTION } from "./laserScanning.ts";
 import { withoutCourseWater } from "./rides.ts";
 import { parsePlayEquipment, placePlayEquipment, playgroundQuery } from "./playgrounds.ts";
 import { fetchRoofColours, ORTHO_ATTRIBUTION } from "./ortho.ts";
-import { bounds, elementsWithin, fetchOverpass, inheritFromOutlines, mergeOverpass, LEVEL_HEIGHT_M, NOT_FOR_VEHICLES, openDoorways, openRailHalls, overpassQuery, parseOsm, type Building, type GeoBox, type OsmElement } from "./osm.ts";
+import { bounds, elementsWithin, fetchOverpass, inheritFromOutlines, mergeOverpass, LEVEL_HEIGHT_M, openDoorways, openRailHalls, overpassQuery, parseOsm, type Building, type GeoBox, type OsmElement } from "./osm.ts";
 import { inGeoBox, LocalProjection, type GeoPoint } from "./projection.ts";
 import { flightSteps, stepAtFlights, type FlightStep } from "./flights.ts";
 import { groundSteps, stepAtWalls, type GroundStep } from "./retainingWalls.ts";
@@ -43,6 +43,7 @@ import { fetchTreeRegister, overlaps, TREE_REGISTERS, type RegisterTree, type Tr
 import { assignWindows } from "./windows.ts";
 import { applyOsmEdits, type OsmEdit } from "./edits.ts";
 import { cutWaterways, parseWaterways, setWaterLevels, waterwayQuery, type WaterLevels } from "./waterways.ts";
+import { GRADE, isRoad, userOf } from "./ways.ts";
 
 export const OSM_ATTRIBUTION = "© OpenStreetMap contributors";
 export const DEFAULT_OVERPASS_URL = "https://overpass-api.de/api/interpreter";
@@ -411,11 +412,11 @@ export class MapBuilder {
       const ramps = (lines: { bridge: boolean; deck?: number[] }[]) => lines.filter((l) => l.deck && !l.bridge).length;
       const stepped = setBridgeDecks(features.roads, heightAt, indoors, throughBuildings) + setBridgeDecks(features.rails, heightAt, indoors);
       logger.log(`${ramps(features.roads) + ramps(features.rails)} bridge approaches raised out of the hollows under bridges, ${stepped} decks' heights told by steps`);
-      // the ways leading on from a bridge's outline ramp to its deck: 8 % for people, 6 % for vehicles, 3 % for trains
+      // the ways leading on from a bridge's outline ramp to its deck at their users' grade
       const decked = [...features.roads, ...features.rails];
-      const outlined = setOutlineDecks(bridgeOutlines, decked, heightAt, (w) => ("width" in w ? (NOT_FOR_VEHICLES.has(w.kind) ? 0.08 : 0.06) : 0.03));
+      const outlined = setOutlineDecks(bridgeOutlines, decked, heightAt, (w) => GRADE[userOf(w)]);
       for (const piece of decked.slice(features.roads.length + features.rails.length)) {
-        if ("width" in piece) {
+        if (isRoad(piece)) {
           features.roads.push(piece);
         } else {
           features.rails.push(piece);

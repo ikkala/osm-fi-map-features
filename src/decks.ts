@@ -4,7 +4,8 @@
 // lamps on it, have a deck.
 import { crests, deckAt, pointAlong, rounded, upperHull } from "./bridges.ts";
 import { dedupe, distanceToSegment, nearestOnLine, nearestOnSegment, nearestPlace, orientedBox, pointInPolygon, pointInRing, ringArea, triangulate, type Point, type Polygon, type Rect, type Ring } from "./geometry.ts";
-import { bounds, crossing, NOT_FOR_VEHICLES, type BridgeDeck, type BridgeOutline } from "./osm.ts";
+import { bounds, crossing, type BridgeDeck, type BridgeOutline } from "./osm.ts";
+import { GRADE, RAIL_WIDTH_M, WALKWAYS } from "./ways.ts";
 
 /** A road or railway: a bridge's (bridge, deck) or not */
 export interface DeckLine {
@@ -28,8 +29,7 @@ const SHARED_M = 0.01;
 const END_REACH_M = 5;
 /** A way leading on meets a deck less than this (m) off as it is */
 const MEET_M = 0.05;
-/** A way on the ground leading on ramps to a deck no steeper than this unless given its own, with a point this often (m) */
-const RAMP_GRADE = 0.06;
+/** A way on the ground leading on ramps to a deck with a point this often (m) */
 const RAMP_STEP_M = 2;
 /** The highest deck within this (m) of an end is the deck's height there, and past the ends it goes on at its slope
  * over this much more (m) */
@@ -52,14 +52,13 @@ const LANDMARK_MOVE_M = 2;
 const LANDMARK_ROOM_M = 1;
 /** The places looked at for it are this far (m) apart */
 const LANDMARK_STEP_M = 0.1;
-/** A deck's way this near (m) a landmark's level is at it, and a track's width (m) */
+/** A deck's way this near (m) a landmark's level is at it */
 const LANDMARK_LEVEL_M = 1.5;
-const RAIL_WIDTH_M = 3;
 
 /**
  * Unifies the decks of the bridge ways on each outline into one straight deck, and has the ways leading on from
  * them meet it: a way with a deck (an approach) is tilted to it, and a way on the ground gets a ramp split off it
- * (a deck up to it, or a floor in a cut down to it) no steeper than gradeOf, pushed onto lines. heightAt takes
+ * (a deck up to it, or a floor in a cut down to it) no steeper than gradeOf (a road's GRADE unless given), pushed onto lines. heightAt takes
  * meters east / north; without it the ways on the ground are left as they are. Past the ends of the ways on an
  * outline its deck follows the ways leading on, and leaves out where they are on the ground. Returns the outlines'
  * deck pieces and how many ways were on them.
@@ -68,7 +67,7 @@ export function setOutlineDecks<T extends DeckLine>(
   outlines: BridgeOutline[],
   lines: T[],
   heightAt?: (e: number, n: number) => number | undefined,
-  gradeOf: (line: T) => number = () => RAMP_GRADE,
+  gradeOf: (line: T) => number = () => GRADE.vehicles,
 ): { decks: BridgeDeck[]; ways: number } {
   const decks: BridgeDeck[] = [];
   const on = new Set<T>();
@@ -819,7 +818,7 @@ export function standOnDecks(
   };
   const ways: ClearWay[] = [];
   for (const { kind, width, line, deck } of roads) {
-    if (deck && !NOT_FOR_VEHICLES.has(kind)) {
+    if (deck && !WALKWAYS.has(kind)) {
       ways.push({ line, deck, half: width / 2, box: bounds(line) });
     }
   }

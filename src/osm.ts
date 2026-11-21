@@ -11,6 +11,7 @@ import { field, isObject, items, optionalNumber, optionalString } from "./json.t
 import { LocalProjection, type GeoPoint } from "./projection.ts";
 import { exactYear } from "./startDates.ts";
 import { ridgeRoofs, type RoofFaces } from "./roofRidges.ts";
+import { WALKWAYS } from "./ways.ts";
 import {
   dedupe,
   distanceToRing,
@@ -633,8 +634,6 @@ const INDOOR_REACH_M = 30;
 const OUT_OF_TUNNEL_M = 1;
 /** A way crossing a wall at a slant opens it at most this much wider than the way */
 const MAX_PASSAGE_SLANT = 3;
-/** highway=* values that only people walk or cycle on */
-export const NOT_FOR_VEHICLES = new Set(["footway", "pedestrian", "cycleway", "path", "track", "bridleway", "steps", "corridor"]);
 /** Houses that are seldom over two storeys */
 const HOUSES = new Set(["house", "detached", "semidetached_house", "terrace", "bungalow"]);
 
@@ -973,7 +972,7 @@ export function parseOsm(elements: OsmElement[], origin: GeoPoint): ParseResult 
         addArea(features, osm, "paved", polygon(), { surface: road.surface, carriageway: forVehicles(road.highway) });
       } else if (road.highway && ROAD_WIDTHS[road.highway] !== undefined) {
         const width = roadWidth(road);
-        const walkway = NOT_FOR_VEHICLES.has(road.highway);
+        const walkway = WALKWAYS.has(road.highway);
         const osmWidth = (meters(road.width) ?? meters(road["est_width"]) ?? 0) > 0;
         const way: Road = {
           osm,
@@ -1099,7 +1098,7 @@ export function parseOsm(elements: OsmElement[], origin: GeoPoint): ParseResult 
         }
         continue;
       }
-      const height = NOT_FOR_VEHICLES.has(r.kind) ? WALKWAY_PASSAGE_HEIGHT_M : PASSAGE_HEIGHT_M;
+      const height = WALKWAYS.has(r.kind) ? WALKWAY_PASSAGE_HEIGHT_M : PASSAGE_HEIGHT_M;
       const outward = reached.get(ends[1]) === 0 && reached.get(ends[0]) !== 0 ? [...r.line].reverse() : r.line;
       const line = from === 0 ? withoutStart(outward, OUT_OF_TUNNEL_M) : outward;
       if (line.length >= 2) {
@@ -1225,7 +1224,7 @@ function addArea(features: MapFeatures, osm: string, kind: AreaKind, polygon: Po
 
 /** Whether highway=* is a road for vehicles, not a way for people alone, a traffic island or a platform */
 function forVehicles(highway: string | undefined): boolean {
-  return highway !== undefined && ROAD_WIDTHS[highway] !== undefined && !NOT_FOR_VEHICLES.has(highway);
+  return highway !== undefined && ROAD_WIDTHS[highway] !== undefined && !WALKWAYS.has(highway);
 }
 
 const PARKING_OFF_THE_GROUND = new Set(["underground", "multi-storey", "rooftop"]);
@@ -1710,7 +1709,7 @@ export function openDoorways(buildings: Building[], ways: Road[], heightAt: (e: 
         continue;
       }
       const before = b.passages?.length ?? 0;
-      openPassages([b], [{ line: way.line, width: Math.min(way.width, DOORWAY_WIDTH_M), height: NOT_FOR_VEHICLES.has(way.kind) ? WALKWAY_PASSAGE_HEIGHT_M : PASSAGE_HEIGHT_M }], false);
+      openPassages([b], [{ line: way.line, width: Math.min(way.width, DOORWAY_WIDTH_M), height: WALKWAYS.has(way.kind) ? WALKWAY_PASSAGE_HEIGHT_M : PASSAGE_HEIGHT_M }], false);
       for (const opening of (b.passages ?? []).slice(before)) {
         const ground = heightAt((opening.from[0] + opening.to[0]) / 2, (opening.from[1] + opening.to[1]) / 2);
         if (ground !== undefined) {
@@ -2113,7 +2112,7 @@ function samePoint(a: Point, b: Point | undefined): boolean {
 /** Lifts open roofs without a tagged height that a road runs under to ROOF_OVER_ROAD_M; a carport is for cars. */
 function raiseRoofsOverRoads(features: MapFeatures): void {
   const roofs = features.buildings.filter((b) => b.shelter !== undefined && b.shelter !== "carport" && b.heightEstimated && b.height < ROOF_OVER_ROAD_M);
-  const roads = features.roads.filter((r) => !NOT_FOR_VEHICLES.has(r.kind) && !r.tunnel);
+  const roads = features.roads.filter((r) => !WALKWAYS.has(r.kind) && !r.tunnel);
   const near = indexBoxes(roads.map((road) => bounds(road.line)), bounds(roofs.flatMap((roof) => roof.polygon.outer)));
   for (const roof of roofs) {
     const box = bounds(roof.polygon.outer);

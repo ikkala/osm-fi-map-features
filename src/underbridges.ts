@@ -5,29 +5,19 @@
 // from either side of the bridge, and up again.
 import { deckAt } from "./bridges.ts";
 import { distanceToSegment, indexBoxes, MinHeap, pointInPolygon, pointKey, type Point, type Rect } from "./geometry.ts";
-import { bounds, NOT_FOR_VEHICLES, type BridgeDeck, type BridgeOutline, type Rail, type Road } from "./osm.ts";
+import { bounds, type BridgeDeck, type BridgeOutline } from "./osm.ts";
+import { DECK_EDGE_M, DECK_THICKNESS_M, GRADE, isRoad, LEAST_CLEARANCE_M, MIN_CLEARANCE_M, TRAM_CUT_CLEARANCE_M, TRAMWAYS, userOf, widthOf, type Way } from "./ways.ts";
 
-/** Room a way needs under a deck (m), and the deck's thickness */
-const ROOM_M = { people: 2.7, vehicles: 4.2, trams: 4.7, trains: 5.5 };
-/** A tramway's bed leaves this much under a deck (m): a tram's height, its rails over the bed and a margin */
-const TRAM_BED_ROOM_M = 4;
-const DECK_THICKNESS_M = 1;
-/** A way ramps down into a cut no steeper than this */
-const GRADE = { people: 0.08, vehicles: 0.06, trains: 0.03 };
 /** A ramp out of a cut's bottom rises EASE_M · d² (m) d meters from it until it has its grade, so that the floor
  * bends gently there: by EASE_M · 100 m² from the line between its heights 10 m either side */
 const EASE_M = 0.0012;
 /** A cut's floor keeps the points it needs to stay within this (m) of its heights */
 const FLOOR_TOLERANCE_M = 0.02;
-/** A cut goes no deeper than this (m). Where the room needs more, the way goes down this far if that leaves it the
- * least room of its kind (a person's, a bus's, a tram's, a train's), else it is left as it is */
+/** A cut goes no deeper than this (m). Where the room needs more, the way goes down this far if that leaves it
+ * LEAST_CLEARANCE_M, else it is left as it is */
 const MAX_DEPTH_M = 3;
-const LEAST_ROOM_M = { people: 2.2, vehicles: 3.5, trams: TRAM_BED_ROOM_M, trains: 4.8 };
-/** A deck reaches this far (m) beyond its way's edges, and the cut's bottom a meter more */
-const DECK_EDGE_M = 0.5;
+/** The cut's bottom reaches this far (m) past a deck's edge */
 const BOTTOM_SIDE_M = 1;
-/** A railway is this wide (m) */
-const RAIL_WIDTH_M = 3;
 /** A way is looked at this often (m), and lowered by less than this (m) not at all */
 const SAMPLE_M = 1;
 const MIN_DEPTH_M = 0.05;
@@ -37,9 +27,6 @@ const GAP_EDGE_M = 2;
 const MIN_RISE_M = 0.5;
 /** An outline's deck is the nearest bridge way's within this far (m) */
 const OUTLINE_REACH_M = 30;
-const TRAMS = new Set(["tram", "light_rail"]);
-
-type Way = Road | Rail;
 
 /**
  * The deck over a point of a way on a layer (and its bridge's id): a bridge's within its width, or its outline's. With
@@ -50,7 +37,7 @@ export function decksOver(bridges: Way[], outlines: BridgeOutline[], decks?: Bri
   const built = decks && builtDeckAt(decks);
   const spans = bridges
     .filter((b) => b.bridge && b.deck && b.line.length >= 2)
-    .map((b) => ({ osm: b.osm, line: b.line, deck: b.deck ?? [], box: bounds(b.line), half: ("width" in b ? b.width : RAIL_WIDTH_M) / 2 + DECK_EDGE_M, layer: Math.max(b.layer, 1) }));
+    .map((b) => ({ osm: b.osm, line: b.line, deck: b.deck ?? [], box: bounds(b.line), half: widthOf(b) / 2 + DECK_EDGE_M, layer: Math.max(b.layer, 1) }));
   const shapes = outlines.map((o) => ({ polygon: o.polygon, box: bounds(o.polygon.outer) }));
   const reaches = spans.map(({ box }) => ({ minX: box.minX - OUTLINE_REACH_M, minY: box.minY - OUTLINE_REACH_M, maxX: box.maxX + OUTLINE_REACH_M, maxY: box.maxY + OUTLINE_REACH_M }));
   const near = indexBoxes(reaches, bounds(reaches.flatMap((r): Point[] => [[r.minX, r.minY], [r.maxX, r.maxY]])));
@@ -135,7 +122,7 @@ function builtDeckAt(decks: BridgeDeck[]): (p: Point) => { deck: number; osm: st
 export function underBridges(bridges: Way[], outlines: BridgeOutline[]): (p: Point) => boolean {
   const spans = bridges
     .filter((b) => b.bridge && b.line.length >= 2)
-    .map((b) => ({ line: b.line, box: bounds(b.line), half: ("width" in b ? b.width : RAIL_WIDTH_M) / 2 + DECK_EDGE_M }));
+    .map((b) => ({ line: b.line, box: bounds(b.line), half: widthOf(b) / 2 + DECK_EDGE_M }));
   const shapes = outlines
     .map((o) => ({ polygon: o.polygon, box: bounds(o.polygon.outer) }))
     .filter(({ polygon }) => spans.some(({ line }) => line.some((p) => pointInPolygon(p, polygon))));
@@ -161,25 +148,25 @@ export function tramBedCeiling(
   outlines: BridgeOutline[],
   heightAt: (e: number, n: number) => number | undefined,
 ): (p: Point, layer: number) => number | undefined {
-  const over = decksOver(bridges.filter((b) => !TRAMS.has(b.kind)), outlines);
+  const over = decksOver(bridges.filter((b) => !TRAMWAYS.has(b.kind)), outlines);
   return (p, layer) => {
     const deck = over(p, layer);
     const ground = heightAt(...p);
     if (!deck || ground === undefined) {
       return undefined;
     }
-    const ceiling = deck.deck - DECK_THICKNESS_M - TRAM_BED_ROOM_M;
+    const ceiling = deck.deck - DECK_THICKNESS_M - MIN_CLEARANCE_M.trams;
     return ground - ceiling <= MAX_DEPTH_M ? ceiling : undefined;
   };
 }
 
 /**
  * Lowers the ways passing under bridges (`deck`) and bridge outlines into cuts where the deck leaves them less than
- * ROOM_M and its thickness over the ground: the stretch is split off the way with a `floor`, at that depth under
+ * its users' MIN_CLEARANCE_M (a tramway TRAM_CUT_CLEARANCE_M) and its thickness over the ground: the stretch is split off the way with a `floor`, at that depth under
  * the deck and ramping up to the ground, easing out of the bottom (EASE_M) into no steeper than GRADE. Ways of a kind
  * on a layer go down together where they meet, at one height there, the ramps rising from the deepest places along
  * them all, so that paths meeting under a bridge stay joined. A cut is left out where MAX_DEPTH_M would leave less
- * than LEAST_ROOM_M, where a way ends in it, and where another way meets it (of another kind or layer, a bridge or a
+ * than LEAST_CLEARANCE_M, where a way ends in it, and where another way meets it (of another kind or layer, a bridge or a
  * way on one, or one of `others`: a junction or a level crossing, which would be left over it); so are the bridges
  * themselves and the ways on them. An outline's deck is the one built (decks), where given (decksOver). Returns how
  * many cuts; the OSM ids of the bridges over them go into `over` (a cut may tell of a bridge's ends too low in the
@@ -195,7 +182,6 @@ export function lowerUnderBridges<T extends Way>(
   decks?: BridgeDeck[],
 ): number {
   const deckOver = decksOver(bridges, outlines, decks);
-  const classOf = (way: Way) => ("width" in way ? (NOT_FOR_VEHICLES.has(way.kind) ? "people" : "vehicles") : TRAMS.has(way.kind) ? "trams" : "trains");
   const eligible = ways.filter((w) => !w.bridge && !w.tunnel && !w.deck && !w.floor && !w.lid && w.line.length >= 2);
   // each way's samples, every SAMPLE_M along it and at its points, and which point a sample is (-1: none)
   const lines = eligible.map((way) => {
@@ -226,8 +212,8 @@ export function lowerUnderBridges<T extends Way>(
         sampleOf[point] = ds.length - 1;
       }
     }
-    const kind = classOf(way);
-    return { way, along, length, ds, pointOf, sampleOf, room: ROOM_M[kind], least: LEAST_ROOM_M[kind], grade: GRADE[kind === "trams" ? "trains" : kind], group: `${kind}|${way.layer}` };
+    const kind = userOf(way);
+    return { way, along, length, ds, pointOf, sampleOf, room: kind === "trams" ? TRAM_CUT_CLEARANCE_M : MIN_CLEARANCE_M[kind], least: LEAST_CLEARANCE_M[kind], grade: GRADE[kind], group: `${kind}|${way.layer}` };
   });
   // a sample's node: a point shared by the ways of a group is one node
   const nodeId = (w: number, i: number) => {
@@ -489,7 +475,7 @@ export function lowerUnderBridges<T extends Way>(
       const copy = { ...way, line: piece.line };
       if (piece.floor) {
         copy.floor = piece.floor;
-        if ("width" in copy) {
+        if (isRoad(copy)) {
           copy.room = piece.room;
         }
       }
@@ -498,7 +484,7 @@ export function lowerUnderBridges<T extends Way>(
     way.line = head.line;
     if (head.floor) {
       way.floor = head.floor;
-      if ("width" in way) {
+      if (isRoad(way)) {
         way.room = head.room;
       }
     }

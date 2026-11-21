@@ -2,7 +2,8 @@
 // path) and is as tall as lamps by such a way usually are.
 import { deckAt } from "./bridges.ts";
 import { indexBoxes, nearestOnLine, type Point } from "./geometry.ts";
-import { bounds, NOT_FOR_VEHICLES, type Road, type StreetLamp } from "./osm.ts";
+import { bounds, type Road, type StreetLamp } from "./osm.ts";
+import { WALKWAYS } from "./ways.ts";
 
 /** A lamp faces the nearest street this close to it (m to the centre line), else the nearest path this close */
 const STREET_REACH_M = 15;
@@ -45,7 +46,7 @@ export function placeLamps(lamps: StreetLamp[], roads: Road[]): { facing: number
         continue;
       }
       const nearest = { road, ...nearestOnLine(road.line, lamp.point) };
-      if (NOT_FOR_VEHICLES.has(road.kind)) {
+      if (WALKWAYS.has(road.kind)) {
         path = closer(path, nearest);
       } else {
         street = closer(street, nearest);
