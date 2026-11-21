@@ -3,20 +3,27 @@
 // passing under it would lie on, and which reaches a little past the deck's sides. Under a bridge the ground is
 // spanned instead from the model's ground on either side, past the bridges beside it: along a way passing under the
 // deck, on and beside it, whose cut or valley runs along it however it crosses; elsewhere (and beside a way running
-// along under the bridge) across the bridge, square to its way. Where the model's is lower it stays, and so it does
-// over a tunnel just under the ground (OSM's layer -1) passing under a bridge, which stands there on the ground the
-// tunnel goes through, an abutment.
-import { indexBoxes, pointInPolygon, type Point, type Rect } from "./geometry.ts";
+// along under the bridge) across the bridge, square to its way. Where the model's is lower it stays. Over a tunnel
+// passing under a bridge the bridge stands on the ground the tunnel goes through, an abutment: the ground stays up to
+// where the tunnel's room, roof and cover need it, its floor at most as high as the highest of its network's portals
+// (the tunnels' ways meeting it, where ways out of them meet). A tunnel deep under the gap needs none of it.
+//
+// Along or across: the gap's shape alone cannot tell which. Spanned along a way passing under at a slant, the span is
+// the deck's width over the sine of the angle between them, so a rule from the span's length is one from the angle;
+// what tells them apart is where the way's cut or valley runs, and that is along the way only where it crosses the
+// bridge (CROSSING_RAD), not where it runs along under the deck.
+import { indexBoxes, pointInPolygon, pointKey, type Point, type Rect } from "./geometry.ts";
 import type { HeightAt } from "./ground.ts";
 import { bounds, type BridgeOutline } from "./osm.ts";
-import { DECK_EDGE_M, isRoad, ROOM_SIDE_M, widthOf, type Way } from "./ways.ts";
+import { COVER_M, roomHeight } from "./tunnels.ts";
+import { DECK_EDGE_M, isRoad, ROOF_M, ROOM_SIDE_M, widthOf, type Way } from "./ways.ts";
 
 /** The model's span of a bridge's gap reaches this far (m) past the deck's sides */
 export const GAP_EDGE_M = 2;
-/** A way crosses under a bridge, its valley along it, where it turns more than this off the bridge's way (rad) */
+/** A way crosses under a bridge, its cut or valley along it, where it turns more than this off the bridge's way (rad) */
 const CROSSING_RAD = Math.PI / 6;
-/** Over a tunnel passing under a bridge the model's ground stays this far (m) past the tunnel's room */
-const ABUTMENT_M = 2 * GAP_EDGE_M;
+/** Over a tunnel passing under a bridge the ground stays up this far (m) past the sides of the tunnel's room, its walls */
+const WALLS_M = 2 * GAP_EDGE_M;
 /** The ground beside a bridge is looked for this far out at most (m), at these steps */
 const BESIDE_M = 60;
 const LOOK_STEP_M = 0.5;
@@ -63,7 +70,11 @@ export function bareUnderBridges(ways: readonly Way[], outlines: readonly Bridge
       return length > 1e-6 ? [{ a, ue: (b[0] - a[0]) / length, un: (b[1] - a[1]) / length, length, half, joint: false }] : [];
     });
   const passing = ways.flatMap((way) => (way.bridge || way.tunnel ? [] : segments(way, widthOf(way) / 2 + GAP_EDGE_M)));
-  const tunnels = ways.flatMap((way) => (way.tunnel && !way.bridge && way.layer >= -1 ? segments(way, widthOf(way) / 2 + ROOM_SIDE_M + ABUTMENT_M) : []));
+  const needs = tunnelTops(ways, below);
+  const tunnels = ways.flatMap((way) => {
+    const top = needs.get(way);
+    return top === undefined ? [] : segments(way, widthOf(way) / 2 + ROOM_SIDE_M + WALLS_M).map((span) => ({ span, top }));
+  });
   const boxOf = ({ a, ue, un, length, half }: Span): Rect => {
     const box = bounds([a, [a[0] + ue * length, a[1] + un * length]]);
     return { minX: box.minX - half, minY: box.minY - half, maxX: box.maxX + half, maxY: box.maxY + half };
@@ -79,7 +90,7 @@ export function bareUnderBridges(ways: readonly Way[], outlines: readonly Bridge
     return found.length > 0 ? indexBoxes(found, bounds(found.flatMap((r): Point[] => [[r.minX, r.minY], [r.maxX, r.maxY]]))) : () => [];
   };
   const nearPassing = indexOf(passing);
-  const nearTunnels = indexOf(tunnels);
+  const nearTunnels = indexOf(tunnels.map(({ span }) => span));
   const within = (span: Span, p: Point) => {
     const { t, off } = across(span, p);
     return t >= 0 && t <= span.length && Math.abs(off) <= span.half;
@@ -124,9 +135,12 @@ export function bareUnderBridges(ways: readonly Way[], outlines: readonly Bridge
         distance = d;
       }
     }
-    if (!inside || !nearest || nearTunnels({ minX: e, minY: n, maxX: e, maxY: n }).some((i) => within(tunnels[i], p))) {
+    if (!inside || !nearest) {
       return h;
     }
+    // the ground a tunnel's room, roof and cover need over it stays
+    const kept = Math.max(-Infinity, ...nearTunnels({ minX: e, minY: n, maxX: e, maxY: n }).flatMap((i) => (within(tunnels[i].span, p) ? [tunnels[i].top] : [])));
+    const bare = (height: number) => Math.min(h, Math.max(height, kept));
     // along the nearest way passing under, where the point is on or beside it, else across the bridge
     let along: Span | undefined;
     let off = Infinity;
@@ -154,6 +168,46 @@ export function bareUnderBridges(ways: readonly Way[], outlines: readonly Bridge
     if (!left || !right) {
       return h;
     }
-    return Math.min(h, right.height + ((left.height - right.height) * right.d) / (left.d + right.d));
+    return bare(right.height + ((left.height - right.height) * right.d) / (left.d + right.d));
   };
+}
+
+/**
+ * The top of the ground each tunnel's way needs over it: its network's highest portal (the model's ground where a way
+ * not in a tunnel meets one), and its room, roof and cover over that; none for a network without a portal
+ */
+function tunnelTops(ways: readonly Way[], below: HeightAt): Map<Way, number> {
+  const tunnels = ways.filter((w) => w.tunnel && !w.bridge && w.line.length >= 2);
+  const open = new Set(ways.filter((w) => !w.tunnel).flatMap((w) => w.line.map(pointKey)));
+  // the networks: tunnels' ways sharing a point
+  const parent = tunnels.map((_, i) => i);
+  const root = (i: number): number => (parent[i] === i ? i : (parent[i] = root(parent[i])));
+  const byPoint = new Map<string, number>();
+  tunnels.forEach((way, i) => {
+    for (const k of way.line.map(pointKey)) {
+      const other = byPoint.get(k);
+      if (other === undefined) {
+        byPoint.set(k, i);
+      } else {
+        parent[root(i)] = root(other);
+      }
+    }
+  });
+  const portal = new Map<number, number>();
+  tunnels.forEach((way, i) => {
+    for (const p of way.line) {
+      const h = open.has(pointKey(p)) ? below(...p) : undefined;
+      if (h !== undefined) {
+        portal.set(root(i), Math.max(portal.get(root(i)) ?? -Infinity, h));
+      }
+    }
+  });
+  const tops = new Map<Way, number>();
+  tunnels.forEach((way, i) => {
+    const floor = portal.get(root(i));
+    if (floor !== undefined) {
+      tops.set(way, floor + roomHeight(way) + ROOF_M + COVER_M);
+    }
+  });
+  return tops;
 }
