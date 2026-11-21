@@ -3,17 +3,15 @@
 import type { SourceCache } from "./cache.ts";
 import { cutBuildingSteps } from "./buildingSteps.ts";
 import { elevationAt, ELEVATION_ATTRIBUTION, fetchElevation, toTm35fin, type ElevationGrid } from "./elevation.ts";
-import { stepAtFlights, type FlightStep } from "./flights.ts";
 import type { Point, Rect } from "./geometry.ts";
 import { bounds, elementsWithin, fetchOverpass, mergeOverpass, overpassQuery, type GeoBox, type OsmElement } from "./osm.ts";
 import { inGeoBox, LocalProjection, type GeoPoint } from "./projection.ts";
-import { stepAtWalls, type GroundStep } from "./retainingWalls.ts";
+import { Ground, latticed } from "./ground.ts";
 import { ROOF_TOP_SOURCES, type RoofTopSource } from "./roofTops.ts";
-import { cutIntoTiles, latticeProjection, tileHeights, tileName, tilePieces, tilesCoveringAny, type Tile, type TileKey } from "./tiles.ts";
+import { cutIntoTiles, tileHeights, tileName, tilePieces, tilesCoveringAny, type Tile, type TileKey } from "./tiles.ts";
 import { overlaps, TREE_REGISTERS, type TreeRegisterSource } from "./treeRegister.ts";
-import { raiseToWalls } from "./tunnels.ts";
 import { applyOsmEdits, type OsmEdit } from "./edits.ts";
-import { cutWaterways, type WaterLevels } from "./waterways.ts";
+import { cutWaterways } from "./waterways.ts";
 import {
   bedStage,
   buildingGroundStage,
@@ -34,7 +32,6 @@ import {
   waterStage,
   type BuildingGround,
   type Decked,
-  type HeightAt,
   type Sources,
   type SteppedGround,
   type Tunnelled,
@@ -117,21 +114,8 @@ export interface MapInfo {
 interface Built {
   info: MapInfo;
   tiles: Map<string, Tile>;
-  heightAt: ((e: number, n: number) => number | undefined) | undefined;
-  /** The elevation model, where a point (m) is in its coordinates, stepped at the retaining walls and raised to the portals' walls, for the tiles' heights */
-  ground:
-    | {
-        /** The model's height at a point in its coordinates */
-        elevation: (e: number, n: number) => number | undefined;
-        toTm: (e: number, n: number) => [number, number];
-        steps: GroundStep[];
-        flights: FlightStep[];
-        buildingSteps: GroundStep[];
-        wallsAt?: (e: number, n: number) => number | undefined;
-      }
-    | undefined;
-  /** The water's surface where it is levelled, over the elevation model's */
-  water: WaterLevels | undefined;
+  /** The ground with all its layers, where the elevation model is, for the tiles' heights */
+  ground: Ground | undefined;
 }
 
 export class MapBuilder {
@@ -173,18 +157,7 @@ export class MapBuilder {
     if (!tile || !built.ground || tile.heights) {
       return tile;
     }
-    const { elevation, toTm, steps, flights, buildingSteps: walls, wallsAt } = built.ground;
-    const at = latticeProjection(tile, this.#options.tileSizeM, TM_LATTICE_M, toTm);
-    const water = built.water;
-    const model = stepAtWalls(
-      stepAtFlights(
-        stepAtWalls((e: number, n: number) => this.#corrected(e, n, elevation(...at(e, n))), steps),
-        flights,
-      ),
-      walls,
-    );
-    const ground = wallsAt ? raiseToWalls(model, wallsAt) : model;
-    const { heights, missing } = tileHeights(tile, this.#options.tileSizeM, HEIGHT_STEP_M, (e, n) => water?.levelAt([e, n]) ?? ground(e, n));
+    const { heights, missing } = tileHeights(tile, this.#options.tileSizeM, HEIGHT_STEP_M, built.ground.top);
     if (missing > 0) {
       this.#logger.warn(`warning: tile ${tileName(tile)}: ${missing} height points outside the elevation model got the tile's average`);
     }
@@ -192,17 +165,11 @@ export class MapBuilder {
     return tile;
   }
 
-  #corrected(e: number, n: number, height: number | undefined): number | undefined {
-    const correction = this.#options.groundCorrection;
-    return height === undefined || !correction ? height : correction([e, n], height);
-  }
-
-  /** The elevation model over the pieces' corners, and the height (corrected) it gives at a point of the map */
-  async #elevationModel(
-    corners: GeoPoint[][],
-    apiKey: string,
-    tellFetched: (what: string, index: number, count: number, cached: boolean) => void,
-  ): Promise<{ elevation: (e: number, n: number) => number | undefined; toTm: (e: number, n: number) => [number, number]; at: HeightAt }> {
+  /**
+   * The ground: the elevation model over the pieces' corners, its points projected on a lattice (TM_LATTICE_M), and
+   * the ground corrected where the options say (groundCorrection)
+   */
+  async #ground(corners: GeoPoint[][], apiKey: string, tellFetched: (what: string, index: number, count: number, cached: boolean) => void): Promise<Ground> {
     const { cache } = this.#options;
     const refresh = this.#options.refresh ?? false;
     const grids: ElevationGrid[] = [];
@@ -229,8 +196,16 @@ export class MapBuilder {
         ` of ${grids[0].cellSize} m (${elevationCached ? "cached" : "fetched"})`,
     );
     const elevation = elevationAt(grids);
-    const toTm = (e: number, n: number) => toTm35fin(this.#projection.toGeo([e, n]));
-    return { elevation, toTm, at: (e, n) => this.#corrected(e, n, elevation(...toTm(e, n))) };
+    const toTm = latticed((e, n) => toTm35fin(this.#projection.toGeo([e, n])), this.#options.tileSizeM, TM_LATTICE_M);
+    const ground = new Ground((e, n) => elevation(...toTm(e, n)));
+    const correction = this.#options.groundCorrection;
+    if (correction) {
+      ground.lay("levelled", (below) => (e, n) => {
+        const height = below(e, n);
+        return height === undefined ? height : correction([e, n], height);
+      });
+    }
+    return ground;
   }
 
   #build(): Promise<Built> {
@@ -387,11 +362,11 @@ export class MapBuilder {
     const world = osmWorld(response.elements, origin, logger);
     const attributions = [OSM_ATTRIBUTION];
     // the ground and what is built into it, where the National Land Survey's key gives the elevation model
-    const model = mmlApiKey ? await this.#elevationModel(pieces.map((p) => p.corners), mmlApiKey, tellFetched) : undefined;
+    const ground = mmlApiKey ? await this.#ground(pieces.map((p) => p.corners), mmlApiKey, tellFetched) : undefined;
     let shaped: { stepped: SteppedGround; tunnelled: Tunnelled; decked: Decked } | undefined;
-    if (model) {
+    if (ground) {
       attributions.push(ELEVATION_ATTRIBUTION);
-      const stepped = steppedGround(world, model.at, logger);
+      const stepped = steppedGround(world, ground, logger);
       const knownFloors = (this.#options.tunnelFloors ?? []).map(({ at, floor, name }) => ({ p: this.#projection.toMeters(at), floor, name }));
       const tunnelled = tunnelStage(world, stepped, knownFloors, logger);
       const decked = deckStage(world, tunnelled, logger);
@@ -408,30 +383,25 @@ export class MapBuilder {
     await detailStage(world, sources, windowed, logger);
     let buildingGround: BuildingGround | undefined;
     if (shaped) {
-      buildingGround = buildingGroundStage(world, shaped.stepped, shaped.tunnelled, logger);
+      buildingGround = buildingGroundStage(world, shaped.tunnelled, logger);
       attributions.push(...(await buildingHeightStage(world, sources, shaped.tunnelled, buildingGround, roofTopSources, logger)));
     }
     gambrelStage(world, logger);
     // TODO: buildings with entrances on several levels, or steps at the door, stand at the wrong one.
-    const heightAt = buildingGround?.heightAt;
     footfallStage(world, logger);
     attributions.push(...(await treeStage(world, sources, treeSources, logger)));
-    streetStage(world, heightAt, shaped?.decked, builtRect, logger);
-    const water = heightAt ? await waterStage(world, sources, heightAt, logger) : undefined;
+    streetStage(world, buildingGround?.ground.at("buildings"), shaped?.decked, builtRect, logger);
+    const water = buildingGround ? await waterStage(world, sources, buildingGround, logger) : undefined;
 
     const { features } = world;
     const tiles = new Map(cutIntoTiles(features, built, size).map((tile) => [tileName(tile), tile]));
     if (water) {
       cutWaterways(tiles, water.waterways, size);
     }
-    const ground: Built["ground"] =
-      model && shaped && buildingGround
-        ? { elevation: model.elevation, toTm: model.toTm, steps: shaped.stepped.steps, flights: shaped.stepped.flights, buildingSteps: buildingGround.steps, wallsAt: shaped.tunnelled.wallsAt }
-        : undefined;
-    if (ground) {
-      cutBuildingSteps(tiles, ground.buildingSteps, size);
+    if (buildingGround) {
+      cutBuildingSteps(tiles, buildingGround.steps, size);
     }
-    return { info: { origin, tileSize: size, tiles: keys, osmTimestamp, attributions }, tiles, heightAt, ground, water };
+    return { info: { origin, tileSize: size, tiles: keys, osmTimestamp, attributions }, tiles, ground: buildingGround && ground };
   }
 }
 

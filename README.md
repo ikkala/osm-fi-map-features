@@ -119,8 +119,9 @@ Where to look:
   (an outline split into the measured parts' heights), `src/ortho.ts` (roof
   colours), `src/windows.ts`, `src/entrances.ts` and `src/businesses.ts` (the businesses in a building and where
   each shows), `src/raisedPassages.ts` (passages on a bridge's deck).
-- The ground where the elevation model's 2 m grid smooths a step: `src/retainingWalls.ts`, `src/flights.ts` (steps
-  up an edge) and `src/buildingSteps.ts` (a building cut into a slope).
+- The ground, one model of it in layers each stage asks for: `src/ground.ts`. Where the elevation model's 2 m grid
+  smooths a step: `src/retainingWalls.ts`, `src/flights.ts` (steps up an edge) and `src/buildingSteps.ts` (a
+  building cut into a slope).
 - Ways' users and dimensions (widths, clearances, the decks', lids' and roofs' thickness and reach, grades), which
   the modules building around them share: `src/ways.ts`, exported as data in `WAY_DIMENSIONS`.
 - Tunnels: `src/tunnels.ts` (floors, rooms, ramps at the portals, floors known at points: `tunnelFloors`) and

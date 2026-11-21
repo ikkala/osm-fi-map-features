@@ -21,6 +21,7 @@ import { assignEntrances, entranceQuery, guessEntrances, parseEntrances } from "
 import { flightSteps, stepAtFlights, type FlightStep } from "./flights.ts";
 import { estimateCycling, estimateFootfall } from "./footfall.ts";
 import { mergeTrees, moveTreesOffWays, plantForests } from "./forests.ts";
+import type { Ground, HeightAt } from "./ground.ts";
 import { taggedGambrels } from "./gambrelRoofs.ts";
 import { pointKey, simplifyLine, type Point, type Rect } from "./geometry.ts";
 import { placeLamps } from "./lamps.ts";
@@ -52,7 +53,6 @@ import { assignWindows } from "./windows.ts";
 /** Roads and rails are simplified to this many meters */
 const LINE_TOLERANCE_M = 0.3;
 
-export type HeightAt = (e: number, n: number) => number | undefined;
 
 /** How the stages that fetch reach the sources: in the map's pieces, cached */
 export interface Sources {
@@ -102,37 +102,45 @@ export function osmWorld(elements: OsmElement[], origin: GeoPoint, logger: Logge
   return world;
 }
 
-/** The elevation model's ground stepped at the retaining walls and at the edges flights of steps climb */
+/** The ground stepped at the retaining walls and at the edges flights of steps climb (its walls and flights layers) */
 export interface SteppedGround {
   steps: GroundStep[];
   flights: FlightStep[];
-  heightAt: HeightAt;
+  ground: Ground;
 }
 
 /** The model smooths retaining walls into slopes, and the edges flights of steps climb: the ground steps at them again */
-export function steppedGround(world: OsmWorld, modelAt: HeightAt, logger: Logger): SteppedGround {
+export function steppedGround(world: OsmWorld, ground: Ground, logger: Logger): SteppedGround {
   const { features } = world;
-  const steps = groundSteps(features.barriers, modelAt);
+  let steps: GroundStep[] = [];
+  ground.lay("walls", (below) => {
+    steps = groundSteps(features.barriers, below);
+    return stepAtWalls(below, steps);
+  });
   const stepping = steps.filter((s) => s.footOut > 0 || s.topIn > 0);
   logger.log(`${new Set(stepping.map((s) => s.wall)).size} retaining walls step the ground, in ${stepping.length} stretches`);
-  const flights = flightSteps(features.roads, stepAtWalls(modelAt, steps));
+  let flights: FlightStep[] = [];
+  ground.lay("flights", (below) => {
+    flights = flightSteps(features.roads, below);
+    return stepAtFlights(below, flights);
+  });
   logger.log(`${flights.length} flights of steps step the ground the model smooths`);
-  return { steps, flights, heightAt: stepAtFlights(stepAtWalls(modelAt, steps), flights) };
+  return { steps, flights, ground };
 }
 
-/** The ground once the tunnels have their floors: raised over their ends to their portals' walls */
+/** The tunnels with their floors, and the ground raised over their ends to their portals' walls (its portals layer) */
 export interface Tunnelled {
-  wallsAt: HeightAt;
-  heightAt: HeightAt;
+  ground: Ground;
 }
 
 /**
  * The tunnels' rooms and floors, those in cuts under lids first (the ways over them become bridges), and their
  * portals into basements; the floors deep enough under the bridges' decks as those will be set
  */
-export function tunnelStage(world: OsmWorld, ground: SteppedGround, knownFloors: { p: Point; floor: number; name?: string }[], logger: Logger): Tunnelled {
+export function tunnelStage(world: OsmWorld, stepped: SteppedGround, knownFloors: { p: Point; floor: number; name?: string }[], logger: Logger): Tunnelled {
   const { features, bridgeOutlines, indoors, levels } = world;
-  const heightAt = ground.heightAt;
+  const { ground } = stepped;
+  const heightAt = ground.at("flights");
   logger.log(`${setTunnelRooms(features.roads)} tunnels get a lower room by their maxheight`);
   const covered = coverCutTunnels(features, heightAt);
   logger.log(`${covered.tunnels} tunnels in cuts get lids, ${covered.crossings} ways over them become bridges`);
@@ -151,7 +159,8 @@ export function tunnelStage(world: OsmWorld, ground: SteppedGround, knownFloors:
   logger.log(`${tunnels.basements.length} tunnel ways go down into basements from portals in buildings, opening ${opened} walls`);
   // from here on, and in the tiles' heights, the ground over the tunnels' ends is raised to their portals' walls
   const wallsAt = portalWallsAt(tunnels.walls);
-  return { wallsAt, heightAt: raiseToWalls(heightAt, wallsAt) };
+  ground.lay("portals", (below) => raiseToWalls(below, wallsAt));
+  return { ground };
 }
 
 /** The bridges with their decks set */
@@ -166,7 +175,7 @@ export interface Decked {
  */
 export function deckStage(world: OsmWorld, tunnelled: Tunnelled, logger: Logger): Decked {
   const { features, bridgeOutlines, indoors, throughBuildings } = world;
-  const { heightAt } = tunnelled;
+  const heightAt = tunnelled.ground.at("portals");
   const ramps = (lines: { bridge: boolean; deck?: number[] }[]) => lines.filter((l) => l.deck && !l.bridge).length;
   const stepped = setBridgeDecks(features.roads, heightAt, indoors, throughBuildings) + setBridgeDecks(features.rails, heightAt, indoors);
   logger.log(`${ramps(features.roads) + ramps(features.rails)} bridge approaches raised out of the hollows under bridges, ${stepped} decks' heights told by steps`);
@@ -206,7 +215,7 @@ export function deckStage(world: OsmWorld, tunnelled: Tunnelled, logger: Logger)
  */
 export function bedStage(world: OsmWorld, tunnelled: Tunnelled, decked: Decked, logger: Logger): void {
   const { features, bridgeOutlines } = world;
-  const { heightAt } = tunnelled;
+  const heightAt = tunnelled.ground.at("portals");
   const beds = setTrackBeds(
     features.rails,
     heightAt,
@@ -363,27 +372,32 @@ export async function detailStage(world: OsmWorld, sources: Sources, after: Wind
   }
 }
 
-/** The ground cut or filled at buildings' walls, and the ground from here on */
+/** The ground cut at buildings' walls (its buildings layer) */
 export interface BuildingGround {
   steps: GroundStep[];
-  heightAt: HeightAt;
+  ground: Ground;
 }
 
 /**
- * The ground cut or filled at buildings' walls into heaps outside them, under the ground raised over the portals:
- * the buildings stand where they did, their walls reaching down to it, and from them on it is the ground. After the
- * dams, which are landmarks.
+ * The ground cut at buildings' walls, out of the heaps against them, over the ground raised over the portals: the
+ * buildings stand where they did, their walls reaching down to it, and from them on it is the ground. After the dams,
+ * which are landmarks.
  */
-export function buildingGroundStage(world: OsmWorld, ground: SteppedGround, tunnelled: Tunnelled, logger: Logger): BuildingGround {
+export function buildingGroundStage(world: OsmWorld, tunnelled: Tunnelled, logger: Logger): BuildingGround {
   const { features } = world;
   const water = features.areas.filter((a) => a.kind === "water").map((a) => a.polygon);
   const dams = (features.dams ?? []).flatMap((d) => {
     const line = d.outline ?? d.line;
     return line ? [line] : [];
   });
-  const walls = buildingSteps(features.buildings, [...features.roads, ...features.rails], tunnelled.heightAt, water, dams);
+  const { ground } = tunnelled;
+  let walls: GroundStep[] = [];
+  ground.lay("buildings", (below) => {
+    walls = buildingSteps(features.buildings, [...features.roads, ...features.rails], below, water, dams);
+    return stepAtWalls(below, walls);
+  });
   logger.log(`${new Set(walls.map((s) => s.wall)).size} buildings step the ground outside their walls, in ${walls.length} stretches`);
-  return { steps: walls, heightAt: raiseToWalls(stepAtWalls(ground.heightAt, walls), tunnelled.wallsAt) };
+  return { steps: walls, ground };
 }
 
 /**
@@ -400,14 +414,14 @@ export async function buildingHeightStage(
   logger: Logger,
 ): Promise<string[]> {
   const { features, covered } = world;
-  const { heightAt } = tunnelled;
+  const heightAt = tunnelled.ground.at("portals");
   const { mmlApiKey } = sources;
   const attributions: string[] = [];
   const lids = [...features.roads, ...features.rails].flatMap((w) => (w.lid ? [{ line: w.line, lid: w.lid }] : []));
   const raised: Building[] = [];
   const platforms = features.areas.filter((a) => a.kind === "platform");
   const ways = [...features.roads, ...features.rails].filter((w) => !w.tunnel && !w.bridge);
-  const based = setBuildingBases(features.buildings, heightAt, lids, raised, platforms, ways, buildingGround.heightAt);
+  const based = setBuildingBases(features.buildings, heightAt, lids, raised, platforms, ways, buildingGround.ground.at("buildings"));
   logger.log(`${based} buildings stand at their OSM entrance or highest ground (at most ${MAX_PLINTH_M} m above their lowest)`);
   // buildings raised to a door up a slope are stair halls: open them where covered ways come in
   const openings = openDoorways(raised, covered, heightAt);
@@ -559,11 +573,12 @@ export function streetStage(world: OsmWorld, heightAt: HeightAt | undefined, aft
 }
 
 /** The water's surface level where the elevation model has it uneven, and the waterways through it */
-export async function waterStage(world: OsmWorld, sources: Sources, heightAt: HeightAt, logger: Logger): Promise<WaterLevels | undefined> {
+export async function waterStage(world: OsmWorld, sources: Sources, after: BuildingGround, logger: Logger): Promise<WaterLevels | undefined> {
   try {
     const { response, cached } = await sources.overpass("OSM waterways", waterwayQuery);
     const lines = parseWaterways(response.elements, sources.origin);
-    const water = setWaterLevels(world.features.areas, lines, heightAt);
+    const water = setWaterLevels(world.features.areas, lines, after.ground.at("buildings"));
+    after.ground.lay("water", (below) => (e, n) => water.levelAt([e, n]) ?? below(e, n));
     logger.log(
       `${lines.length} OSM waterways (${cached ? "cached" : "fetched"}), ${water.waterways.length} stretches of them in the water; ` +
         `${water.still} still waters level, ${water.flowing} flowing ones falling along their waterways, ${water.uneven} left uneven`,
