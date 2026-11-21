@@ -1,8 +1,10 @@
 // The stages that build the map's world from OpenStreetMap's features and the other sources, in the order MapBuilder
 // runs them. Each takes what it builds on as its arguments and returns what later stages need (`after`, where a stage
-// only has to follow another), so a stage cannot run before those it depends on: the ground stepped at walls before the tunnels, the tunnels' raised ground before the
-// decks, the decks before the track beds, the lamps and the barriers on them, the building register before the
-// buildings' looks and the doors guessed from their windows, the buildings' bases before their measured heights.
+// only has to follow another), so a stage cannot run before those it depends on: the ground stepped at walls before
+// the tunnels' lids, the lids before the bridges' decks (the ways over them are bridges), the decks before the tunnels'
+// floors under them, the portals' raised ground before the outlines' decks, the decks before the track beds, the lamps
+// and the barriers on them, the building register before the buildings' looks and the doors guessed from their
+// windows, the buildings' bases before their measured heights.
 import { applyAges } from "./ages.ts";
 import { applyRegister, BUILDING_REGISTER_ATTRIBUTION, fetchBuildingRegister } from "./buildingRegister.ts";
 import { leaveOutOnDecks, openBarriers } from "./barriers.ts";
@@ -145,20 +147,50 @@ export interface Tunnelled {
  * The tunnels' rooms and floors, those in cuts under lids first (the ways over them become bridges), and their
  * portals into basements; the floors deep enough under the bridges' decks as those will be set
  */
-export function tunnelStage(world: OsmWorld, stepped: SteppedGround, knownFloors: { p: Point; floor: number; name?: string }[], logger: Logger): Tunnelled {
-  const { features, bridgeOutlines, indoors, levels } = world;
+/** The tunnels' rooms, those in cuts with lids (the ways over them bridges), and those at the ground under buildings */
+export interface Covered {
+  ground: Ground;
+}
+
+export function coverStage(world: OsmWorld, stepped: SteppedGround, logger: Logger): Covered {
+  const { features } = world;
   const { ground } = stepped;
   const heightAt = ground.at("flights");
   logger.log(`${setTunnelRooms(features.roads)} tunnels get a lower room by their maxheight`);
   const covered = coverCutTunnels(features, heightAt);
   logger.log(`${covered.tunnels} tunnels in cuts get lids, ${covered.crossings} ways over them become bridges`);
   logger.log(`${uncoverAtGrade(features, heightAt)} tunnels run at the ground under buildings`);
-  // the bridges' decks as deckStage will set them, on copies, for the tunnels under them to go deep enough
-  const early = { roads: features.roads.map((r) => ({ ...r })), rails: features.rails.map((r) => ({ ...r })) };
-  setBridgeDecks(early.roads, heightAt, indoors);
-  setBridgeDecks(early.rails, heightAt, indoors);
-  const earlyDecks = decksOver([...early.roads, ...early.rails].filter((w) => w.bridge && w.deck), bridgeOutlines);
-  const tunnels = setTunnelFloors(features, heightAt, levels, underBridges([...features.roads, ...features.rails], bridgeOutlines), knownFloors, earlyDecks);
+  return { ground };
+}
+
+/** The bridges with their decks set */
+export interface Spanned {
+  ground: Ground;
+}
+
+/**
+ * The bridges' decks, from end to end before the ways are cut into tiles, and the approaches raised to them: after
+ * the lids (the ways over them are bridges) and before the tunnels' floors, which go under the decks, on the ground
+ * before the portals' walls raise it, as the bare ground under the bridges has no hump to lift a tunnel's end into a
+ * deck
+ */
+export function spanStage(world: OsmWorld, covered: Covered, logger: Logger): Spanned {
+  const { features, indoors, throughBuildings } = world;
+  const { ground } = covered;
+  const heightAt = ground.at("flights");
+  const ramps = (lines: { bridge: boolean; deck?: number[] }[]) => lines.filter((l) => l.deck && !l.bridge).length;
+  const stepped = setBridgeDecks(features.roads, heightAt, indoors, throughBuildings) + setBridgeDecks(features.rails, heightAt, indoors);
+  logger.log(`${ramps(features.roads) + ramps(features.rails)} bridge approaches raised out of the hollows under bridges, ${stepped} decks' heights told by steps`);
+  return { ground };
+}
+
+export function tunnelStage(world: OsmWorld, spanned: Spanned, knownFloors: { p: Point; floor: number; name?: string }[], logger: Logger): Tunnelled {
+  const { features, bridgeOutlines, levels } = world;
+  const { ground } = spanned;
+  const heightAt = ground.at("flights");
+  const ways = [...features.roads, ...features.rails];
+  const decks = decksOver(ways.filter((w) => w.bridge && w.deck), bridgeOutlines);
+  const tunnels = setTunnelFloors(features, heightAt, levels, underBridges(ways, bridgeOutlines), knownFloors, decks);
   logger.log(`${tunnels.floors} tunnel ways under hills and lakes get floors, ${tunnels.ramps} ways out of their portals ramps, ${tunnels.walls.length} stretches of ground raised over portals`);
   if (knownFloors.length > 0) {
     logger.log(`${tunnels.known} of ${knownFloors.length} known tunnel floors on a tunnel`);
@@ -177,16 +209,12 @@ export interface Decked {
 }
 
 /**
- * The bridges' decks, from end to end before the ways are cut into tiles, the outlines' decks and the ramps to them,
- * the lids fitted to the decks over them, the ways carried through buildings on spans, the staircases' decks, and the
+ * Over the bridges' decks (spanStage): the outlines' decks and the ramps to them, the lids fitted to the decks over them, the ways carried through buildings on spans, the staircases' decks, and the
  * ways under decks too low over them lowered into cuts
  */
 export function deckStage(world: OsmWorld, tunnelled: Tunnelled, logger: Logger): Decked {
-  const { features, bridgeOutlines, indoors, throughBuildings } = world;
+  const { features, bridgeOutlines, throughBuildings } = world;
   const heightAt = tunnelled.ground.at("portals");
-  const ramps = (lines: { bridge: boolean; deck?: number[] }[]) => lines.filter((l) => l.deck && !l.bridge).length;
-  const stepped = setBridgeDecks(features.roads, heightAt, indoors, throughBuildings) + setBridgeDecks(features.rails, heightAt, indoors);
-  logger.log(`${ramps(features.roads) + ramps(features.rails)} bridge approaches raised out of the hollows under bridges, ${stepped} decks' heights told by steps`);
   // the ways leading on from a bridge's outline ramp to its deck at their users' grade
   const decked = [...features.roads, ...features.rails];
   const outlined = setOutlineDecks(bridgeOutlines, decked, heightAt, (w) => GRADE[userOf(w)]);

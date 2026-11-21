@@ -14,6 +14,7 @@ import { cutWaterways } from "./waterways.ts";
 import {
   bareStage,
   bedStage,
+  coverStage,
   buildingGroundStage,
   buildingHeightStage,
   buildingLookStage,
@@ -25,6 +26,7 @@ import {
   pitchStage,
   registerStage,
   roofColourStage,
+  spanStage,
   steppedGround,
   streetStage,
   treeStage,
@@ -369,7 +371,8 @@ export class MapBuilder {
       bareStage(world, ground, logger);
       const stepped = steppedGround(world, ground, logger);
       const knownFloors = (this.#options.tunnelFloors ?? []).map(({ at, floor, name }) => ({ p: this.#projection.toMeters(at), floor, name }));
-      const tunnelled = tunnelStage(world, stepped, knownFloors, logger);
+      const spanned = spanStage(world, coverStage(world, stepped, logger), logger);
+      const tunnelled = tunnelStage(world, spanned, knownFloors, logger);
       const decked = deckStage(world, tunnelled, logger);
       bedStage(world, tunnelled, decked, logger);
       shaped = { stepped, tunnelled, decked };
