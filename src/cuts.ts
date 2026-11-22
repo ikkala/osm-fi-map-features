@@ -1,6 +1,6 @@
 // Tunnels in cuts. The bare-ground elevation model shows a shallow decked tunnel as an open cut, so it gets
-// a lid at the cut's rim and a floor at its bottom, the ways over it become bridges, and buildings over it
-// open. Deep tunnels are left to tunnels.ts.
+// a lid at the cut's rim and a floor at its bottom, the ways over it are built as bridges on it (overLid), and
+// buildings over it open. Deep tunnels are left to tunnels.ts.
 import type { MapFeatures } from "./osm.ts";
 import { openPassages } from "./passages.ts";
 import { deckAt } from "./bridges.ts";
@@ -25,7 +25,7 @@ const FLOOR_REACH_M = 4;
 /** A way meeting a tunnel this close to the tunnel's end (m) leads on from it */
 const AT_PORTAL_M = 1;
 
-/** Gives tunnels in cuts lids, makes the ways over them bridges and opens the buildings over them */
+/** Gives tunnels in cuts lids, builds the ways over them as bridges and opens the buildings over them */
 export function coverCutTunnels(features: MapFeatures, heightAt: (e: number, n: number) => number | undefined): { tunnels: number; crossings: number } {
   const tunnels: { way: Way; width: number }[] = [];
   const ways: { way: Way; width: number }[] = [
@@ -251,7 +251,7 @@ function nearestOnLine(p: Point, line: Point[]): { distance: number; at: Point }
   return best;
 }
 
-/** Splits the ways crossing the lids and makes the stretches over them bridges on the lids. Returns how many. */
+/** Splits the ways crossing the lids and builds the stretches over them as bridges on the lids (overLid). Returns how many. */
 function bridgeOverLids<T extends Way>(ways: T[], tunnels: { way: Way; width: number }[]): number {
   const portals = tunnels.flatMap(({ way }) => [way.line[0], way.line[way.line.length - 1]]);
   const added: T[] = [];
@@ -306,12 +306,15 @@ function bridgeOverLids<T extends Way>(ways: T[], tunnels: { way: Way; width: nu
       continue;
     }
     way.line = first.line;
-    way.bridge = first.bridge;
     if (first.bridge) {
       way.onLid = true;
     }
     for (const piece of rest) {
-      added.push({ ...way, line: piece.line, bridge: piece.bridge, ...(piece.bridge && { onLid: true }) });
+      added.push({ ...way, line: piece.line, ...(piece.bridge && { onLid: true, overLid: true }) });
+    }
+    // the first piece is over a lid after the others are copied from it, each over one by its own stretch
+    if (first.bridge) {
+      way.overLid = true;
     }
     count += merged.length;
   }
