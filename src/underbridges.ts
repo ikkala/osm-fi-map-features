@@ -7,7 +7,7 @@ import { deckAt } from "./bridges.ts";
 import { DeckIndex } from "./deckIndex.ts";
 import { crossing, distanceToSegment, indexBoxes, MinHeap, nearestOnLine, pointInPolygon, pointKey, type Point, type Rect } from "./geometry.ts";
 import { bounds, type BridgeDeck, type BridgeOutline } from "./osm.ts";
-import { DECK_EDGE_M, DECK_THICKNESS_M, GRADE, STAIRS_GRADE, isRoad, LEAST_CLEARANCE_M, MIN_CLEARANCE_M, TRAM_CUT_CLEARANCE_M, TRAMWAYS, userOf, widthOf, type Way } from "./ways.ts";
+import { DECK_EDGE_M, DECK_THICKNESS_M, GRADE, STAIRS_GRADE, isRoad, MIN_CLEARANCE_M, TRAM_CUT_CLEARANCE_M, TRAMWAYS, userOf, widthOf, type Way } from "./ways.ts";
 import { inTunnel, isBridge, offStructures } from "./profile.ts";
 
 /** A ramp out of a cut's bottom rises EASE_M · d² (m) d meters from it until it has its grade, so that the floor
@@ -15,9 +15,8 @@ import { inTunnel, isBridge, offStructures } from "./profile.ts";
 const EASE_M = 0.0012;
 /** A cut's floor keeps the points it needs to stay within this (m) of its heights */
 const FLOOR_TOLERANCE_M = 0.02;
-/** A cut goes no deeper than this (m) where the room needs more but this leaves the way LEAST_CLEARANCE_M. Where it
- * would leave less, the way goes down as deep as LEAST_CLEARANCE_M needs, unless the deck's top is under the ground
- * there (deeper than a deck lying on the ground needs): such a deck is not over the way */
+/** A cut goes no deeper than this (m). Where the room needs more, the way goes down this far, which leaves it less
+ * room than its users need but more than the ground would */
 const MAX_DEPTH_M = 3;
 /** A way is looked at this often (m), and lowered by less than this (m) not at all */
 const SAMPLE_M = 1;
@@ -139,7 +138,7 @@ export function tramBedCeiling(
  * the deck and ramping up to the ground, easing out of the bottom (EASE_M) into no steeper than GRADE, steps as stairs (STAIRS_GRADE). Ways of a kind
  * on a layer go down together where they meet, at one height there, the ramps rising from the deepest places along
  * them all, so that paths meeting under a bridge stay joined. A cut is left out where the deck leaves the room OSM
- * tells (the way's clearance, the bridge's roomUnder), under a deck lower than the ground there (MAX_DEPTH_M), where a way ends in it, and where another way meets it (of another kind or layer, a bridge or a
+ * tells (the way's clearance, the bridge's roomUnder), where a way ends in it, and where another way meets it (of another kind or layer, a bridge or a
  * way on one, or one of `others`: a junction or a level crossing, which would be left over it); so are the bridges
  * themselves and the ways on them. An outline's deck is the one built (decks), where given (DeckIndex). Returns how
  * many cuts; the OSM ids of the bridges over them go into `over` (a cut may tell of a bridge's ends too low in the
@@ -187,7 +186,7 @@ export function lowerUnderBridges<T extends Way>(
       }
     }
     const kind = userOf(way);
-    return { way, along, length, ds, pointOf, sampleOf, room: kind === "trams" ? TRAM_CUT_CLEARANCE_M : MIN_CLEARANCE_M[kind], least: LEAST_CLEARANCE_M[kind], grade: way.kind === "steps" ? STAIRS_GRADE : GRADE[kind], group: `${kind}|${way.layer}` };
+    return { way, along, length, ds, pointOf, sampleOf, room: kind === "trams" ? TRAM_CUT_CLEARANCE_M : MIN_CLEARANCE_M[kind], grade: way.kind === "steps" ? STAIRS_GRADE : GRADE[kind], group: `${kind}|${way.layer}` };
   });
   // a sample's node: a point shared by the ways of a group is one node
   const nodeId = (w: number, i: number) => {
@@ -216,10 +215,8 @@ export function lowerUnderBridges<T extends Way>(
     }
     return grounds.get(id);
   };
-  // where the deck is too low over a way: the floor it needs there, and the bridge; where the deck is under the
-  // ground
+  // where the deck is too low over a way: the floor it needs there, and the bridge
   const needs = new Map<string, { floor: number; osm: string; room: number }>();
-  const tooDeep = new Set<string>();
   lines.forEach((line, w) => {
     for (let i = 0; i < line.ds.length; i++) {
       const deck = deckOver(pointAt(w, i), line.way.layer);
@@ -233,12 +230,10 @@ export function lowerUnderBridges<T extends Way>(
       if (told !== undefined && underside - ground >= told - 1e-6) {
         continue;
       }
-      // the floor the room needs, or no deeper than MAX_DEPTH_M where that leaves the least room, else the least room's
-      const floor = Math.min(Math.max(underside - line.room, ground - MAX_DEPTH_M), underside - line.least);
+      // the floor the room needs, no deeper than MAX_DEPTH_M
+      const floor = Math.max(underside - line.room, ground - MAX_DEPTH_M);
       const id = nodeId(w, i);
-      if (deck.deck < ground) {
-        tooDeep.add(id);
-      } else if (ground - floor > MIN_DEPTH_M && floor < (needs.get(id)?.floor ?? Infinity)) {
+      if (ground - floor > MIN_DEPTH_M && floor < (needs.get(id)?.floor ?? Infinity)) {
         needs.set(id, { floor, osm: deck.osm, room: underside - floor });
       }
     }
@@ -257,13 +252,17 @@ export function lowerUnderBridges<T extends Way>(
   }
   // the floor: the lowest of what each place needs, rising from it along the ways (easing out of the bottom, or at
   // once at the grade), spreading only while under the ground; and where each place is
-  const spread = (eased: boolean) => {
+  // a source of a cut: the places under one bridge's deck along the ways of one group
+  const sourceOf = (id: string) => `${needs.get(id)?.osm}|${lines[(needAt.get(id) ?? [0])[0]].group}`;
+  const spread = (eased: boolean, sources: ReadonlySet<string>) => {
     const floors = new Map<string, number>();
     const at = new Map(needAt);
     const heap = new MinHeap<string>();
     for (const [id, { floor }] of needs) {
-      floors.set(id, floor);
-      heap.push(id, floor);
+      if (sources.has(sourceOf(id))) {
+        floors.set(id, floor);
+        heap.push(id, floor);
+      }
     }
     const inCut = (id: string) => {
       const [w, i] = at.get(id) ?? [-1, -1];
@@ -305,34 +304,30 @@ export function lowerUnderBridges<T extends Way>(
       usedBy.set(pointKey(p), (usedBy.get(pointKey(p)) ?? new Set<Way>()).add(way));
     }
   }
-  // the cuts: the places under the ground and the ramps' tops around them, joined along the ways; each kept whole or
-  // left out whole. Their ramps ease out of the bottom, or where such a cut is left out (its longer ramps reaching a
-  // junction or an end), rise at once at the grade: the places of those cuts are within the eased one's
-  const kept = new Map<number, Set<number>>();
-  const chosen = new Map<string, number>();
-  let count = 0;
-  const failed = new Set<string>();
-  for (const eased of [true, false]) {
-    const { floors, at, inCut, neighbours } = spread(eased);
+  // the cuts: the places under the ground and the ramps' tops around them, joined along the ways, from the sources
+  // spread together; each cut kept whole or left out whole, with its sources
+  const cutsOf = (eased: boolean, sources: ReadonlySet<string>) => {
+    const { floors, at, inCut, neighbours } = spread(eased, sources);
     const done = new Set<string>();
+    const cuts: { ids: string[]; wrong: boolean; sources: Set<string> }[] = [];
     for (const start of floors.keys()) {
-      if (done.has(start) || !inCut(start) || (!eased && !failed.has(start))) {
+      if (done.has(start) || !inCut(start)) {
         continue;
       }
-      const cut = [start];
+      const ids = [start];
       done.add(start);
-      for (let k = 0; k < cut.length; k++) {
-        if (inCut(cut[k])) {
-          for (const next of neighbours(cut[k])) {
+      for (let k = 0; k < ids.length; k++) {
+        if (inCut(ids[k])) {
+          for (const next of neighbours(ids[k])) {
             if (!done.has(next.id) && floors.has(next.id)) {
               done.add(next.id);
-              cut.push(next.id);
+              ids.push(next.id);
             }
           }
         }
       }
-      const wrong = cut.some((id) => {
-        if (tooDeep.has(id)) {
+      const wrong = ids.some((id) => {
+        if (chosen.has(id)) {
           return true;
         }
         const [w0, i0] = at.get(id) ?? [0, 0];
@@ -346,28 +341,52 @@ export function lowerUnderBridges<T extends Way>(
         const mine = new Set<Way>(list.map(([w]) => lines[w].way));
         return point >= 0 && [...(usedBy.get(pointKey(lines[w0].way.line[point])) ?? [])].some((way) => !mine.has(way));
       });
-      if (wrong) {
-        for (const id of cut) {
-          failed.add(id);
+      cuts.push({ ids, wrong, sources: new Set(ids.filter((id) => needs.has(id)).map(sourceOf)) });
+    }
+    return { cuts, floors, at };
+  };
+  // Each source is tried alone first, so that one left out (its cut reaching a junction or an end) costs the others
+  // nothing, then those kept together, leaving out those whose cuts then meet such a place. Their ramps ease out of
+  // the bottom; the sources left out try again with ramps rising at once at the grade, shorter, their cuts kept where
+  // they reach no place of the eased ones.
+  const kept = new Map<number, Set<number>>();
+  const chosen = new Map<string, number>();
+  let count = 0;
+  let tried = new Set([...needs.keys()].map(sourceOf));
+  for (const eased of [true, false]) {
+    const failed = new Set<string>();
+    const good = new Set([...tried].filter((source) => cutsOf(eased, new Set([source])).cuts.every((cut) => !cut.wrong)));
+    tried.forEach((source) => good.has(source) || failed.add(source));
+    for (;;) {
+      const { cuts, floors, at } = cutsOf(eased, good);
+      const bad = cuts.filter((cut) => cut.wrong);
+      if (bad.length > 0) {
+        for (const source of bad.flatMap((cut) => [...cut.sources])) {
+          good.delete(source);
+          failed.add(source);
         }
         continue;
       }
-      count++;
-      for (const id of cut) {
-        const need = needs.get(id);
-        if (need) {
-          over.add(need.osm);
-        }
-        const floor = floors.get(id);
-        if (floor !== undefined) {
-          chosen.set(id, floor);
-        }
-        const [w0, i0] = at.get(id) ?? [0, 0];
-        for (const [w, i] of membersOf(id, w0, i0)) {
-          kept.set(w, (kept.get(w) ?? new Set<number>()).add(i));
+      for (const { ids } of cuts) {
+        count++;
+        for (const id of ids) {
+          const need = needs.get(id);
+          if (need) {
+            over.add(need.osm);
+          }
+          const floor = floors.get(id);
+          if (floor !== undefined) {
+            chosen.set(id, floor);
+          }
+          const [w0, i0] = at.get(id) ?? [0, 0];
+          for (const [w, i] of membersOf(id, w0, i0)) {
+            kept.set(w, (kept.get(w) ?? new Set<number>()).add(i));
+          }
         }
       }
+      break;
     }
+    tried = failed;
   }
   // a cut's floor rises only to meet the ground: between two lower places along a way, under the ground, it runs
   // straight, with no ridge of its own (where the needs of the ways meeting it leave it rising and falling again)
