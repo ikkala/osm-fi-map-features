@@ -13,8 +13,9 @@ import { offStructures } from "./profile.ts";
 const EASE_M = 0.0012;
 /** A cut's floor keeps the points it needs to stay within this (m) of its heights */
 const FLOOR_TOLERANCE_M = 0.02;
-/** A cut goes no deeper than this (m). Where the room needs more, the way goes down this far if that leaves it
- * LEAST_CLEARANCE_M, else it is left as it is */
+/** A cut goes no deeper than this (m) where the room needs more but this leaves the way LEAST_CLEARANCE_M. Where it
+ * would leave less, the way goes down as deep as LEAST_CLEARANCE_M needs, unless the deck's top is under the ground
+ * there (deeper than a deck lying on the ground needs): such a deck is not over the way */
 const MAX_DEPTH_M = 3;
 /** A way is looked at this often (m), and lowered by less than this (m) not at all */
 const SAMPLE_M = 1;
@@ -48,8 +49,8 @@ export function tramBedCeiling(
  * its users' MIN_CLEARANCE_M (a tramway TRAM_CUT_CLEARANCE_M) and its thickness over the ground: the stretch is split off the way with a `floor`, at that depth under
  * the deck and ramping up to the ground, easing out of the bottom (EASE_M) into no steeper than GRADE, steps as stairs (STAIRS_GRADE). Ways of a kind
  * on a layer go down together where they meet, at one height there, the ramps rising from the deepest places along
- * them all, so that paths meeting under a bridge stay joined. A cut is left out where MAX_DEPTH_M would leave less
- * than LEAST_CLEARANCE_M, where a way ends in it, and where another way meets it (of another kind or layer, a bridge or a
+ * them all, so that paths meeting under a bridge stay joined. A cut is left out under a deck lower than the ground
+ * there (MAX_DEPTH_M), where a way ends in it, and where another way meets it (of another kind or layer, a bridge or a
  * way on one, or one of `others`: a junction or a level crossing, which would be left over it); so are the bridges
  * themselves and the ways on them. An outline's deck is the one built (decks), where given (DeckIndex). Returns how
  * many cuts; the OSM ids of the bridges over them go into `over` (a cut may tell of a bridge's ends too low in the
@@ -126,8 +127,8 @@ export function lowerUnderBridges<T extends Way>(
     }
     return grounds.get(id);
   };
-  // where the deck is too low over a way: the floor it needs there, and the bridge; where the deck would need it
-  // deeper than MAX_DEPTH_M
+  // where the deck is too low over a way: the floor it needs there, and the bridge; where the deck is under the
+  // ground
   const needs = new Map<string, { floor: number; osm: string; room: number }>();
   const tooDeep = new Set<string>();
   lines.forEach((line, w) => {
@@ -138,10 +139,10 @@ export function lowerUnderBridges<T extends Way>(
         continue;
       }
       const underside = deck.deck - DECK_THICKNESS_M;
-      // the floor the room needs, or no deeper than MAX_DEPTH_M where that leaves the least room
-      const floor = Math.max(underside - line.room, ground - MAX_DEPTH_M);
+      // the floor the room needs, or no deeper than MAX_DEPTH_M where that leaves the least room, else the least room's
+      const floor = Math.min(Math.max(underside - line.room, ground - MAX_DEPTH_M), underside - line.least);
       const id = nodeId(w, i);
-      if (underside - floor < line.least) {
+      if (deck.deck < ground) {
         tooDeep.add(id);
       } else if (ground - floor > MIN_DEPTH_M && floor < (needs.get(id)?.floor ?? Infinity)) {
         needs.set(id, { floor, osm: deck.osm, room: underside - floor });

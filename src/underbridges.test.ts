@@ -88,15 +88,28 @@ test("under an outline the deck is the one built there: lower than its bridge wa
   assert.equal(lowerUnderBridges(left, [left[0]], [outline], () => 98, undefined, undefined, [built]), 0);
 });
 
-test("a way that would go deeper than 3 m, or ends under the bridge, is left as it is", () => {
+test("a way under a deck lower than the ground, or ending under the bridge, is left as it is", () => {
   const deck = bridge();
   const deep = road("w2", [[0, -60], [0, 60]], { kind: "primary" });
+  const ways = [deck, deep];
+  // the deck's top at 100 under the ground at 100.5
+  assert.equal(lowerUnderBridges(ways, [deck], [], () => 100.5), 0);
+  assert.equal(ways.length, 2);
   const ending = road("w3", [[10, -60], [10, 1]], { kind: "footway", width: 2.5 });
-  const ways = [deck, deep, ending];
-  // a road needs 4.2 m and the deck's 1 m: 94.8, 4.2 m under the ground at 99
-  assert.equal(lowerUnderBridges(ways, [deck], [], () => 99), 0);
-  assert.equal(ways.length, 3);
+  assert.equal(lowerUnderBridges([deck, ending], [deck], [], () => 99), 0);
   assert.equal(ending.floor, undefined);
+});
+
+test("a way whose least room needs a cut deeper than 3 m goes down as deep as that needs", () => {
+  const deck = bridge();
+  const primary = road("w2", [[0, -100], [0, 100]], { kind: "primary" });
+  const ways = [deck, primary];
+  // the deck's top 1 m over the ground at 99: 3 m deep, at 96, leaves 3 m; a bus's 3.5 m needs it 3.5 m deep, at 95.5
+  assert.equal(lowerUnderBridges(ways, [deck], [], () => 99), 1);
+  const cut = ways.find((w) => w.osm === "w2" && w.floor);
+  assert.ok(cut?.floor && cut.room !== undefined);
+  assert.ok(Math.abs(Math.min(...cut.floor) - 95.5) < 1e-9);
+  assert.ok(Math.abs(cut.room - 3.5) < 1e-9);
 });
 
 test("a way whose room would need a cut deeper than 3 m goes down 3 m where that leaves it the least room of its kind", () => {
