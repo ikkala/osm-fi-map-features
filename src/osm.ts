@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import type { CacheOptions } from "./cache.ts";
 import type { Dam, Landmark, Pier, Piste, PowerLine } from "./landmarks.ts";
 import type { Pitch, PitchOutline } from "./pitches.ts";
-import type { ProfileKind } from "./profile.ts";
+import type { AsBuilt, ProfileKind } from "./profile.ts";
 import type { Ride } from "./rides.ts";
 import type { Seamark } from "./seamarks.ts";
 import { field, isObject, items, optionalNumber, optionalString } from "./json.ts";
@@ -42,7 +42,8 @@ export interface GeoBox {
   east: number;
 }
 
-export interface Road {
+/** A way as OSM tags it: its `bridge` and `tunnel` are OSM's, where the stages built it otherwise its AsBuilt's facts */
+export interface Road extends AsBuilt {
   /** OSM element, e.g. "w123" for way 123 */
   osm: string;
   /** highway=* value */
@@ -109,7 +110,7 @@ export interface Road {
 
 export type Sidewalks = "both" | "left" | "right" | "none" | "separate";
 
-export interface Rail {
+export interface Rail extends AsBuilt {
   osm: string;
   /** railway=* value */
   kind: string;
