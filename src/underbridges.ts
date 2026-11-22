@@ -273,6 +273,28 @@ export function lowerUnderBridges<T extends Way>(
       }
     }
   }
+  // a cut's floor rises only to meet the ground: between two lower places along a way, under the ground, it runs
+  // straight, with no ridge of its own (where the needs of the ways meeting it leave it rising and falling again)
+  for (const [w, samples] of kept) {
+    const run = [...samples].sort((x, y) => x - y).filter((i) => membersOf(nodeId(w, i), w, i).length === 1);
+    const { ds } = lines[w];
+    for (let moved = true; moved; ) {
+      moved = false;
+      for (const i of run) {
+        const [before, after] = [i - 1, i + 1];
+        const [hb, h, ha] = [chosen.get(nodeId(w, before)), chosen.get(nodeId(w, i)), chosen.get(nodeId(w, after))];
+        const ground = groundOf(w, i);
+        if (hb === undefined || h === undefined || ha === undefined || ground === undefined || !samples.has(before) || !samples.has(after)) {
+          continue;
+        }
+        const line = hb + ((ha - hb) * (ds[i] - ds[before])) / (ds[after] - ds[before]);
+        if (h > line + 1e-6 && h < ground - MIN_DEPTH_M) {
+          chosen.set(nodeId(w, i), line);
+          moved = true;
+        }
+      }
+    }
+  }
   // each way split at its cuts
   const added: T[] = [];
   for (const [w, samples] of kept) {
