@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import type { CacheOptions } from "./cache.ts";
 import type { Dam, Landmark, Pier, Piste, PowerLine } from "./landmarks.ts";
 import type { Pitch, PitchOutline } from "./pitches.ts";
-import type { AsBuilt, ProfileKind } from "./profile.ts";
+import { inTunnel, type AsBuilt, type ProfileKind } from "./profile.ts";
 import type { Ride } from "./rides.ts";
 import type { Seamark } from "./seamarks.ts";
 import { field, isObject, items, optionalNumber, optionalString } from "./json.ts";
@@ -1004,9 +1004,9 @@ export function parseOsm(elements: OsmElement[], origin: GeoPoint): ParseResult 
             passages.push(passage);
             tagged.push({ road: way, passage });
             through.add(way);
-          } else if ((way.tunnel || road.covered === "yes" || road.covered === "arcade") && way.layer >= -1) {
+          } else if ((inTunnel(way) || road.covered === "yes" || road.covered === "arcade") && way.layer >= -1) {
             maybePassages.push({ road: way, passage, arcade: road.covered === "arcade" });
-            if (road.covered === "yes" && !way.tunnel) {
+            if (road.covered === "yes" && !inTunnel(way)) {
               covered.push(way);
             }
           }
@@ -1068,7 +1068,7 @@ export function parseOsm(elements: OsmElement[], origin: GeoPoint): ParseResult 
   // the points from which ways indoors under the ground go on under it, and the ends of those that do
   const under = new Set<string>();
   const basements = new Set<string>();
-  for (const r of features.roads.filter((r) => r.tunnel)) {
+  for (const r of features.roads.filter(inTunnel)) {
     for (const p of [r.line[0], r.line[r.line.length - 1]]) {
       reached.set(pointKey(p), 0);
       if (!levels.has(r)) {
