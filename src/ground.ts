@@ -150,9 +150,10 @@ export function cutGroundSteps(tiles: Map<string, Tile>, lines: readonly Point[]
 }
 
 /**
- * A tile's ground as read from its heights and its step lines (Tile.groundSteps): the grid's bilinear height, but
- * within stepReach(step) of a step line the grid's height that far out on the point's side of it, square to the line
- * (on the line, within ON_LINE_M, its left side's), since the grid smooths the step into a slope a cell wide. `e` and
+ * A tile's ground as read from its heights and its step lines (Tile.groundSteps): the grid's bilinear height, but in
+ * a cell of the grid a step line crosses, which the grid smooths the step into a slope over, within stepReach(step) of
+ * the line the grid's height that far out on the point's side of it, square to the line (on the line, within
+ * ON_LINE_M, its left side's). `e` and
  * `n` are meters from the grid's south-west point, which has `columns` by `rows` points (a square of `count` a side
  * by default). Programs reading the tiles read the ground by this rule, so that they agree on it.
  */
@@ -178,19 +179,35 @@ export function tileGroundAt(heights: Heights & { columns?: number; rows?: numbe
       }
     });
   }
+  // whether a corner of the grid's cell around a point is on a segment's line, or on its other side than `left`
+  const crossed = (e: number, n: number, { a, ue, un }: { a: Point; ue: number; un: number }, left: boolean) => {
+    const c0 = Math.floor(Math.max(0, Math.min(columns - 2, e / step)));
+    const r0 = Math.floor(Math.max(0, Math.min(rows - 2, n / step)));
+    return [0, 1].some((dc) =>
+      [0, 1].some((dr) => {
+        const across = ((r0 + dr) * step - a[1]) * ue - ((c0 + dc) * step - a[0]) * un;
+        return Math.abs(across) < ON_LINE_M || across < 0 === left;
+      }),
+    );
+  };
   return (e, n) => {
-    // the nearest step's side, as far out as its reach
+    // the nearest step within reach
     let nearest = reach;
-    let [pe, pn] = [e, n];
+    let best: { a: Point; ue: number; un: number; t: number; left: boolean } | undefined;
     for (const { a, ue, un, length } of cells.get(`${Math.floor(e / STEP_CELL_M)},${Math.floor(n / STEP_CELL_M)}`) ?? []) {
       const t = (e - a[0]) * ue + (n - a[1]) * un;
       const across = (n - a[1]) * ue - (e - a[0]) * un;
       if (t >= 0 && t <= length && Math.abs(across) < nearest) {
         nearest = Math.abs(across);
         // a point on the line takes its left side's
-        const out = across > -ON_LINE_M ? reach : -reach;
-        [pe, pn] = [a[0] + ue * t - un * out, a[1] + un * t + ue * out];
+        best = { a, ue, un, t, left: across > -ON_LINE_M };
       }
+    }
+    // the grid smooths the step only in the cells the line crosses: there the side's, as far out as the reach
+    let [pe, pn] = [e, n];
+    if (best && crossed(e, n, best, best.left)) {
+      const out = best.left ? reach : -reach;
+      [pe, pn] = [best.a[0] + best.ue * best.t - best.un * out, best.a[1] + best.un * best.t + best.ue * out];
     }
     const fc = Math.max(0, Math.min(columns - 1, pe / step));
     const fr = Math.max(0, Math.min(rows - 1, pn / step));

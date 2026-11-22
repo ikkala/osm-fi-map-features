@@ -39,27 +39,30 @@ test("latticed is the projection at the lattice's points and continuous across s
   }
 });
 
-test("a tile's ground near a step line is the grid's out on the point's side, on the line its left side's", () => {
-  // heights rising 1 m a column, a step line north up the middle, its left the west
+test("a tile's ground in a cell a step line crosses is the grid's out on the point's side, on the line its left side's", () => {
+  // heights rising 1 m a column, a step line north through the middle of a column of cells, its left the west
   const count = 5;
   const values = Array.from({ length: count * count }, (_, i) => (i % count) * 10);
   const heights = { step: 2, count, values };
   const line: Point[] = [
-    [4, 0],
-    [4, 8],
+    [5, 0],
+    [5, 8],
   ];
   const ground = tileGroundAt(heights, [line]);
   const plain = tileGroundAt(heights);
   const reach = stepReach(2);
-  assert.equal(plain(4.5, 4), 2.25);
-  assert.equal(ground(4.5, 4), plain(4 + reach, 4));
-  assert.equal(ground(3.5, 4), plain(4 - reach, 4));
-  assert.equal(ground(4, 4), plain(4 - reach, 4));
+  assert.equal(ground(5.5, 4), plain(5 + reach, 4));
+  assert.equal(ground(4.5, 4), plain(5 - reach, 4));
+  assert.equal(ground(5, 4), plain(5 - reach, 4));
   // the lines are to decimeters: a point that near is on it
-  assert.equal(ground(4.05, 4), plain(4 - reach, 4));
-  assert.equal(ground(4 + reach + 0.1, 4), plain(4 + reach + 0.1, 4));
+  assert.equal(ground(5.05, 4), plain(5 - reach, 4));
+  // in a cell the line does not cross, the grid has no step to undo
+  assert.equal(ground(3.5, 4), plain(3.5, 4));
   // past the line's ends, the grid's own
-  assert.equal(ground(4.5, 9), plain(4.5, 9));
+  assert.equal(ground(5.5, 9), plain(5.5, 9));
+  // a line on the grid's points has the step smoothed into the cells either side
+  const onPoints = tileGroundAt(heights, [[[4, 0], [4, 8]]]);
+  assert.equal(onPoints(3.5, 4), plain(4 - reach, 4));
 });
 
 const stretch = (wall: string, a: Point, b: Point, low: 1 | -1): GroundStep => ({
