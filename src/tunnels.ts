@@ -120,7 +120,7 @@ export interface PortalWall {
 }
 
 /**
- * Turns tunnels (`layer` >= -1, not in a cut) that run at the ground under buildings into ground ways,
+ * Builds tunnels (`layer` >= -1, not in a cut) that run at the ground under buildings as ground ways (atGrade),
  * opening the buildings' walls and raising what is over them. The elevation model leaves buildings out, so
  * such a way's ground is level with its ends. Tunnels joined at a point are one network, which runs at the
  * ground or under it as a whole. Returns how many ways run at the ground.
@@ -168,7 +168,7 @@ export function uncoverAtGrade(features: MapFeatures, heightAt: (e: number, n: n
       continue;
     }
     for (const { way } of network) {
-      way.tunnel = false;
+      way.atGrade = true;
       passages.push({
         line: way.line,
         width: widthOf(way),
