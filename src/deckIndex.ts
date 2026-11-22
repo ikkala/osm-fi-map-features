@@ -5,7 +5,7 @@
 import { deckAt } from "./bridges.ts";
 import { distanceToSegment, indexBoxes, nearestOnLine, pointInPolygon, type Point, type Rect } from "./geometry.ts";
 import { bounds, type BridgeDeck, type BridgeOutline } from "./osm.ts";
-import { DECK_EDGE_M, widthOf, type Way } from "./ways.ts";
+import { DECK_EDGE_M, LID_EDGE_M, widthOf, type Way } from "./ways.ts";
 
 /** An outline's deck, before it is built, is the nearest bridge way's within this far (m) */
 const OUTLINE_REACH_M = 30;
@@ -27,6 +27,19 @@ interface Piece {
   heights: number[];
 }
 
+/** A bridge's deck or a cut tunnel's lid near a point, and how near: its way's nearest segment and how far from it */
+export interface CoverNear {
+  kind: "deck" | "lid";
+  line: Point[];
+  /** Its top at every point of line */
+  heights: number[];
+  /** Half its way's width, and how far its deck or lid reaches past that */
+  half: number;
+  edge: number;
+  segment: number;
+  distance: number;
+}
+
 export interface DeckOver {
   /** The deck's top (m above sea level) */
   deck: number;
@@ -44,6 +57,9 @@ export class DeckIndex {
   /** The ways with a deck (bridges and their approaches), by box */
   readonly #decked: { way: Way; deck: number[]; half: number }[];
   readonly #nearDecked: (rect: Rect) => number[];
+  /** The bridges' decks and the lids, by box */
+  readonly #covers: Omit<CoverNear, "segment" | "distance">[];
+  readonly #nearCovers: (rect: Rect) => number[];
 
   /** The decks of `ways` with `bridge` and `deck`, the outlines, and the outlines' decks as built, where they are */
   constructor(ways: readonly Way[], outlines: readonly BridgeOutline[] = [], built?: readonly BridgeDeck[]) {
@@ -71,6 +87,42 @@ export class DeckIndex {
     this.#decked = ways.flatMap((way) => (way.deck && way.line.length >= 2 && !way.tunnel ? [{ way, deck: way.deck, half: widthOf(way) / 2 }] : []));
     const deckedBoxes = this.#decked.map(({ way, half }) => grow(bounds(way.line), half));
     this.#nearDecked = deckedBoxes.length > 0 ? indexBoxes(deckedBoxes, around(deckedBoxes)) : () => [];
+    this.#covers = ways.flatMap((w): Omit<CoverNear, "segment" | "distance">[] => {
+      const half = widthOf(w) / 2;
+      if (w.line.length < 2) {
+        return [];
+      }
+      if (w.bridge && w.deck) {
+        return [{ kind: "deck", line: w.line, heights: w.deck, half, edge: DECK_EDGE_M }];
+      }
+      return w.lid ? [{ kind: "lid", line: w.line, heights: w.lid, half, edge: LID_EDGE_M }] : [];
+    });
+    const coverBoxes = this.#covers.map(({ line, half, edge }) => grow(bounds(line), half + edge));
+    this.#nearCovers = coverBoxes.length > 0 ? indexBoxes(coverBoxes, around(coverBoxes)) : () => [];
+  }
+
+  /**
+   * The bridges' decks and the cut tunnels' lids reaching within `reach` (m) of a point: each with its way's nearest
+   * segment to the point and how far that is
+   */
+  coversNear(p: Point, reach: number): CoverNear[] {
+    const found: CoverNear[] = [];
+    for (const index of this.#nearCovers(grow({ minX: p[0], minY: p[1], maxX: p[0], maxY: p[1] }, reach))) {
+      const cover = this.#covers[index];
+      let distance = Infinity;
+      let segment = 0;
+      for (let i = 0; i + 1 < cover.line.length; i++) {
+        const away = distanceToSegment(p, cover.line[i], cover.line[i + 1]);
+        if (away < distance) {
+          distance = away;
+          segment = i;
+        }
+      }
+      if (distance <= cover.half + cover.edge + reach) {
+        found.push({ ...cover, segment, distance });
+      }
+    }
+    return found;
   }
 
   /**

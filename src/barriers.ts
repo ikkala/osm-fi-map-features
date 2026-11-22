@@ -4,8 +4,9 @@
 // open at their gates alone.
 import { crossing, distanceToSegment, pointKey, type Point } from "./geometry.ts";
 import { deckAt } from "./bridges.ts";
+import { DeckIndex } from "./deckIndex.ts";
 import { bounds, type Barrier, type Gate, type MapFeatures } from "./osm.ts";
-import { DECK_EDGE_M, LID_EDGE_M, ROOM_SIDE_M, widthOf } from "./ways.ts";
+import { ROOM_SIDE_M, widthOf } from "./ways.ts";
 
 /** An opening is this much (m) wider than the way through it */
 const OPENING_MARGIN_M = 0.4;
@@ -108,27 +109,11 @@ function bridgeRailing(barrier: Barrier): boolean {
  * not on the ground, the look of the bridge's railing there. Returns how many stretches were left out.
  */
 export function leaveOutOnDecks(features: MapFeatures, heightAt: (e: number, n: number) => number | undefined): number {
-  // across: how far out of a bridge's way's line its deck is (m), none for a lid
-  const decks = [...features.roads, ...features.rails]
-    .flatMap((w): { line: Point[]; heights: number[]; reach: number; across?: number }[] => {
-      const half = widthOf(w) / 2;
-      if (w.bridge && w.deck) {
-        return [{ line: w.line, heights: w.deck, reach: half + DECK_EDGE_M + ON_DECK_M, across: half + DECK_EDGE_M }];
-      }
-      return w.lid ? [{ line: w.line, heights: w.lid, reach: half + LID_EDGE_M + ON_DECK_M }] : [];
-    })
-    .filter((d) => d.line.length >= 2)
-    .map((d) => ({ ...d, box: bounds(d.line) }));
+  const decks = new DeckIndex([...features.roads, ...features.rails]);
   let count = 0;
   const pieces: Barrier[] = [];
   for (const barrier of features.barriers) {
     if (barrier.parapet) {
-      pieces.push(barrier);
-      continue;
-    }
-    const box = bounds(barrier.line);
-    const near = decks.filter((d) => d.box.maxX + d.reach >= box.minX && d.box.minX - d.reach <= box.maxX && d.box.maxY + d.reach >= box.minY && d.box.minY - d.reach <= box.maxY);
-    if (near.length === 0) {
       pieces.push(barrier);
       continue;
     }
@@ -141,18 +126,11 @@ export function leaveOutOnDecks(features: MapFeatures, heightAt: (e: number, n: 
       const [from] = between(barrier.line, lengths, Math.max(0, d - SAMPLE_M / 2), Math.max(0, d - SAMPLE_M / 2));
       const [to] = between(barrier.line, lengths, Math.min(total, d + SAMPLE_M / 2), Math.min(total, d + SAMPLE_M / 2));
       const ground = heightAt(...p);
-      const on = near.some(({ line, heights, reach, across }) => {
-        let distance = Infinity;
-        let nearest = 0;
-        for (let i = 0; i + 1 < line.length; i++) {
-          const away = distanceToSegment(p, line[i], line[i + 1]);
-          if (away < distance) {
-            distance = away;
-            nearest = i;
-          }
-        }
+      const on = decks.coversNear(p, ON_DECK_M).some(({ kind, line, heights, half, edge, segment: nearest, distance }) => {
+        const reach = half + edge + ON_DECK_M;
+        const across = half + edge;
         const high = ground !== undefined && (deckAt(line, heights, p) - ground >= OVER_GROUND_M || bridgeRailing(barrier));
-        if (across === undefined) {
+        if (kind === "lid") {
           return distance <= reach && high;
         }
         if (barrier.kind === "retaining_wall") {

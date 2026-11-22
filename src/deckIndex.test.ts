@@ -46,3 +46,20 @@ test("an outline's deck as built is over its points, the lower where a bridge wa
   // before the outline's deck is built, the nearest bridge way's in it
   assert.deepEqual(new DeckIndex([bridge], [outline]).over([0, 4.9], 0), { deck: 100, osm: "w1" });
 });
+
+test("the decks and lids near a point, each with its way's nearest segment and how far it is", () => {
+  const index = new DeckIndex([
+    road("w1", [[-30, 0], [0, 0], [30, 10]], { layer: 1, bridge: true, deck: [100, 100, 101] }),
+    road("w2", [[-30, 40], [30, 40]], { layer: -1, tunnel: true, lid: [95, 95] }),
+    road("w3", [[-30, 80], [30, 80]], { deck: [99, 99] }),
+  ]);
+  assert.deepEqual(
+    index.coversNear([20, 9], 1.5).map(({ kind, segment, distance }) => [kind, segment, Math.round(distance * 10) / 10]),
+    [["deck", 1, 2.2]],
+  );
+  assert.deepEqual(
+    index.coversNear([0, 45], 1.5).map(({ kind, edge }) => [kind, edge]),
+    [["lid", 2]],
+  );
+  assert.deepEqual(index.coversNear([0, 80], 1.5), []);
+});
