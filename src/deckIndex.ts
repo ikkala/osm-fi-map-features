@@ -149,20 +149,25 @@ export class DeckIndex {
    */
   over(p: Point, layer: number, margin = UNDER_SIDE_M): DeckOver | undefined {
     const [e, n] = p;
-    let nearest: { d: number; deck: number; osm: string } | undefined;
+    let nearest: { d: number; deck: number; osm: string; past: boolean } | undefined;
     for (const index of this.#nearSpans({ minX: e, minY: n, maxX: e, maxY: n })) {
       const span = this.#spans[index];
       if (span.layer <= layer || span.deck.length === 0 || !inside(grow(span.box, OUTLINE_REACH_M), p)) {
         continue;
       }
-      for (let i = 0; i + 1 < span.line.length; i++) {
-        const d = distanceToSegment(p, span.line[i], span.line[i + 1]) - span.half - margin;
+      const last = span.line.length - 2;
+      for (let i = 0; i <= last; i++) {
+        const [a, b] = [span.line[i], span.line[i + 1]];
+        const d = distanceToSegment(p, a, b) - span.half - margin;
+        // past the deck's ends a point is in front of it, not under it
+        const t = ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / Math.max(1e-12, (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2);
+        const past = (i === 0 && t < 0) || (i === last && t > 1);
         if (!nearest || d < nearest.d) {
-          nearest = { d, deck: deckAt(span.line, span.deck, p), osm: span.osm };
+          nearest = { d, deck: deckAt(span.line, span.deck, p), osm: span.osm, past };
         }
       }
     }
-    const within = nearest && nearest.d <= 0 ? { deck: nearest.deck, osm: nearest.osm } : undefined;
+    const within = nearest && nearest.d <= 0 && !nearest.past ? { deck: nearest.deck, osm: nearest.osm } : undefined;
     if (this.#built) {
       // an outline's deck is over ways under its layer, as a bridge's is
       const piece = layer < 1 ? this.built(p) : undefined;

@@ -33,6 +33,9 @@ test("the deck over a point is a bridge way's over its layer, as far as its edge
   assert.equal(index.over([0, 3 + DECK_EDGE_M + UNDER_SIDE_M - 0.01], 0)?.deck, 101);
   assert.equal(index.over([0, 3 + DECK_EDGE_M + UNDER_SIDE_M + 0.01], 0), undefined);
   assert.equal(index.over([0, 0], 1), undefined);
+  // past the deck's ends a point is in front of it
+  assert.equal(index.over([29.5, 0], 0)?.osm, "w1");
+  assert.equal(index.over([30.5, 0], 0), undefined);
 });
 
 test("an outline's deck as built is over its points, the lower where a bridge way's is there too, and none where it leaves the outline open", () => {
