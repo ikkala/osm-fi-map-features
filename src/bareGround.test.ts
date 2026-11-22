@@ -63,3 +63,12 @@ test("beside a way running along under a bridge the ground is spanned across the
   const ground = bareUnderBridges([road("w1", [[-10, 0], [10, 0]]), along], [], model);
   assert.ok(Math.abs(defined(ground(0, 1)) - 10.01) < 0.01);
 });
+
+test("at a span's ends, where the bridge lands on the ground, the model's ground stays", () => {
+  const ground = bareUnderBridges([road("w1", [[-10, 0], [10, 0]])], [], model);
+  assert.equal(ground(9.5, 0), 14);
+  assert.equal(ground(-9.5, 1), 14);
+  // where two bridge ways meet, the span goes on
+  const joined = bareUnderBridges([road("w1", [[-10, 0], [0, 0]]), road("w2", [[0, 0], [10, 0]])], [], model);
+  assert.ok(Math.abs(defined(joined(0.5, 0)) - 10) < 0.01);
+});

@@ -37,6 +37,9 @@ interface Span {
   half: number;
   /** Its way's points between segments, where the gap reaches round the joint */
   joint: boolean;
+  /** Where along it the gap is: short of a span's end, where the bridge lands on the ground */
+  from: number;
+  to: number;
 }
 
 /**
@@ -45,16 +48,25 @@ interface Span {
  */
 export function bareUnderBridges(ways: readonly Way[], outlines: readonly BridgeOutline[], below: HeightAt): HeightAt {
   const spans: Span[] = [];
-  for (const way of ways) {
-    if (!way.bridge || (isRoad(way) && way.boardwalk) || way.line.length < 2) {
-      continue;
+  const bridges = ways.filter((way) => way.bridge && !(isRoad(way) && way.boardwalk) && way.line.length >= 2);
+  // a span's ends: its bridge ways' ends that meet no other bridge way's end
+  const ends = new Map<string, number>();
+  for (const way of bridges) {
+    for (const p of [way.line[0], way.line[way.line.length - 1]]) {
+      ends.set(pointKey(p), (ends.get(pointKey(p)) ?? 0) + 1);
     }
+  }
+  const spanEnd = (p: Point) => ends.get(pointKey(p)) === 1;
+  for (const way of bridges) {
     const half = widthOf(way) / 2 + DECK_EDGE_M + GAP_EDGE_M;
+    const last = way.line.length - 2;
     way.line.slice(1).forEach((b, i) => {
       const a = way.line[i];
       const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      if (length > 1e-6) {
-        spans.push({ a, ue: (b[0] - a[0]) / length, un: (b[1] - a[1]) / length, length, half, joint: i > 0 });
+      const from = i === 0 && spanEnd(a) ? GAP_EDGE_M : 0;
+      const to = i === last && spanEnd(b) ? length - GAP_EDGE_M : length;
+      if (length > 1e-6 && from < to) {
+        spans.push({ a, ue: (b[0] - a[0]) / length, un: (b[1] - a[1]) / length, length, half, joint: i > 0, from, to });
       }
     });
   }
@@ -67,7 +79,7 @@ export function bareUnderBridges(ways: readonly Way[], outlines: readonly Bridge
     way.line.slice(1).flatMap((b, i) => {
       const a = way.line[i];
       const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      return length > 1e-6 ? [{ a, ue: (b[0] - a[0]) / length, un: (b[1] - a[1]) / length, length, half, joint: false }] : [];
+      return length > 1e-6 ? [{ a, ue: (b[0] - a[0]) / length, un: (b[1] - a[1]) / length, length, half, joint: false, from: 0, to: length }] : [];
     });
   const passing = ways.flatMap((way) => (way.bridge || way.tunnel ? [] : segments(way, widthOf(way) / 2 + GAP_EDGE_M)));
   const needs = tunnelTops(ways, below);
@@ -101,7 +113,7 @@ export function bareUnderBridges(ways: readonly Way[], outlines: readonly Bridge
   };
   const inSpan = (span: Span, p: Point) => {
     const { t, off } = across(span, p);
-    return (t >= 0 && t <= span.length && Math.abs(off) <= span.half) || (span.joint && Math.hypot(p[0] - span.a[0], p[1] - span.a[1]) <= span.half);
+    return (t >= span.from && t <= span.to && Math.abs(off) <= span.half) || (span.joint && Math.hypot(p[0] - span.a[0], p[1] - span.a[1]) <= span.half);
   };
   const under = (p: Point) =>
     near({ minX: p[0], minY: p[1], maxX: p[0], maxY: p[1] }).some((i) =>
