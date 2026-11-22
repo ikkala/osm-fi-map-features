@@ -5,7 +5,7 @@ import { deckAt } from "./bridges.ts";
 import { DeckIndex } from "./deckIndex.ts";
 import { distanceToSegment, indexBoxes, MinHeap, pointInPolygon, pointKey, type Point, type Rect } from "./geometry.ts";
 import { bounds, type BridgeDeck, type BridgeOutline } from "./osm.ts";
-import { DECK_EDGE_M, DECK_THICKNESS_M, GRADE, isRoad, LEAST_CLEARANCE_M, MIN_CLEARANCE_M, TRAM_CUT_CLEARANCE_M, TRAMWAYS, userOf, widthOf, type Way } from "./ways.ts";
+import { DECK_EDGE_M, DECK_THICKNESS_M, GRADE, STAIRS_GRADE, isRoad, LEAST_CLEARANCE_M, MIN_CLEARANCE_M, TRAM_CUT_CLEARANCE_M, TRAMWAYS, userOf, widthOf, type Way } from "./ways.ts";
 
 /** A ramp out of a cut's bottom rises EASE_M · d² (m) d meters from it until it has its grade, so that the floor
  * bends gently there: by EASE_M · 100 m² from the line between its heights 10 m either side */
@@ -45,7 +45,7 @@ export function tramBedCeiling(
 /**
  * Lowers the ways passing under bridges (`deck`) and bridge outlines into cuts where the deck leaves them less than
  * its users' MIN_CLEARANCE_M (a tramway TRAM_CUT_CLEARANCE_M) and its thickness over the ground: the stretch is split off the way with a `floor`, at that depth under
- * the deck and ramping up to the ground, easing out of the bottom (EASE_M) into no steeper than GRADE. Ways of a kind
+ * the deck and ramping up to the ground, easing out of the bottom (EASE_M) into no steeper than GRADE, steps as stairs (STAIRS_GRADE). Ways of a kind
  * on a layer go down together where they meet, at one height there, the ramps rising from the deepest places along
  * them all, so that paths meeting under a bridge stay joined. A cut is left out where MAX_DEPTH_M would leave less
  * than LEAST_CLEARANCE_M, where a way ends in it, and where another way meets it (of another kind or layer, a bridge or a
@@ -96,7 +96,7 @@ export function lowerUnderBridges<T extends Way>(
       }
     }
     const kind = userOf(way);
-    return { way, along, length, ds, pointOf, sampleOf, room: kind === "trams" ? TRAM_CUT_CLEARANCE_M : MIN_CLEARANCE_M[kind], least: LEAST_CLEARANCE_M[kind], grade: GRADE[kind], group: `${kind}|${way.layer}` };
+    return { way, along, length, ds, pointOf, sampleOf, room: kind === "trams" ? TRAM_CUT_CLEARANCE_M : MIN_CLEARANCE_M[kind], least: LEAST_CLEARANCE_M[kind], grade: way.kind === "steps" ? STAIRS_GRADE : GRADE[kind], group: `${kind}|${way.layer}` };
   });
   // a sample's node: a point shared by the ways of a group is one node
   const nodeId = (w: number, i: number) => {

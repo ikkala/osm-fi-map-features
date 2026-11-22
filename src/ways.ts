@@ -52,7 +52,7 @@ export const TRAM_CUT_CLEARANCE_M = 4.7;
 export const GRADE: Readonly<Record<WayUser, number>> = { people: 0.08, vehicles: 0.06, trams: 0.03, trains: 0.03 };
 /** A bored tunnel's floor, which the ways of its network share, rises or falls no steeper than this */
 export const TUNNEL_GRADE = 0.07;
-/** Stairs and corridors out of a tunnel rise no steeper than this */
+/** Stairs rise no steeper than this: out of a tunnel (and corridors there), and out of a cut under a bridge */
 export const STAIRS_GRADE = 0.6;
 
 /** Whether a way is a road (highway=*), not a railway */
