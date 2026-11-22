@@ -567,8 +567,8 @@ export interface ThroughBuildings {
 
 /**
  * Fits the parsed buildings to the ways through them: marks the outlines drawn by their parts and shapes the roofs
- * along ridges, finds the tunnels and covered ways that run through buildings (they become passages, no longer
- * tunnels), fills under the parts raised off the ground and grounds the buildings floating over nothing, carries the
+ * along ridges, finds the tunnels and covered ways that run through buildings (built as passages, no longer in
+ * tunnels: `passage`), fills under the parts raised off the ground and grounds the buildings floating over nothing, carries the
  * passages on to their buildings' walls and opens the walls and rooms for them, and lifts open roofs over roads.
  */
 export function openBuildings(parsed: ParseResult): ThroughBuildings {
@@ -593,7 +593,7 @@ export function openBuildings(parsed: ParseResult): ThroughBuildings {
     const groundFloor = !inTunnel(road) && road.layer >= 0 && (levels.get(road) ?? [0]).every((storey) => storey === 0);
     const goesOn = (p: Point) => groundFloor && (ways.get(pointKey(p)) ?? 0) > 1;
     if (runsThroughBuildings(passage.line, features.buildings, arcade, goesOn)) {
-      road.tunnel = false;
+      road.passage = true;
       passages.push(passage);
       found.add(road);
       through.add(road);
