@@ -6,6 +6,7 @@
 import { densify } from "./tunnels.ts";
 import type { Point } from "./geometry.ts";
 import type { Rail } from "./osm.ts";
+import { profileOf } from "./profile.ts";
 import { TRAMWAYS } from "./ways.ts";
 
 /** railway=* kinds that get beds, trams too */
@@ -70,7 +71,7 @@ export function setTrackBeds(
     return ends.get(key(p));
   };
 
-  const eligible = rails.filter((rail) => BED_KINDS.has(rail.kind) && !rail.bridge && !rail.tunnel && !rail.deck && !rail.floor && rail.line.length >= 2);
+  const eligible = rails.filter((rail) => BED_KINDS.has(rail.kind) && profileOf(rail).kind === "ground" && rail.line.length >= 2);
   const lines = new Map(eligible.map((rail) => [rail, rail.line]));
   // the tramways' points between their ends, where another may branch off
   const middles = new Map<string, Rail>();

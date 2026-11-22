@@ -24,6 +24,7 @@ test("a way's profile is what the map built it on, its heights those of the kind
       road({ deck: two }),
       road({ bridge: true, deck: two }),
       road({ bridge: true, boardwalk: true, deck: two }),
+      road({ bridge: true }),
     ].map(profileOf),
     [
       { kind: "ground" },
@@ -35,6 +36,7 @@ test("a way's profile is what the map built it on, its heights those of the kind
       { kind: "approach", heights: two },
       { kind: "deck", heights: two },
       { kind: "boardwalk", heights: two },
+      { kind: "deck" },
     ],
   );
   assert.deepEqual(

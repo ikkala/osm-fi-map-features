@@ -5,6 +5,7 @@ import { dedupe, distanceToSegment, nearestPlace, RectGrid, ringArea, ringCentro
 import { bounds, meters, type GeoBox, type OverpassResponse, type Rail, type Road } from "./osm.ts";
 import { LocalProjection, type GeoPoint } from "./projection.ts";
 import { COURSE_KINDS, RIDE_KINDS, setCourseHeights, type Ride } from "./rides.ts";
+import { outOfTunnelsAndSpans } from "./profile.ts";
 import { parseSeamark, type Seamark } from "./seamarks.ts";
 import { RAIL_WIDTH_M, WALKWAYS } from "./ways.ts";
 
@@ -166,8 +167,8 @@ export function parseLandmarks(elements: OverpassResponse["elements"], origin: G
 export function moveLandmarksOffWays(landmarks: Landmark[], roads: Road[], rails: Rail[]): { moved: number; aside: number } {
   const free = new Set(landmarks.filter((l) => l.base === undefined && !l.outline && !ON_LINES.has(l.kind)));
   const ways = [
-    ...roads.filter((r) => !r.tunnel && !r.bridge && !WALKWAYS.has(r.kind)).map((r) => ({ line: r.line, half: r.width / 2 })),
-    ...rails.filter((r) => !r.tunnel && !r.bridge).map((r) => ({ line: r.line, half: RAIL_WIDTH_M / 2 })),
+    ...roads.filter((r) => outOfTunnelsAndSpans(r) && !WALKWAYS.has(r.kind)).map((r) => ({ line: r.line, half: r.width / 2 })),
+    ...rails.filter(outOfTunnelsAndSpans).map((r) => ({ line: r.line, half: RAIL_WIDTH_M / 2 })),
   ];
   if (free.size === 0 || ways.length === 0) {
     return { moved: 0, aside: 0 };

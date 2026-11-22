@@ -10,8 +10,8 @@ import type { Way } from "./ways.ts";
  * - bored: a tunnel under the ground (heights: floor, where known)
  * - cut: down into the ground out of a tunnel's portal or under a bridge (heights: floor)
  * - approach: raised to a bridge's deck, not a bridge (heights: deck)
- * - deck: a bridge's span (heights: deck)
- * - boardwalk: planks on the ground (heights: deck)
+ * - deck: a bridge's span (heights: deck, where known)
+ * - boardwalk: planks on the ground (heights: deck, where known)
  */
 export type ProfileKind = "ground" | "bed" | "lid" | "bored" | "cut" | "approach" | "deck" | "boardwalk";
 
@@ -28,10 +28,25 @@ export function profileOf(way: Way): Profile {
   if (way.floor) {
     return { kind: "cut", heights: way.floor };
   }
+  if (way.bridge) {
+    return { kind: "width" in way && way.boardwalk ? "boardwalk" : "deck", ...(way.deck && { heights: way.deck }) };
+  }
   if (way.deck) {
-    return { kind: !way.bridge ? "approach" : "width" in way && way.boardwalk ? "boardwalk" : "deck", heights: way.deck };
+    return { kind: "approach", heights: way.deck };
   }
   return "bed" in way && way.bed ? { kind: "bed", heights: way.bed } : { kind: "ground" };
+}
+
+/** Whether a way is in a tunnel as the map built it: under the ground, or in a cut under a lid */
+export function inTunnel(way: Way): boolean {
+  const { kind } = profileOf(way);
+  return kind === "bored" || kind === "lid";
+}
+
+/** Whether a way is out of the tunnels and off the bridges' spans (on the ground, a bed, a cut or an approach) */
+export function outOfTunnelsAndSpans(way: Way): boolean {
+  const { kind } = profileOf(way);
+  return kind !== "bored" && kind !== "lid" && kind !== "deck" && kind !== "boardwalk";
 }
 
 /** Whether a way's surface is the ground's: on it, on a track bed smoothing it, or in a cut at it under a lid */
