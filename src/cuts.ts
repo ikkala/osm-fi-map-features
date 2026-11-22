@@ -5,6 +5,7 @@ import type { MapFeatures } from "./osm.ts";
 import { openPassages } from "./passages.ts";
 import { deckAt } from "./bridges.ts";
 import { crossing, type Point } from "./geometry.ts";
+import { inTunnel, isBridge, profileOf } from "./profile.ts";
 import { LEAST_CLEARANCE_M, LID_EDGE_M, LID_THICKNESS_M, MIN_CLEARANCE_M, userOf, widthOf, type Way } from "./ways.ts";
 
 /** The ground beside a tunnel is looked for this far out on both sides, this often (m) */
@@ -32,7 +33,7 @@ export function coverCutTunnels(features: MapFeatures, heightAt: (e: number, n: 
     ...features.rails.map((way) => ({ way, width: widthOf(way) })),
   ];
   for (const { way, width } of ways) {
-    if (way.tunnel && way.layer >= -1 && way.line.length >= 2) {
+    if (inTunnel(way) && way.layer >= -1 && way.line.length >= 2) {
       const lid = cutLid(way.line, heightAt, MIN_CLEARANCE_M[userOf(way)]);
       if (lid) {
         way.lid = lid;
@@ -45,7 +46,7 @@ export function coverCutTunnels(features: MapFeatures, heightAt: (e: number, n: 
   // on the cut's wall, so its floor is taken from the cut tunnel
   const cuts = [...tunnels];
   for (const { way, width } of ways) {
-    if (way.tunnel && !way.lid && way.layer >= -1 && way.line.length >= 2) {
+    if (profileOf(way).kind === "bored" && way.layer >= -1 && way.line.length >= 2) {
       const beside = besideCut(way.line, width, cuts, heightAt);
       if (beside) {
         way.lid = beside.lid;
@@ -197,7 +198,7 @@ function besideCut(
  * enough (underbridges.ts). Returns how many lids were moved.
  */
 export function fitLidsToDecks(ways: Way[], heightAt: (e: number, n: number) => number | undefined): number {
-  const decks = ways.filter((w) => w.bridge && w.deck && w.line.length >= 2);
+  const decks = ways.filter((w) => isBridge(w) && w.deck && w.line.length >= 2);
   let count = 0;
   for (const way of ways) {
     const { lid, floor } = way;
@@ -256,7 +257,7 @@ function bridgeOverLids<T extends Way>(ways: T[], tunnels: { way: Way; width: nu
   const added: T[] = [];
   let count = 0;
   for (const way of ways) {
-    if (way.tunnel || way.bridge || way.lid) {
+    if (inTunnel(way) || isBridge(way) || way.lid) {
       continue;
     }
     const along = [0];
