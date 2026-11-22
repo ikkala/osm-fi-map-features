@@ -6,6 +6,7 @@ import { DeckIndex } from "./deckIndex.ts";
 import { distanceToSegment, indexBoxes, MinHeap, pointInPolygon, pointKey, type Point, type Rect } from "./geometry.ts";
 import { bounds, type BridgeDeck, type BridgeOutline } from "./osm.ts";
 import { DECK_EDGE_M, DECK_THICKNESS_M, GRADE, STAIRS_GRADE, isRoad, LEAST_CLEARANCE_M, MIN_CLEARANCE_M, TRAM_CUT_CLEARANCE_M, TRAMWAYS, userOf, widthOf, type Way } from "./ways.ts";
+import { offStructures } from "./profile.ts";
 
 /** A ramp out of a cut's bottom rises EASE_M · d² (m) d meters from it until it has its grade, so that the floor
  * bends gently there: by EASE_M · 100 m² from the line between its heights 10 m either side */
@@ -65,7 +66,7 @@ export function lowerUnderBridges<T extends Way>(
 ): number {
   const index = new DeckIndex(bridges, outlines, decks);
   const deckOver = (p: Point, layer: number) => index.over(p, layer);
-  const eligible = ways.filter((w) => !w.bridge && !w.tunnel && !w.deck && !w.floor && !w.lid && w.line.length >= 2);
+  const eligible = ways.filter((w) => offStructures(w) && w.line.length >= 2);
   // each way's samples, every SAMPLE_M along it and at its points, and which point a sample is (-1: none)
   const lines = eligible.map((way) => {
     const along = [0];
