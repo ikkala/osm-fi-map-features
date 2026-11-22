@@ -1249,7 +1249,8 @@ function rampOut<T extends Way>(
 ): number {
   const added: T[] = [];
   let count = 0;
-  const free = (way: T) => !tunnels.has(way) && way.line.length >= 2 && !way.deck && !way.lid && !way.floor;
+  // a boardwalk lies on the ground, its deck over it: it ramps on as a way on the ground does
+  const free = (way: T) => !tunnels.has(way) && way.line.length >= 2 && (!way.deck || (isRoad(way) && way.boardwalk === true)) && !way.lid && !way.floor;
   // how many of the ways that may ramp end at each point; a ramp goes on only where no other way passes or stays
   const ends = new Map<string, number>();
   const held = new Set<string>();
