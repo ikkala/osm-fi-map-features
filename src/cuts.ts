@@ -5,7 +5,7 @@ import type { MapFeatures } from "./osm.ts";
 import { openPassages } from "./passages.ts";
 import { deckAt } from "./bridges.ts";
 import { crossing, type Point } from "./geometry.ts";
-import { LID_EDGE_M, LID_THICKNESS_M, MIN_CLEARANCE_M, userOf, widthOf, type Way } from "./ways.ts";
+import { LEAST_CLEARANCE_M, LID_EDGE_M, LID_THICKNESS_M, MIN_CLEARANCE_M, userOf, widthOf, type Way } from "./ways.ts";
 
 /** The ground beside a tunnel is looked for this far out on both sides, this often (m) */
 const SIDE_REACH_M = 25;
@@ -193,7 +193,8 @@ function besideCut(
  * Fits the lids of tunnels in cuts to the decks of the bridges over them, which run from the ground at their ends:
  * a lid at the lower rim or at the clearance over the floor stood over them or under them. A lid point goes to the
  * lowest deck crossing the line beside it, a deck over the lid no higher than the cut's higher rim where it crosses,
- * and at least its users' MIN_CLEARANCE_M over the floor. Returns how many lids were moved.
+ * and at least its users' LEAST_CLEARANCE_M over the floor, as a way under a deck keeps where its cut cannot go deep
+ * enough (underbridges.ts). Returns how many lids were moved.
  */
 export function fitLidsToDecks(ways: Way[], heightAt: (e: number, n: number) => number | undefined): number {
   const decks = ways.filter((w) => w.bridge && w.deck && w.line.length >= 2);
@@ -203,7 +204,7 @@ export function fitLidsToDecks(ways: Way[], heightAt: (e: number, n: number) => 
     if (!lid || !floor) {
       continue;
     }
-    const room = MIN_CLEARANCE_M[userOf(way)];
+    const room = LEAST_CLEARANCE_M[userOf(way)];
     const width = widthOf(way);
     // the lowest deck crossing the line beside each point
     const lowest = lid.map(() => Infinity);

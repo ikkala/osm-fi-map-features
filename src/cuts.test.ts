@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { coverCutTunnels, cutLid, fitLidsToDecks } from "./cuts.ts";
-import { LID_THICKNESS_M, MIN_CLEARANCE_M } from "./ways.ts";
+import { LID_THICKNESS_M, LEAST_CLEARANCE_M, MIN_CLEARANCE_M } from "./ways.ts";
 import type { Point } from "./geometry.ts";
 import type { Building, MapFeatures, Rail, Road } from "./osm.ts";
 
@@ -96,7 +96,7 @@ test("fitLidsToDecks lowers a lid to the decks of the bridges over it, leaving r
   assert.equal(fitLidsToDecks([underpass, street, low, lowStreet], () => 105.3), 2);
   assert.deepEqual(underpass.lid, [104.5, 104.5]);
   // no lower than people's least room and the lid over the floor
-  assert.deepEqual(low.lid, [100.8 + MIN_CLEARANCE_M.people + LID_THICKNESS_M, 100.8 + MIN_CLEARANCE_M.people + LID_THICKNESS_M]);
+  assert.deepEqual(low.lid, [100.8 + LEAST_CLEARANCE_M.people + LID_THICKNESS_M, 100.8 + LEAST_CLEARANCE_M.people + LID_THICKNESS_M]);
 });
 
 test("fitLidsToDecks raises a lid at the lower rim to the decks over it, no higher than the higher rim", () => {
