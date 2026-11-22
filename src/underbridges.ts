@@ -1,23 +1,114 @@
 // Ways under bridges. A bridge's deck runs straight from the ground at its ends, and a way under it, on the bare
-// ground there (bareGround.ts), often has too little room under the deck. The deck stays straight; the way goes down
-// into a cut under it instead, ramping down to the floor the room needs, and up again.
+// ground there (bareGround.ts), often has too little room under the deck. Where OSM tells the room there (the way's
+// maxheight, the bridge's min_height), a road's deck rises to give it and the way stays on the ground (leastDecks,
+// bridges.ts); elsewhere the deck stays straight and the way goes down into a cut under it, ramping down to the floor
+// the room needs, and up again.
 import { deckAt } from "./bridges.ts";
 import { DeckIndex } from "./deckIndex.ts";
-import { distanceToSegment, indexBoxes, MinHeap, pointInPolygon, pointKey, type Point, type Rect } from "./geometry.ts";
+import { crossing, distanceToSegment, indexBoxes, MinHeap, nearestOnLine, pointInPolygon, pointKey, type Point, type Rect } from "./geometry.ts";
 import { bounds, type BridgeDeck, type BridgeOutline } from "./osm.ts";
-import { DECK_EDGE_M, DECK_THICKNESS_M, GRADE, STAIRS_GRADE, isRoad, MIN_CLEARANCE_M, TRAM_CUT_CLEARANCE_M, TRAMWAYS, userOf, widthOf, type Way } from "./ways.ts";
+import { DECK_EDGE_M, DECK_THICKNESS_M, GRADE, STAIRS_GRADE, isRoad, LEAST_CLEARANCE_M, MIN_CLEARANCE_M, TRAM_CUT_CLEARANCE_M, TRAMWAYS, userOf, widthOf, type Way } from "./ways.ts";
+import { inTunnel, isBridge, offStructures } from "./profile.ts";
 
 /** A ramp out of a cut's bottom rises EASE_M · d² (m) d meters from it until it has its grade, so that the floor
  * bends gently there: by EASE_M · 100 m² from the line between its heights 10 m either side */
 const EASE_M = 0.0012;
 /** A cut's floor keeps the points it needs to stay within this (m) of its heights */
 const FLOOR_TOLERANCE_M = 0.02;
-/** A cut goes no deeper than this (m). Where the room needs more, the way goes down this far, which leaves it less
- * room than its users need but more than the ground would */
+/** A cut goes no deeper than this (m) where the room needs more but this leaves the way LEAST_CLEARANCE_M. Where it
+ * would leave less, the way goes down as deep as LEAST_CLEARANCE_M needs, unless the deck's top is under the ground
+ * there (deeper than a deck lying on the ground needs): such a deck is not over the way */
 const MAX_DEPTH_M = 3;
 /** A way is looked at this often (m), and lowered by less than this (m) not at all */
 const SAMPLE_M = 1;
 const MIN_DEPTH_M = 0.05;
+
+/**
+ * The least top of each road's bridge deck over the ways under it (not boardwalks, not in tunnels, on a lower layer) where
+ * OSM tells the room there: the way's clearance, else the bridge's roomUnder, over the way's ground at its nearest
+ * point, and the deck's thickness. Looked at every SAMPLE_M along the bridge where its deck, as wide as it and
+ * DECK_EDGE_M past its sides, is over the way's width near where the way crosses under its line: not a way meeting
+ * it, leading on from it or running beside it (setBridgeDecks raises the deck to them). A railway's deck stays: its
+ * line keeps its gentle grade far past the approaches the map raises, and its tracks side by side would part.
+ */
+export function leastDecks(ways: readonly Way[], heightAt: (e: number, n: number) => number | undefined): Map<Way, { p: Point; h: number }[]> {
+  const bridges = ways.filter((w) => isBridge(w) && isRoad(w) && !w.boardwalk && w.line.length >= 2);
+  const under = ways.filter((w) => !isBridge(w) && !inTunnel(w) && w.line.length >= 2);
+  const reach = (w: Way): Rect => {
+    const box = bounds(w.line);
+    const half = widthOf(w) / 2;
+    return { minX: box.minX - half, minY: box.minY - half, maxX: box.maxX + half, maxY: box.maxY + half };
+  };
+  const boxes = under.map(reach);
+  const near = boxes.length > 0 ? indexBoxes(boxes, bounds(boxes.flatMap((r): Point[] => [[r.minX, r.minY], [r.maxX, r.maxY]]))) : () => [];
+  const least = new Map<Way, { p: Point; h: number }[]>();
+  for (const bridge of bridges) {
+    const half = widthOf(bridge) / 2 + DECK_EDGE_M;
+    const box = reach(bridge);
+    const candidates = near({ minX: box.minX - half, minY: box.minY - half, maxX: box.maxX + half, maxY: box.maxY + half })
+      .map((i) => under[i])
+      .filter((w) => w.layer < Math.max(bridge.layer, 1) && (w.clearance ?? bridge.roomUnder) !== undefined && !meets(w, bridge))
+      .map((way) => ({ way, at: crossings(bridge.line, way.line), reach: widthOf(way) / 2 + half }))
+      .filter(({ at }) => at.length > 0);
+    if (candidates.length === 0) {
+      continue;
+    }
+    const found: { p: Point; h: number }[] = [];
+    for (const p of samples(bridge.line)) {
+      let h = -Infinity;
+      for (const { way, at, reach } of candidates) {
+        const room = way.clearance ?? bridge.roomUnder ?? 0;
+        const { distance, point } = nearestOnLine(way.line, p);
+        const near = distance <= reach && at.some((x) => Math.hypot(x[0] - point[0], x[1] - point[1]) <= reach);
+        const ground = near ? heightAt(...point) : undefined;
+        if (ground !== undefined) {
+          h = Math.max(h, ground + room + DECK_THICKNESS_M);
+        }
+      }
+      if (h > -Infinity) {
+        found.push({ p, h });
+      }
+    }
+    if (found.length > 0) {
+      least.set(bridge, found);
+    }
+  }
+  return least;
+}
+
+/** Whether two ways share a point */
+function meets(a: Way, b: Way): boolean {
+  const points = new Set(a.line.map(pointKey));
+  return b.line.some((p) => points.has(pointKey(p)));
+}
+
+/** Where two lines cross */
+function crossings(a: Point[], b: Point[]): Point[] {
+  const found: Point[] = [];
+  for (let i = 0; i + 1 < a.length; i++) {
+    for (let j = 0; j + 1 < b.length; j++) {
+      const hit = crossing(a[i], a[i + 1], b[j], b[j + 1], 0);
+      if (hit) {
+        found.push([a[i][0] + (a[i + 1][0] - a[i][0]) * hit.at, a[i][1] + (a[i + 1][1] - a[i][1]) * hit.at]);
+      }
+    }
+  }
+  return found;
+}
+
+/** A line's points every SAMPLE_M along it, its own points among them */
+function samples(line: Point[]): Point[] {
+  const found: Point[] = [line[0]];
+  for (let i = 1; i < line.length; i++) {
+    const [a, c] = [line[i - 1], line[i]];
+    const length = Math.hypot(c[0] - a[0], c[1] - a[1]);
+    for (let d = SAMPLE_M; d < length; d += SAMPLE_M) {
+      found.push([a[0] + ((c[0] - a[0]) * d) / length, a[1] + ((c[1] - a[1]) * d) / length]);
+    }
+    found.push(c);
+  }
+  return found;
+}
 
 /**
  * The highest a tramway's bed may be at a point under a deck, leaving a tram its room: under the decks of the bridges
@@ -47,8 +138,8 @@ export function tramBedCeiling(
  * its users' MIN_CLEARANCE_M (a tramway TRAM_CUT_CLEARANCE_M) and its thickness over the ground: the stretch is split off the way with a `floor`, at that depth under
  * the deck and ramping up to the ground, easing out of the bottom (EASE_M) into no steeper than GRADE, steps as stairs (STAIRS_GRADE). Ways of a kind
  * on a layer go down together where they meet, at one height there, the ramps rising from the deepest places along
- * them all, so that paths meeting under a bridge stay joined. A cut is left out where a way ends in it, and where another
- * way meets it (of another kind or layer, a bridge or a
+ * them all, so that paths meeting under a bridge stay joined. A cut is left out where the deck leaves the room OSM
+ * tells (the way's clearance, the bridge's roomUnder), under a deck lower than the ground there (MAX_DEPTH_M), where a way ends in it, and where another way meets it (of another kind or layer, a bridge or a
  * way on one, or one of `others`: a junction or a level crossing, which would be left over it); so are the bridges
  * themselves and the ways on them. An outline's deck is the one built (decks), where given (DeckIndex). Returns how
  * many cuts; the OSM ids of the bridges over them go into `over` (a cut may tell of a bridge's ends too low in the
@@ -65,7 +156,7 @@ export function lowerUnderBridges<T extends Way>(
 ): number {
   const index = new DeckIndex(bridges, outlines, decks);
   const deckOver = (p: Point, layer: number) => index.over(p, layer);
-  const eligible = ways.filter((w) => !w.bridge && !w.tunnel && !w.deck && !w.floor && !w.lid && w.line.length >= 2);
+  const eligible = ways.filter((w) => offStructures(w) && w.line.length >= 2);
   // each way's samples, every SAMPLE_M along it and at its points, and which point a sample is (-1: none)
   const lines = eligible.map((way) => {
     const along = [0];
@@ -96,7 +187,7 @@ export function lowerUnderBridges<T extends Way>(
       }
     }
     const kind = userOf(way);
-    return { way, along, length, ds, pointOf, sampleOf, room: kind === "trams" ? TRAM_CUT_CLEARANCE_M : MIN_CLEARANCE_M[kind], grade: way.kind === "steps" ? STAIRS_GRADE : GRADE[kind], group: `${kind}|${way.layer}` };
+    return { way, along, length, ds, pointOf, sampleOf, room: kind === "trams" ? TRAM_CUT_CLEARANCE_M : MIN_CLEARANCE_M[kind], least: LEAST_CLEARANCE_M[kind], grade: way.kind === "steps" ? STAIRS_GRADE : GRADE[kind], group: `${kind}|${way.layer}` };
   });
   // a sample's node: a point shared by the ways of a group is one node
   const nodeId = (w: number, i: number) => {
@@ -125,8 +216,10 @@ export function lowerUnderBridges<T extends Way>(
     }
     return grounds.get(id);
   };
-  // where the deck is too low over a way: the floor it needs there, and the bridge
+  // where the deck is too low over a way: the floor it needs there, and the bridge; where the deck is under the
+  // ground
   const needs = new Map<string, { floor: number; osm: string; room: number }>();
+  const tooDeep = new Set<string>();
   lines.forEach((line, w) => {
     for (let i = 0; i < line.ds.length; i++) {
       const deck = deckOver(pointAt(w, i), line.way.layer);
@@ -135,10 +228,17 @@ export function lowerUnderBridges<T extends Way>(
         continue;
       }
       const underside = deck.deck - DECK_THICKNESS_M;
-      // the floor the room needs, no deeper than MAX_DEPTH_M
-      const floor = Math.max(underside - line.room, ground - MAX_DEPTH_M);
+      // where the deck leaves the room OSM tells (raised for it, leastDecks), the way stays on the ground
+      const told = line.way.clearance ?? deck.room;
+      if (told !== undefined && underside - ground >= told - 1e-6) {
+        continue;
+      }
+      // the floor the room needs, or no deeper than MAX_DEPTH_M where that leaves the least room, else the least room's
+      const floor = Math.min(Math.max(underside - line.room, ground - MAX_DEPTH_M), underside - line.least);
       const id = nodeId(w, i);
-      if (ground - floor > MIN_DEPTH_M && floor < (needs.get(id)?.floor ?? Infinity)) {
+      if (deck.deck < ground) {
+        tooDeep.add(id);
+      } else if (ground - floor > MIN_DEPTH_M && floor < (needs.get(id)?.floor ?? Infinity)) {
         needs.set(id, { floor, osm: deck.osm, room: underside - floor });
       }
     }
@@ -232,6 +332,9 @@ export function lowerUnderBridges<T extends Way>(
         }
       }
       const wrong = cut.some((id) => {
+        if (tooDeep.has(id)) {
+          return true;
+        }
         const [w0, i0] = at.get(id) ?? [0, 0];
         const list = membersOf(id, w0, i0);
         // a way ending here and no other going on
