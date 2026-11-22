@@ -4,6 +4,7 @@
 // are taken where the approach stops rising steeply. A boardwalk lies on the ground instead: its deck
 // follows it.
 import type { Point } from "./geometry.ts";
+import { inTunnel, isBridge } from "./profile.ts";
 
 export interface BridgeLine {
   bridge: boolean;
@@ -72,7 +73,7 @@ export function setBridgeDecks<T extends BridgeLine>(
 ): number {
   const key = (p: Point) => `${p[0]},${p[1]}`;
   // a boardwalk in a tunnel or ramping down to one goes as a bridge: its line keeps its points
-  const boardwalk = (l: T) => l.bridge && l.boardwalk === true && !l.tunnel && l.floor === undefined;
+  const boardwalk = (l: T) => isBridge(l) && l.boardwalk === true && !inTunnel(l) && l.floor === undefined;
   const boardwalks = lines.filter((l) => boardwalk(l) && l.line.length >= 2);
   for (const b of boardwalks) {
     setBoardwalkDeck(b, heightAt);
@@ -82,14 +83,14 @@ export function setBridgeDecks<T extends BridgeLine>(
       delete l.boardwalk;
     }
   }
-  const spanning = (l: T) => l.bridge && l.boardwalk !== true;
+  const spanning = (l: T) => isBridge(l) && l.boardwalk !== true;
   const bridgeEnds = new Set(lines.filter((l) => spanning(l) && l.line.length >= 2).flatMap((l) => [key(l.line[0]), key(l.line[l.line.length - 1])]));
   const carried = new Set(
-    lines.filter((l) => !l.bridge && l.line.length >= 2 && through(l) && bridgeEnds.has(key(l.line[0])) && bridgeEnds.has(key(l.line[l.line.length - 1]))),
+    lines.filter((l) => !isBridge(l) && l.line.length >= 2 && through(l) && bridgeEnds.has(key(l.line[0])) && bridgeEnds.has(key(l.line[l.line.length - 1]))),
   );
   // the heights steps up to a point tell: from the ground at their other end, a riser a step
   const stepped = new Map<string, { h: number; by: T }[]>();
-  const telling = (l: T) => !l.bridge && l.stepCount !== undefined && l.stepCount > 0 && l.incline !== undefined && l.line.length >= 2;
+  const telling = (l: T) => !isBridge(l) && l.stepCount !== undefined && l.stepCount > 0 && l.incline !== undefined && l.line.length >= 2;
   for (const l of lines.filter(telling)) {
     const [start, end] = [l.line[0], l.line[l.line.length - 1]];
     const rise = (l.incline === "up" ? 1 : -1) * (l.stepCount ?? 0) * RISER_M;
@@ -112,12 +113,12 @@ export function setBridgeDecks<T extends BridgeLine>(
     }
   }
   const others = (l: T, p: Point) => (atPoint.get(key(p)) ?? []).filter((o) => o !== l);
-  const onGround = (o: T) => !o.bridge && !o.tunnel && (o.layer ?? 0) <= 0;
+  const onGround = (o: T) => !isBridge(o) && !inTunnel(o) && (o.layer ?? 0) <= 0;
   // whether steps up to p lift l there, its other end at r
   const lifted = (l: T, p: Point, r: Point) => {
     const told = toldAt(p, l);
     const ground = heightAt(...p);
-    if (told === undefined || ground === undefined || told <= ground + LIFT_M || !others(l, p).every((o) => !o.bridge && ((o.layer ?? 0) > 0 || telling(o)))) {
+    if (told === undefined || ground === undefined || told <= ground + LIFT_M || !others(l, p).every((o) => !isBridge(o) && ((o.layer ?? 0) > 0 || telling(o)))) {
       return false;
     }
     const beyond = others(l, r);
@@ -127,7 +128,7 @@ export function setBridgeDecks<T extends BridgeLine>(
   const elevated = new Set(
     lines.filter((l) => {
       const [a, b] = [l.line[0], l.line[l.line.length - 1]];
-      return !l.bridge && !carried.has(l) && !l.tunnel && (l.layer ?? 0) > 0 && l.line.length >= 2 && (lifted(l, a, b) || lifted(l, b, a));
+      return !isBridge(l) && !carried.has(l) && !inTunnel(l) && (l.layer ?? 0) > 0 && l.line.length >= 2 && (lifted(l, a, b) || lifted(l, b, a));
     }),
   );
   const spanned = (l: T) => spanning(l) || carried.has(l) || elevated.has(l);

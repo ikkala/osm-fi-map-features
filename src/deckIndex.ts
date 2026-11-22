@@ -6,6 +6,7 @@ import { deckAt } from "./bridges.ts";
 import { distanceToSegment, indexBoxes, nearestOnLine, pointInPolygon, type Point, type Rect } from "./geometry.ts";
 import { bounds, type BridgeDeck, type BridgeOutline } from "./osm.ts";
 import { DECK_EDGE_M, LID_EDGE_M, widthOf, type Way } from "./ways.ts";
+import { inTunnel, isBridge } from "./profile.ts";
 
 /** An outline's deck, before it is built, is the nearest bridge way's within this far (m) */
 const OUTLINE_REACH_M = 30;
@@ -64,7 +65,7 @@ export class DeckIndex {
   /** The decks of `ways` with `bridge` and `deck`, the outlines, and the outlines' decks as built, where they are */
   constructor(ways: readonly Way[], outlines: readonly BridgeOutline[] = [], built?: readonly BridgeDeck[]) {
     this.#spans = ways
-      .filter((b) => b.bridge && b.line.length >= 2)
+      .filter((b) => isBridge(b) && b.line.length >= 2)
       .map((b) => ({ osm: b.osm, line: b.line, deck: b.deck ?? [], box: bounds(b.line), half: widthOf(b) / 2 + DECK_EDGE_M, layer: Math.max(b.layer, 1) }));
     const reaches = this.#spans.map(({ box }) => grow(box, OUTLINE_REACH_M));
     this.#nearSpans = reaches.length > 0 ? indexBoxes(reaches, around(reaches)) : () => [];
@@ -84,7 +85,7 @@ export class DeckIndex {
     });
     const boxes = this.#pieces.map((piece) => bounds(piece.corners));
     this.#nearPieces = boxes.length > 0 ? indexBoxes(boxes, around(boxes)) : () => [];
-    this.#decked = ways.flatMap((way) => (way.deck && way.line.length >= 2 && !way.tunnel ? [{ way, deck: way.deck, half: widthOf(way) / 2 }] : []));
+    this.#decked = ways.flatMap((way) => (way.deck && way.line.length >= 2 && !inTunnel(way) ? [{ way, deck: way.deck, half: widthOf(way) / 2 }] : []));
     const deckedBoxes = this.#decked.map(({ way, half }) => grow(bounds(way.line), half));
     this.#nearDecked = deckedBoxes.length > 0 ? indexBoxes(deckedBoxes, around(deckedBoxes)) : () => [];
     this.#covers = ways.flatMap((w): Omit<CoverNear, "segment" | "distance">[] => {
@@ -92,7 +93,7 @@ export class DeckIndex {
       if (w.line.length < 2) {
         return [];
       }
-      if (w.bridge && w.deck) {
+      if (isBridge(w) && w.deck) {
         return [{ kind: "deck", line: w.line, heights: w.deck, half, edge: DECK_EDGE_M }];
       }
       return w.lid ? [{ kind: "lid", line: w.line, heights: w.lid, half, edge: LID_EDGE_M }] : [];

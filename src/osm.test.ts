@@ -5,6 +5,7 @@ import { inheritFromOutlines } from "./buildingParts.ts";
 import { openDoorways, openPassages, openRailHalls, passagesOnToWalls } from "./passages.ts";
 import { areaKind, compassDegrees, elementsWithin, meters, mergeOverpass, overpassQuery, type Building, type OverpassResponse, type Rail, type Road, type Tree } from "./osm.ts";
 import type { Point } from "./geometry.ts";
+import { inTunnel } from "./profile.ts";
 import { LocalProjection } from "./projection.ts";
 import { cutIntoTiles, tilePieces, tilesCovering, tilesCoveringAny } from "./tiles.ts";
 import { defined, parseWorld } from "./testing.ts";
@@ -237,14 +238,14 @@ test("parseOsm keeps a ramp into a garage under a house in its tunnel, and the c
   ];
   const { features } = parseWorld([...ramp, ...corridors], origin);
   // the corridor at level 0 goes on from the lift, which OSM does not have: it is left out, and the lift's house shut
-  assert.deepEqual(features.roads.map((r) => [r.osm, r.tunnel]), [["w90", true], ["w92", true]]);
+  assert.deepEqual(features.roads.map((r) => [r.osm, inTunnel(r)]), [["w90", true], ["w92", true]]);
   assert.deepEqual(features.buildings.map((b) => b.passages), [undefined, undefined]);
   // without them the ramp is taken for a passage through the house
-  assert.deepEqual(parseWorld(ramp, origin).features.roads.map((r) => [r.osm, r.tunnel]), [["w90", false]]);
+  assert.deepEqual(parseWorld(ramp, origin).features.roads.map((r) => [r.osm, inTunnel(r)]), [["w90", false]]);
   // out of a tunnel on a storey a corridor goes on at its level into a building, and up in it
   const onStorey = ramp.map((e) => (e.id === 90 ? { ...e, tags: { ...e.tags, level: "-1" } } : e));
   const corridor = parseWorld([...onStorey, ...corridors], origin).features.roads.find((r) => r.osm === "w92");
-  assert.equal(corridor?.tunnel, false);
+  assert.equal(corridor && inTunnel(corridor), false);
 });
 
 test("parseOsm tells the ends of the ways indoors it leaves out, where a bridge may go into a building", () => {
@@ -671,7 +672,7 @@ test("a way through a building opens its walls and is drawn on the ground", () =
     ],
   );
 
-  const tunnel = (osm: string) => defined(features.roads.find((r) => r.osm === osm)).tunnel;
+  const tunnel = (osm: string) => inTunnel(defined(features.roads.find((r) => r.osm === osm)));
   assert.deepEqual([tunnel("w41"), tunnel("w42"), tunnel("w43")], [false, false, true]);
 });
 
@@ -753,7 +754,8 @@ test("a tunnel through a building is taken for a passage, a ramp into it or a de
     origin,
   );
   const road = (osm: string) => defined(features.roads.find((r) => r.osm === osm));
-  assert.deepEqual([road("w51").tunnel, road("w52").tunnel, road("w53").tunnel], [false, true, true]);
+  assert.deepEqual([road("w51"), road("w52"), road("w53")].map(inTunnel), [false, true, true]);
+  assert.deepEqual([road("w51").tunnel, road("w51").passage], [true, true]);
   // only the west and east walls open, for w51
   assert.deepEqual(defined(features.buildings[0].passages).map((o) => Math.round(o.from[0])).sort((a, b) => a - b), [0, 20]);
 });
