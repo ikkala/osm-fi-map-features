@@ -3,7 +3,7 @@
 // outline is triangulated in short pieces with the deck's heights so the area between the ways, and trees and
 // lamps on it, have a deck.
 import { crests, deckAt, pointAlong, rounded, upperHull } from "./bridges.ts";
-import { dedupe, distancesAlong, distanceToSegment, lineCrossings, nearestOnLine, nearestOnSegment, nearestPlace, orientedBox, pointInPolygon, pointInRing, pushTo, ringArea, triangulate, type Point, type Polygon, type Rect, type Ring } from "./geometry.ts";
+import { dedupe, distancesAlong, distanceToSegment, lineCrossings, nearestOnLine, nearestOnSegment, nearestPlace, orientedBox, pointInPolygon, pointInRing, pushTo, rectsMeet, ringArea, triangulate, type Point, type Polygon, type Rect, type Ring } from "./geometry.ts";
 import { DeckIndex } from "./deckIndex.ts";
 import { bounds, type BridgeDeck, type BridgeOutline } from "./osm.ts";
 import { isBridge } from "./profile.ts";
@@ -84,7 +84,7 @@ export function setOutlineDecks<T extends DeckLine>(
         return false;
       }
       const b = boxOf(l.line);
-      return b.maxX >= box.minX && b.minX <= box.maxX && b.maxY >= box.minY && b.minY <= box.maxY && insideShare(l.line, outline.polygon) >= ON_OUTLINE_SHARE;
+      return rectsMeet(b, box) && insideShare(l.line, outline.polygon) >= ON_OUTLINE_SHARE;
     });
     if (members.length > 0) {
       outlined.push({ outline, members });
@@ -123,7 +123,7 @@ export function setOutlineDecks<T extends DeckLine>(
         continue;
       }
       const b = boxOf(l.line);
-      if (b.maxX < box.minX - TOUCH_M || b.minX > box.maxX + TOUCH_M || b.maxY < box.minY - TOUCH_M || b.minY > box.maxY + TOUCH_M) {
+      if (!rectsMeet(b, box, TOUCH_M)) {
         continue;
       }
       const ends: ["start" | "end", Point][] = [
@@ -157,7 +157,7 @@ export function setOutlineDecks<T extends DeckLine>(
           continue;
         }
         const b = boxOf(o.line);
-        if (b.maxX < box.minX - TOUCH_M || b.minX > box.maxX + TOUCH_M || b.maxY < box.minY - TOUCH_M || b.minY > box.maxY + TOUCH_M) {
+        if (!rectsMeet(b, box, TOUCH_M)) {
           continue;
         }
         const [p, q] = [o.line[0], o.line[o.line.length - 1]];
@@ -235,7 +235,7 @@ function leadingOn<T extends DeckLine>(lines: T[], members: T[], on: Set<T>, box
       return false;
     }
     const b = boxOf(l.line);
-    return b.maxX >= box.minX - TOUCH_M && b.minX <= box.maxX + TOUCH_M && b.maxY >= box.minY - TOUCH_M && b.minY <= box.maxY + TOUCH_M;
+    return rectsMeet(b, box, TOUCH_M);
   });
   const ends = (l: T): Point[] => [l.line[0], l.line[l.line.length - 1]];
   const onward = near.filter((l) => ends(l).some((p) => members.some((m) => nearestOnLine(m.line, p).distance <= SHARED_M)));
@@ -271,7 +271,7 @@ function nearestOf<T extends DeckLine>(ways: T[], p: Point): { way: T; past: boo
 function crossesAway(a: Point[], b: Point[]): boolean {
   const ab = bounds(a);
   const bb = bounds(b);
-  if (bb.maxX < ab.minX || bb.minX > ab.maxX || bb.maxY < ab.minY || bb.minY > ab.maxY) {
+  if (!rectsMeet(bb, ab)) {
     return false;
   }
   const ends = [a[0], a[a.length - 1], b[0], b[b.length - 1]];

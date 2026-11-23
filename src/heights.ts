@@ -34,7 +34,7 @@
 // The lids over the cuts keep their users' least room over the way's surface under the decks over them (fitLids).
 import { crests, deckAt, layDeck, raiseApproach, rounded, upperHull, type Approach, type Crest, type Span } from "./bridges.ts";
 import { direction, rims } from "./cuts.ts";
-import { crossing, distanceToRing, distanceToSegment, grownRect, indexOwnBoxes, inRect, lineCrossings, MinHeap, nearestOnLine, nearestOnSegment, pointInPolygon, pointKey, pushTo, RESOLUTION_M, type Point, type Rect } from "./geometry.ts";
+import { crossing, distanceToRing, distanceToSegment, grownRect, indexOwnBoxes, inRect, lineCrossings, MinHeap, nearestOnLine, nearestOnSegment, pointInPolygon, pointKey, pushTo, rectsMeet, RESOLUTION_M, type Point, type Rect } from "./geometry.ts";
 import type { LinearProgram, SolveLp } from "./lp.ts";
 import { bounds, type Building, type MapFeatures, type Rail, type Road } from "./osm.ts";
 import { inTunnel, isBridge } from "./profile.ts";
@@ -1030,7 +1030,7 @@ function besides(tunnels: Way[], nodes: Map<string, TunnelNode>, through: Map<st
       // its partner's would cross
       const branch = branches.get(a.way)?.has(b.way);
       const first = branch || (!branches.get(b.way)?.has(a.way) && i < j);
-      if (a === b || (a.way.layer === b.way.layer && !first) || a.box.minX > b.box.maxX + reach || a.box.maxX < b.box.minX - reach || a.box.minY > b.box.maxY + reach || a.box.maxY < b.box.minY - reach) {
+      if (a === b || (a.way.layer === b.way.layer && !first) || !rectsMeet(a.box, b.box, reach)) {
         continue;
       }
       const edges = branch ? hallEdges(a.way, b.way, reach, nodes, through) : [];
@@ -1390,7 +1390,7 @@ function underWays(
       const margin = reach + half;
       if (
         way.layer <= tunnel.layer ||
-        b.maxX < box.minX - margin || b.minX > box.maxX + margin || b.maxY < box.minY - margin || b.minY > box.maxY + margin ||
+        !rectsMeet(b, box, margin) ||
         way.line.some((p) => points.has(pointKey(p)))
       ) {
         continue;
