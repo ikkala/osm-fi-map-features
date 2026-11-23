@@ -128,10 +128,11 @@ Where to look:
   `src/profile.ts`.
 - Ways' users and dimensions (widths, clearances, the decks', lids' and roofs' thickness and reach, grades), which
   the modules building around them share: `src/ways.ts`, exported as data in `WAY_DIMENSIONS`.
-- Tunnels: `src/tunnels.ts` (floors, rooms, ramps at the portals, floors known at points: `tunnelFloors`) and
-  `src/cuts.ts` (a shallow tunnel the model has as an open cut, under a lid).
+- Tunnels: `src/tunnels.ts` (the tunnels' points and portals, rooms, ramps at the portals) and `src/cuts.ts` (a
+  shallow tunnel the model has as an open cut, under a lid).
 - Bridges: `src/bridges.ts` (spans and boardwalks, and steps telling a deck's height), `src/heights.ts` (the
-  heights of the decks and of the ways under and around them, solved at once), `src/decks.ts` (bridge outlines as
+  heights of the decks and of the ways under and around them, solved at once, and so the tunnels' floors, with
+  floors known at points: `tunnelFloors`, and the lids under the decks), `src/decks.ts` (bridge outlines as
   decks), `src/deckIndex.ts` (the decks' heights, and what is under or on one), `src/stairs.ts` (staircases' landings).
 - Railways and tramways: `src/trackbeds.ts`; platforms `src/platforms.ts`; pitches and level paved areas
   `src/pitches.ts`.
