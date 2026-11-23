@@ -3,7 +3,7 @@
 // outline is triangulated in short pieces with the deck's heights so the area between the ways, and trees and
 // lamps on it, have a deck.
 import { crests, deckAt, pointAlong, rounded, upperHull } from "./bridges.ts";
-import { dedupe, distancesAlong, distanceToSegment, lineCrossings, nearestOnLine, nearestOnSegment, nearestPlace, orientedBox, pointInPolygon, pointInRing, pushTo, rectsMeet, ringArea, triangulate, type Point, type Polygon, type Rect, type Ring } from "./geometry.ts";
+import { dedupe, densify, distancesAlong, distanceToSegment, grownRect, inRect, lineCrossings, nearestOnLine, nearestOnSegment, nearestPlace, orientedBox, pointInPolygon, pointInRing, pushTo, rectsMeet, ringArea, triangulate, type Point, type Polygon, type Rect, type Ring } from "./geometry.ts";
 import { DeckIndex } from "./deckIndex.ts";
 import { bounds, type BridgeDeck, type BridgeOutline } from "./osm.ts";
 import { isBridge } from "./profile.ts";
@@ -83,8 +83,7 @@ export function setOutlineDecks<T extends DeckLine>(
       if (!isBridge(l) || !deck || deck.length !== l.line.length || l.line.length < 2) {
         return false;
       }
-      const b = boxOf(l.line);
-      return rectsMeet(b, box) && insideShare(l.line, outline.polygon) >= ON_OUTLINE_SHARE;
+      return rectsMeet(boxOf(l.line), box) && insideShare(l.line, outline.polygon) >= ON_OUTLINE_SHARE;
     });
     if (members.length > 0) {
       outlined.push({ outline, members });
@@ -119,11 +118,7 @@ export function setOutlineDecks<T extends DeckLine>(
     }
     const box = bounds(outline.polygon.outer);
     for (const l of lines) {
-      if (on.has(l) || l.lid || l.floor || l.line.length < 2) {
-        continue;
-      }
-      const b = boxOf(l.line);
-      if (!rectsMeet(b, box, TOUCH_M)) {
+      if (on.has(l) || l.lid || l.floor || l.line.length < 2 || !rectsMeet(boxOf(l.line), box, TOUCH_M)) {
         continue;
       }
       const ends: ["start" | "end", Point][] = [
@@ -153,11 +148,7 @@ export function setOutlineDecks<T extends DeckLine>(
     for (const ramp of meet(lines, l, start, end, heightAt, gradeOf(l), crosses)) {
       const box = bounds(ramp.line);
       for (const o of lines) {
-        if (done.has(o) || !ground(o)) {
-          continue;
-        }
-        const b = boxOf(o.line);
-        if (!rectsMeet(b, box, TOUCH_M)) {
+        if (done.has(o) || !ground(o) || !rectsMeet(boxOf(o.line), box, TOUCH_M)) {
           continue;
         }
         const [p, q] = [o.line[0], o.line[o.line.length - 1]];
@@ -230,13 +221,7 @@ function lineBoxes(): (line: Point[]) => Rect {
  * (past an approach or a ramp split off before), not those on outlines or tunnels under lids
  */
 function leadingOn<T extends DeckLine>(lines: T[], members: T[], on: Set<T>, box: Rect, boxOf: (line: Point[]) => Rect): T[] {
-  const near = lines.filter((l) => {
-    if (on.has(l) || l.lid || l.line.length < 2) {
-      return false;
-    }
-    const b = boxOf(l.line);
-    return rectsMeet(b, box, TOUCH_M);
-  });
+  const near = lines.filter((l) => !on.has(l) && !l.lid && l.line.length >= 2 && rectsMeet(boxOf(l.line), box, TOUCH_M));
   const ends = (l: T): Point[] => [l.line[0], l.line[l.line.length - 1]];
   const onward = near.filter((l) => ends(l).some((p) => members.some((m) => nearestOnLine(m.line, p).distance <= SHARED_M)));
   for (let i = 0; i < onward.length; i++) {
@@ -520,20 +505,6 @@ function samples(line: Point[]): Point[] {
   return result;
 }
 
-/** A line with points added so no segment is longer than step */
-function densify(line: Point[], step: number): Point[] {
-  const result: Point[] = [line[0]];
-  for (let i = 1; i < line.length; i++) {
-    const [a, c] = [line[i - 1], line[i]];
-    const parts = Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1]) / step);
-    for (let k = 1; k < parts; k++) {
-      result.push([a[0] + ((c[0] - a[0]) * k) / parts, a[1] + ((c[1] - a[1]) * k) / parts]);
-    }
-    result.push(c);
-  }
-  return result;
-}
-
 /**
  * A polygon cut across its length (angle) into pieces `length` meters long, as triangles. Its triangles
  * are cut and rejoined rather than the polygon itself, which would leave slivers over notches.
@@ -691,7 +662,7 @@ function barycentric(p: Point, a: Point, b: Point, c: Point): [number, number, n
 function nearestOnDecks(decks: IndexedDeck[], p: Point, within: number): { point: Point; distance: number } | undefined {
   let best: { point: Point; distance: number } | undefined;
   for (const { deck, box } of decks) {
-    if (p[0] < box.minX - within || p[0] > box.maxX + within || p[1] < box.minY - within || p[1] > box.maxY + within) {
+    if (!inRect(p, grownRect(box, within))) {
       continue;
     }
     const { triangles, vertices } = deck;
@@ -808,7 +779,7 @@ export function standOnDecks(
       }
       return true;
     }
-    const nearWays = ways.filter(({ box, half }) => p[0] >= box.minX - reach - half && p[0] <= box.maxX + reach + half && p[1] >= box.minY - reach - half && p[1] <= box.maxY + reach + half);
+    const nearWays = ways.filter(({ box, half }) => inRect(p, grownRect(grownRect(box, reach), half)));
     const place = landmarkPlace(pieces, nearWays, p, near.point);
     if (!place) {
       aside++;

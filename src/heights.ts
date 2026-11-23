@@ -34,11 +34,11 @@
 // The lids over the cuts keep their users' least room over the way's surface under the decks over them (fitLids).
 import { crests, deckAt, layDeck, raiseApproach, rounded, upperHull, type Approach, type Crest, type Span } from "./bridges.ts";
 import { direction, rims } from "./cuts.ts";
-import { crossing, distanceToRing, distanceToSegment, grownRect, indexOwnBoxes, inRect, lineCrossings, metersAlong, MinHeap, nearestOnLine, nearestOnSegment, pointInPolygon, pointKey, pushTo, rectsMeet, RESOLUTION_M, type Point, type Rect } from "./geometry.ts";
+import { crossing, densify, distanceToRing, distanceToSegment, grownRect, indexOwnBoxes, inRect, lineCrossings, metersAlong, MinHeap, nearestOnLine, nearestOnSegment, pointInPolygon, pointKey, pushTo, rectsMeet, RESOLUTION_M, type Point, type Rect } from "./geometry.ts";
 import type { LinearProgram, SolveLp } from "./lp.ts";
 import { bounds, type Building, type MapFeatures, type Rail, type Road } from "./osm.ts";
 import { inTunnel, isBridge } from "./profile.ts";
-import { acrossRoom, BED_M, COVER_M, densify, lowestGround, pointsAround, spread, WALL_FOOTING_M, WATER_DEPTH_M, type TunnelNetwork, type TunnelNode } from "./tunnels.ts";
+import { acrossRoom, BED_M, COVER_M, lowestGround, pointsAround, spread, WALL_FOOTING_M, WATER_DEPTH_M, type TunnelNetwork, type TunnelNode } from "./tunnels.ts";
 import { DECK_EDGE_M, DECK_THICKNESS_M, GRADE, isRoad, LEAST_CLEARANCE_M, LID_THICKNESS_M, MIN_CLEARANCE_M, ROOM_SIDE_M, STAIRS_GRADE, TUNNEL_GRADE, userOf, widthOf, type Way } from "./ways.ts";
 
 /** The ways are looked at this often (m) where their heights are solved */
