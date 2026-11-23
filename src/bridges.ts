@@ -21,6 +21,13 @@ export interface BridgeLine {
   floor?: number[];
 }
 
+/** The approach is walked this often, and at most this far from the bridge's end (m) */
+const APPROACH_STEP_M = 2;
+const APPROACH_REACH_M = 24;
+/** The ground has stopped rising steeply where it rises less than this in a step (m) */
+const APPROACH_RISE_M = 0.2;
+/** The hollow's bottom may reach on this far from the bridge's end before the ground starts rising (m) */
+const APPROACH_LEVEL_M = 6;
 /** A step's rise (m) */
 const RISER_M = 0.16;
 /** A deck's crest is rounded over a curve of this radius (m), with a point this often (m) */
@@ -43,6 +50,17 @@ export interface Span<T> {
   landings: readonly [number | undefined, number | undefined];
   /** Heights steps up to its points tell, by distance along it */
   told: { d: number; h: number }[];
+  /** The lines leading on from its ends up out of the hollow the model smooths under a bridge, to their top */
+  approaches: Approach<T>[];
+}
+
+export interface Approach<T> {
+  line: T;
+  /** Whether it leads on from the line's start (else its end) */
+  atStart: boolean;
+  /** Meters from the span's end to where the ground stops rising steeply, and the ground there */
+  length: number;
+  top: number;
 }
 
 /**
@@ -201,17 +219,25 @@ export function bridgeSpans<T extends BridgeLine>(
   // deck (a boardwalk, another bridge line's inner point), into a building or at a lifted line's dead end
   const junction = (k: string) => (byEnd.get(k) ?? []).length > 2;
   const hosted = new Set([...boardwalks.flatMap((b) => b.line), ...bridges.flatMap((b) => b.line.slice(1, -1))].map(key));
+  // an end lands at the top of the approaches leading on from it, where the ground stops rising steeply
+  const approachesOf = (end: Point) => {
+    const lifting = (byEnd.get(key(end)) ?? []).some((b) => elevated.has(b));
+    const leading = (onward.get(key(end)) ?? []).filter((l) => l.deck === undefined);
+    return lifting ? [] : leading.flatMap((l) => approach(l, key(l.line[0]) === key(end), heightAt) ?? []);
+  };
   const landing = (end: Point) => {
     const leading = onward.get(key(end)) ?? [];
     const lifting = (byEnd.get(key(end)) ?? []).some((b) => elevated.has(b));
     const through = (atPoint.get(key(end)) ?? []).filter((o) => !spanned(o));
     const free = junction(key(end)) || hosted.has(key(end)) || (indoors(end) && leading.length === 0) || (lifting && through.length === 0);
-    return free ? undefined : heightAt(...end);
+    const ground = heightAt(...end);
+    return free || ground === undefined ? undefined : Math.max(ground, ...approachesOf(end).map((a) => a.top));
   };
   return spans.map(({ span, points, distances }) => ({
     lines: span.map(({ bridge }) => bridge),
     points: points.map(({ p }) => p),
     landings: [landing(points[0].p), landing(points[points.length - 1].p)] as const,
+    approaches: [points[0].p, points[points.length - 1].p].flatMap((end) => (landing(end) === undefined ? [] : approachesOf(end).filter((a) => a.length > 0))),
     told: points.flatMap(({ p, owner }, i) => {
       const h = toldAt(p, owner);
       return h === undefined ? [] : [{ d: distances[i], h }];
@@ -353,6 +379,114 @@ function along(profile: { d: number; h: number }[], d: number): number {
     }
   }
   return profile[profile.length - 1].h;
+}
+
+/**
+ * Lays a span's lines on its deck's line (heights by distance along the span, its crests' curves): each line its
+ * points, and every CREST_STEP_M over the curves, as the span's data gives it
+ */
+export function layDeck<T extends BridgeLine>(lines: T[], start: Point, profile: { d: number; h: number }[], curves: Crest[]): void {
+  let at = start;
+  let offset = 0;
+  for (const bridge of lines) {
+    const forward = bridge.line[0][0] === at[0] && bridge.line[0][1] === at[1];
+    const points = forward ? bridge.line : [...bridge.line].reverse();
+    const line: Point[] = [];
+    const deck: number[] = [];
+    let d = offset;
+    points.forEach((p, j) => {
+      if (j > 0) {
+        const q = points[j - 1];
+        const d0 = d;
+        d += Math.hypot(p[0] - q[0], p[1] - q[1]);
+        for (const x of over(curves, d0, d)) {
+          const t = (x - d0) / (d - d0);
+          line.push([q[0] + (p[0] - q[0]) * t, q[1] + (p[1] - q[1]) * t]);
+          deck.push(rounded(profile, curves, x));
+        }
+      }
+      line.push(p);
+      deck.push(rounded(profile, curves, d));
+    });
+    bridge.line = forward ? line : line.reverse();
+    bridge.deck = forward ? deck : deck.reverse();
+    offset = d;
+    at = points[points.length - 1];
+  }
+}
+
+/** The distances strictly between d0 and d1, from d0 on, every CREST_STEP_M over the curves */
+function over(curves: Crest[], d0: number, d1: number): number[] {
+  const found: number[] = [];
+  for (const c of curves) {
+    for (let x = c.from; x <= c.from + c.length; x += CREST_STEP_M) {
+      if (x > d0 + 1e-6 && x < d1 - 1e-6) {
+        found.push(x);
+      }
+    }
+  }
+  return found.sort((x, y) => x - y);
+}
+
+/**
+ * Raises an approach from a span's landing at `height` straight down to the ground at its length, no lower than the
+ * ground, splitting it off its line unless it is all of it (the piece split off goes onto `lines`)
+ */
+export function raiseApproach<T extends BridgeLine>(lines: T[], a: Approach<T>, height: number, heightAt: (e: number, n: number) => number | undefined): void {
+  const points = a.atStart ? a.line.line : [...a.line.line].reverse();
+  const ramp: Point[] = [points[0]];
+  let travelled = 0;
+  let i = 1;
+  for (; i < points.length; i++) {
+    const step = Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
+    if (travelled + step >= a.length) {
+      break;
+    }
+    travelled += step;
+    ramp.push(points[i]);
+  }
+  const end = pointAlong(points, a.length);
+  const whole = i >= points.length || !end;
+  if (!whole) {
+    ramp.push(end);
+  }
+  const low = heightAt(...ramp[ramp.length - 1]) ?? height;
+  let along = 0;
+  const deck = ramp.map((p, k) => {
+    along += k > 0 ? Math.hypot(p[0] - ramp[k - 1][0], p[1] - ramp[k - 1][1]) : 0;
+    const t = a.length > 0 ? Math.min(along / a.length, 1) : 1;
+    return Math.max(height + (low - height) * t, heightAt(...p) ?? -Infinity);
+  });
+  if (whole) {
+    a.line.deck = a.atStart ? deck : deck.reverse();
+    return;
+  }
+  const rest = [end, ...points.slice(i)];
+  a.line.line = a.atStart ? rest : rest.reverse();
+  lines.push({ ...a.line, line: a.atStart ? ramp : [...ramp].reverse(), deck: a.atStart ? deck : [...deck].reverse() });
+}
+
+/** Walks a line leading on from a bridge's end up to where the ground stops rising steeply */
+function approach<T extends BridgeLine>(line: T, atStart: boolean, heightAt: (e: number, n: number) => number | undefined): Approach<T> | undefined {
+  const points = atStart ? line.line : [...line.line].reverse();
+  let length = 0;
+  let top = heightAt(...points[0]);
+  for (let d = APPROACH_STEP_M; d <= APPROACH_REACH_M && top !== undefined; d += APPROACH_STEP_M) {
+    const p = pointAlong(points, d);
+    const h = p && heightAt(...p);
+    if (h === undefined) {
+      break;
+    }
+    if (h - top < APPROACH_RISE_M) {
+      if (length > 0 || d >= APPROACH_LEVEL_M) {
+        break;
+      }
+      continue;
+    }
+    length = d;
+    top = h;
+  }
+  return top === undefined ? undefined : { line, atStart, length, top };
 }
 
 /** The point d meters along a line from its start, or undefined past its end */
