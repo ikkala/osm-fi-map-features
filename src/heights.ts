@@ -344,11 +344,11 @@ function build(ways: Way[], included: Set<Way>, spans: Span<Way>[], heightAt: He
       g.approaches.push({ approach, end, nodes: along.nodes });
       // straight from the landing down to the ground there
       const total = along.ds[along.ds.length - 1];
-      const low = g.ground[closestAt(along, total, atStart, length)];
-      const bound = (k: number) => g.lo[end] + ((low - g.lo[end]) * Math.min((atStart ? along.ds[k] : total - along.ds[k]) / length, 1));
+      const fromEnd = along.ds.map((d) => (atStart ? d : total - d));
+      const low = g.ground[closestAt(along.nodes, fromEnd, length)];
       along.nodes.forEach((n, k) => {
-        if ((atStart ? along.ds[k] : total - along.ds[k]) < length) {
-          g.lo[n] = Math.max(g.lo[n], bound(k));
+        if (fromEnd[k] < length) {
+          g.lo[n] = Math.max(g.lo[n], g.lo[end] + ((low - g.lo[end]) * Math.min(fromEnd[k] / length, 1)));
         }
       });
     }
@@ -436,12 +436,12 @@ function spanNodes(span: Span<Way>, g: Graph): { n: number; d: number }[] {
   return run;
 }
 
-/** The node of a way's line `d` meters from the end it starts at */
-function closestAt(along: { nodes: number[]; ds: number[] }, total: number, atStart: boolean, d: number): number {
-  let best = along.nodes[0];
+/** The node of a way's line `d` meters from an end, of its nodes that far from it (`ds`) */
+function closestAt(nodes: number[], ds: number[], d: number): number {
+  let best = nodes[0];
   let off = Infinity;
-  along.nodes.forEach((n, k) => {
-    const x = Math.abs((atStart ? along.ds[k] : total - along.ds[k]) - d);
+  nodes.forEach((n, k) => {
+    const x = Math.abs(ds[k] - d);
     if (x < off) {
       [best, off] = [n, x];
     }

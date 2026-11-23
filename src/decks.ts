@@ -752,17 +752,10 @@ export function standOnDecks(
     }
     return count;
   };
-  const ways: ClearWay[] = [];
-  for (const { kind, width, line, deck } of roads) {
-    if (deck && !WALKWAYS.has(kind)) {
-      ways.push({ line, deck, half: width / 2, box: bounds(line) });
-    }
-  }
-  for (const { line, deck } of rails) {
-    if (deck) {
-      ways.push({ line, deck, half: RAIL_WIDTH_M / 2, box: bounds(line) });
-    }
-  }
+  const ways: ClearWay[] = [
+    ...roads.flatMap(({ kind, width, line, deck }) => (deck && !WALKWAYS.has(kind) ? [{ line, deck, half: width / 2, box: bounds(line) }] : [])),
+    ...rails.flatMap(({ line, deck }) => (deck ? [{ line, deck, half: RAIL_WIDTH_M / 2, box: bounds(line) }] : [])),
+  ];
   let [onDecks, aside] = [0, 0];
   const kept = landmarks.filter((landmark) => {
     const near = landmark.base === undefined ? nearestOnDecks(index, landmark.point, LANDMARK_NEAR_M) : undefined;
