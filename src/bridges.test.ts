@@ -287,10 +287,15 @@ test("a deck rises over a way under it to the room OSM tells, easing back at its
   setBridgeDecks(lines, flat, undefined, undefined, { least, grade: () => 0.1 });
   const deck = defined(bridge.deck);
   const at = (e: number) => deckAt(bridge.line, deck, [e, 0]);
-  assert.ok(Math.abs(at(50) - 106) < 1e-9 && Math.abs(at(48) - 106) < 1e-9);
-  // down at the grade on either side
-  assert.ok(Math.abs(at(30) - 104.2) < 1e-9);
+  for (const e of [48, 49, 50, 51, 52]) {
+    assert.ok(at(e) >= 106 - 1e-9, `${at(e)} at ${e}, under the room`);
+  }
+  // down to its landings, rounded over the top: no bend over 10 m strays far from the chord
   assert.ok(Math.abs(at(60) - 105.2) < 1e-9 && Math.abs(at(0) - 101.2) < 1e-9);
+  for (let e = 5; e <= 55; e++) {
+    const bend = at(e) - (at(e - 5) + at(e + 5)) / 2;
+    assert.ok(Math.abs(bend) < 0.2, `bends ${bend.toFixed(2)} m at ${e}`);
+  }
   // the approaches split off as embankments down at the grade to the ground: 52 m east, 12 m west
   const ramps = lines.filter((l) => !l.bridge && l.deck);
   assert.equal(ramps.length, 2);
@@ -322,7 +327,7 @@ test("a landing rises no more than its embankment can come down at the grade by 
   const deck = defined(bridge.deck);
   const at = (e: number) => deckAt(bridge.line, deck, [e, 0]);
   assert.ok(Math.abs(at(0) - 100.5) < 1e-9);
-  // the deck no steeper than the grade from there: 105.3 at e = 48, short of the room
-  assert.ok(Math.abs(at(48) - 105.3) < 1e-9 && at(50) < 106);
+  // the deck no steeper than the grade from there, rounded over its top: some 105.3 at e = 48, short of the room
+  assert.ok(at(48) >= 105.3 - 1e-9 && at(48) < 105.5 && at(50) < 106);
   assert.deepEqual(street.deck, undefined);
 });

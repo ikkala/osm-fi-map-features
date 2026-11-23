@@ -344,8 +344,11 @@ export function setBridgeDecks<T extends BridgeLine>(
     }
     const a = landing(a0, 0, points[0].p);
     const b = landing(b0, total, points[points.length - 1].p);
-    const profile = a === undefined || b === undefined ? undefined : upperHull([{ d: 0, h: a }, ...known, ...least, { d: total, h: b }]);
-    const curves = profile ? crests(profile) : [];
+    const hull = a === undefined || b === undefined ? undefined : upperHull([{ d: 0, h: a }, ...known, ...least, { d: total, h: b }]);
+    // over the least heights and the grade down from them (lift), rounded
+    const under = least.length > 0 ? Array.from({ length: Math.floor(total / CREST_STEP_M) + 1 }, (_, i) => ({ d: i * CREST_STEP_M, h: lift(i * CREST_STEP_M) })) : [];
+    const profile = hull && least.length > 0 ? overLeast(hull, [...least, ...under]) : hull;
+    const curves = profile ? crests(profile, least.length > 0) : [];
     const base = (d: number) => (profile ? rounded(profile, curves, d) : undefined);
     // where the crests' curves would round the deck under its least heights, it keeps them, with points there
     const lifted: number[] = [];
@@ -501,19 +504,71 @@ export interface Crest {
   change: number;
 }
 
-/** The curves rounding a profile's crests: CREST_RADIUS_M, no longer than the stretches on either side */
-export function crests(profile: { d: number; h: number }[]): Crest[] {
+/**
+ * The curves rounding a profile's crests: CREST_RADIUS_M, no longer than the stretches on either side, which the
+ * curves at their ends share; with `ends`, a curve may take the whole of a stretch at the profile's end, which no
+ * other curve shares
+ */
+export function crests(profile: { d: number; h: number }[], ends = false): Crest[] {
   const curves: Crest[] = [];
   for (let i = 1; i + 1 < profile.length; i++) {
     const [p, q, r] = [profile[i - 1], profile[i], profile[i + 1]];
     const [before, after] = [(q.h - p.h) / (q.d - p.d), (r.h - q.h) / (r.d - q.d)];
     const change = before - after;
-    const length = Math.min(CREST_RADIUS_M * change, q.d - p.d, r.d - q.d);
+    const left = (ends && i === 1 ? 2 : 1) * (q.d - p.d);
+    const right = (ends && i + 2 === profile.length ? 2 : 1) * (r.d - q.d);
+    const length = Math.min(CREST_RADIUS_M * change, left, right);
     if (change > 0 && length > 0) {
       curves.push({ from: q.d - length / 2, length, height: q.h - (before * length) / 2, grade: before, change });
     }
   }
   return curves;
+}
+
+/**
+ * A profile over least heights whose crests round over them: crests closer together than their curves would be long
+ * are one, where the stretches on either side of them meet, and a crest's corner rises until its curve clears the
+ * least heights under it
+ */
+export function overLeast(profile: { d: number; h: number }[], least: { d: number; h: number }[]): { d: number; h: number }[] {
+  let p = profile.map((k) => ({ ...k }));
+  const grade = (i: number) => (p[i + 1].h - p[i].h) / (p[i + 1].d - p[i].d);
+  for (let merged = true; merged; ) {
+    merged = false;
+    for (let i = 1; i + 2 < p.length; i++) {
+      const [before, between, after] = [grade(i - 1), grade(i), grade(i + 1)];
+      const want = Math.min(CREST_RADIUS_M * (before - between), CREST_RADIUS_M * (between - after));
+      if (before > after && p[i + 1].d - p[i].d < want) {
+        // where the stretch before the first and the one after the second meet
+        const d = (p[i + 1].h - p[i].h + before * p[i].d - after * p[i + 1].d) / (before - after);
+        if (d > p[i - 1].d && d < p[i + 2].d) {
+          p = [...p.slice(0, i), { d, h: p[i].h + before * (d - p[i].d) }, ...p.slice(i + 2)];
+          merged = true;
+          break;
+        }
+      }
+    }
+  }
+  for (let round = 0; round < 8; round++) {
+    const curves = crests(p, true);
+    let worst = 0;
+    let at = -1;
+    for (const k of least) {
+      const short = k.h - rounded(p, curves, k.d);
+      if (short > worst) {
+        worst = short;
+        at = curves.findIndex((c) => k.d >= c.from && k.d <= c.from + c.length);
+      }
+    }
+    if (worst < 1e-3 || at < 0) {
+      break;
+    }
+    // the corner the curve rounds: the profile's point nearest the curve's middle
+    const middle = curves[at].from + curves[at].length / 2;
+    const corner = p.reduce((best, k, i) => (Math.abs(k.d - middle) < Math.abs(p[best].d - middle) ? i : best), 0);
+    p[corner] = { d: p[corner].d, h: p[corner].h + worst };
+  }
+  return p;
 }
 
 /** The height d along a profile, on its crests' curves where they are */
@@ -537,7 +592,7 @@ function over(curves: Crest[], d0: number, d1: number, more: number[] = []): num
       }
     }
   }
-  return found.sort((x, y) => (d1 >= d0 ? x - y : y - x));
+  return [...new Set(found)].sort((x, y) => (d1 >= d0 ? x - y : y - x));
 }
 
 /** The height d along a profile of points by distance, straight between them and level past its ends */
