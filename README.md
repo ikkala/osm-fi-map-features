@@ -67,7 +67,8 @@ for (const key of info.tiles) {
 }
 ```
 
-Coordinates are meters east (first) and north (second) of the origin. Tile `x, y` covers east `x * size ..
+Coordinates are meters east (first) and north (second) of the origin, kept in a map's files to `RESOLUTION_M`
+(exported). Tile `x, y` covers east `x * size ..
 (x + 1) * size` and north `y * size .. (y + 1) * size`. Roads, rails and areas are cut at tile edges; a
 building belongs whole to the tile its centroid is in, a tree to the tile of its trunk, a lamp to the tile of
 its foot and a piece of playground equipment, a bicycle parking, a landmark or a pitch's box to the tile of its middle; landmarks drawn as lines
@@ -132,7 +133,8 @@ Where to look:
   shallow tunnel the model has as an open cut, under a lid).
 - Bridges: `src/bridges.ts` (spans and boardwalks, and steps telling a deck's height), `src/heights.ts` (the
   heights of the decks and of the ways under and around them, solved at once, and so the tunnels' floors, with
-  floors known at points: `tunnelFloors`, and the lids under the decks), `src/decks.ts` (bridge outlines as
+  floors known at points: `tunnelFloors`, and the lids under the decks; the floors a linear program each, solved by
+  `src/lp.ts` with [HiGHS](https://highs.dev)), `src/decks.ts` (bridge outlines as
   decks), `src/deckIndex.ts` (the decks' heights, and what is under or on one), `src/stairs.ts` (staircases' landings).
 - Railways and tramways: `src/trackbeds.ts`; platforms `src/platforms.ts`; pitches and level paved areas
   `src/pitches.ts`.
