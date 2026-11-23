@@ -49,6 +49,7 @@ import { dropStepsInParts, setStaircaseDecks } from "./stairs.ts";
 import { placeStreetNodes } from "./streets.ts";
 import { setTrackBeds } from "./trackbeds.ts";
 import { fitLids, solveFloors, solveHeights, type KnownFloor } from "./heights.ts";
+import type { SolveLp } from "./lp.ts";
 import { fetchTreeRegister, type RegisterTree, type TreeRegisterSource } from "./treeRegister.ts";
 import { fitRoomsUnderDecks, openPortals, portalWallsAt, raiseToWalls, rampsOut, setTunnelRooms, tunnelNetwork, uncoverAtGrade } from "./tunnels.ts";
 import { parseWaterways, setWaterLevels, waterwayQuery, type WaterLevels } from "./waterways.ts";
@@ -192,13 +193,18 @@ export function spanStage(world: OsmWorld, covered: Covered, logger: Logger): Sp
   return { ground, ceiling: solved.ceiling };
 }
 
-export function tunnelStage(world: OsmWorld, spanned: Spanned, knownFloors: KnownFloor[], logger: Logger): Tunnelled {
+export function tunnelStage(world: OsmWorld, spanned: Spanned, knownFloors: KnownFloor[], lp: SolveLp, logger: Logger): Tunnelled {
   const { features, bridgeOutlines, levels } = world;
   const { ground } = spanned;
   const heightAt = ground.at("flights");
   const decks = new DeckIndex([...features.roads, ...features.rails], bridgeOutlines);
   const network = tunnelNetwork(features, heightAt, levels);
-  const solved = solveFloors(features, network, (p) => decks.under(p), knownFloors, (p, layer) => decks.over(p, layer));
+  const started = performance.now();
+  const solved = solveFloors(features, network, lp, (p) => decks.under(p), knownFloors, (p, layer) => decks.over(p, layer));
+  logger.log(`tunnel floors solved in ${Math.round(performance.now() - started)} ms, ${solved.conflicts.length} bounds missed`);
+  for (const { way, bound, at, by } of solved.conflicts) {
+    logger.warn(`tunnel floor misses its ${bound} at (${at[0].toFixed(1)}, ${at[1].toFixed(1)}): ${way} by up to ${by.toFixed(1)} m`);
+  }
   const ramps = rampsOut(features.roads, network) + rampsOut(features.rails, network);
   logger.log(`${solved.floors} tunnel ways under hills and lakes get floors, ${ramps} ways out of their portals ramps, ${network.walls.length} stretches of ground raised over portals`);
   if (knownFloors.length > 0) {
