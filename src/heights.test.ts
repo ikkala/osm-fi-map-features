@@ -122,3 +122,54 @@ test("where the constraints conflict the softest gives way, and the conflict is 
   assert.ok(near(conflicts[0].at[0], 0) && near(conflicts[0].at[1], 0));
   assert.deepEqual([...cut], ["w1"]);
 });
+
+test("a cut reaches no junction with ways of other users away from the decks: the room shrinks to what it gives short of it", () => {
+  // a footbridge 4 m over a primary in a hollow, a path meeting the primary 15 m out: the cut the room needs would
+  // reach the junction, and goes only as deep as the grade from there allows
+  const valley = (e: number) => 100 + 0.4 * Math.min(Math.abs(e), 10);
+  const bridge = road("w1", [[-10, 0], [10, 0]], { kind: "footway", width: 2.5, layer: 1, bridge: true });
+  const west = road("w2", [[-100, 0], [-10, 0]], { kind: "footway", width: 2.5 });
+  const east = road("w3", [[10, 0], [100, 0]], { kind: "footway", width: 2.5 });
+  const primary = road("w4", [[0, -100], [0, 15], [0, 100]], { kind: "primary", width: 6 });
+  const street = road("w5", [[0, 15], [-80, 15]], { kind: "footway", width: 2.5 });
+  const roads = [bridge, west, east, primary, street];
+  const { conflicts, cut } = solved(roads, [], valley);
+  assert.deepEqual([...cut], ["w1"]);
+  assert.ok(defined(bridge.deck).every((h) => near(h, 104)));
+  assert.ok(roads.filter((r) => r.osm === "w5").every((r) => r.floor === undefined && r.deck === undefined));
+  // the primary keeps to the ground at the junction, its floor no deeper than the grade from there
+  const floors = roads.filter((r) => r.kind === "primary" && r.floor);
+  assert.equal(floors.length, 1);
+  const floor = defined(floors[0].floor);
+  assert.ok(Math.min(...floor) >= 100 - GRADE.vehicles * 15 - 0.02 && Math.min(...floor) < 100 - 0.5);
+  assert.ok(floors[0].line.every((p) => p[1] <= 15 + 1e-9));
+  assert.equal(conflicts.length, 1);
+  assert.match(conflicts[0].what, /w4 under w1 keeps 3\.\d m/);
+});
+
+test("ways meeting under a deck go down into the cut together", () => {
+  const bridge = road("w1", [[-10, 0], [10, 0]], { kind: "footway", width: 2.5, layer: 1, bridge: true });
+  const west = road("w2", [[-100, 0], [-10, 0]], { kind: "footway", width: 2.5 });
+  const east = road("w3", [[10, 0], [100, 0]], { kind: "footway", width: 2.5 });
+  const primary = road("w4", [[0, -100], [0, 0], [0, 100]], { kind: "primary", width: 6 });
+  const street = road("w5", [[0, 0], [-80, -60]], { kind: "residential", width: 6 });
+  const roads = [bridge, west, east, primary, street];
+  const { conflicts } = solved(roads, [], flat);
+  assert.deepEqual(conflicts, []);
+  const lowest = (kind: string) => Math.min(...roads.filter((r) => r.kind === kind && r.floor).flatMap((r) => defined(r.floor)));
+  assert.ok(near(lowest("primary"), 100 - DECK_THICKNESS_M - MIN_CLEARANCE_M.vehicles) && near(lowest("residential"), lowest("primary")));
+});
+
+test("ways of one user meeting away from the deck go down into the cut together", () => {
+  const valley = (e: number) => 100 + 0.4 * Math.min(Math.abs(e), 10);
+  const bridge = road("w1", [[-10, 0], [10, 0]], { kind: "footway", width: 2.5, layer: 1, bridge: true });
+  const footways = [road("w2", [[-100, 0], [-10, 0]], { kind: "footway", width: 2.5 }), road("w3", [[10, 0], [100, 0]], { kind: "footway", width: 2.5 })];
+  const primary = road("w4", [[0, -100], [0, 15], [0, 100]], { kind: "primary", width: 6 });
+  const link = road("w5", [[0, 15], [-80, 15]], { kind: "primary_link", width: 6 });
+  const roads = [bridge, ...footways, primary, link];
+  const { conflicts } = solved(roads, [], valley);
+  assert.deepEqual(conflicts, []);
+  const floors = roads.filter((r) => r.kind === "primary" && r.floor).flatMap((r) => defined(r.floor));
+  assert.ok(near(Math.min(...floors), 104 - DECK_THICKNESS_M - MIN_CLEARANCE_M.vehicles));
+  assert.ok(roads.some((r) => r.kind === "primary_link" && r.floor));
+});
