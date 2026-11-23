@@ -22,20 +22,18 @@
 // - cover under the ground for their users' room and roof, eased in from the portals, and under water a bed;
 // - room and roof under the ways, decks, tunnels in cuts and buildings' footings over them, and under the floors of
 //   the tunnels of a higher layer whose rooms overlap theirs;
-// - a tunnel's grade between its points, steeper only in from a portal as the cover eases in;
-// - the portals no higher than the ground there, and the floors known from plans, which hold;
-// - tunnels of one layer whose rooms overlap are one hall, with one floor (never two points of one way);
-// - a floor bends over the line between its heights BEND_SPAN_M before and after at most MAX_BEND_M, a portal coming
-//   down where the floor beside it would bend more, and is level through a sharp turn, between turns nearer than its
-//   room reaches to the side.
+// - a tunnel's grade between its points;
+// - the portals at the ground there, and the floors known from plans, which hold;
+// - tunnels of one layer whose rooms overlap are one hall: a point of one and its point on the other share a floor;
+// - a floor bends over the line between its heights BEND_SPAN_M before and after at most MAX_BEND_M.
 // Within the bounds a floor hangs between its portals, or as high as they let it, and comes down where it bends more.
 // The lids over the cuts keep their users' least room over the way's surface under the decks over them (fitLids).
 import { crests, deckAt, layDeck, raiseApproach, rounded, upperHull, type Approach, type Crest, type Span } from "./bridges.ts";
 import { direction, rims } from "./cuts.ts";
-import { crossing, distanceToRing, distanceToSegment, indexBoxes, MinHeap, nearestOnLine, nearestOnSegment, pointInPolygon, pointKey, type Point, type Rect } from "./geometry.ts";
+import { crossing, distanceToRing, distanceToSegment, indexBoxes, MinHeap, nearestOnLine, nearestOnSegment, pointInPolygon, pointKey, RESOLUTION_M, type Point, type Rect } from "./geometry.ts";
 import { bounds, type Building, type MapFeatures, type Rail, type Road } from "./osm.ts";
 import { inTunnel, isBridge } from "./profile.ts";
-import { acrossRoom, BED_M, COVER_M, densify, pointsAround, spread, WALL_FOOTING_M, WATER_DEPTH_M, type TunnelNetwork, type TunnelNode } from "./tunnels.ts";
+import { acrossRoom, BED_M, COVER_M, densify, lowestGround, pointsAround, spread, WALL_FOOTING_M, WATER_DEPTH_M, type TunnelNetwork, type TunnelNode } from "./tunnels.ts";
 import { DECK_EDGE_M, DECK_THICKNESS_M, GRADE, isRoad, LEAST_CLEARANCE_M, LID_THICKNESS_M, MIN_CLEARANCE_M, ROOM_SIDE_M, STAIRS_GRADE, TUNNEL_GRADE, userOf, widthOf, type Way } from "./ways.ts";
 
 /** The ways are looked at this often (m) where their heights are solved */
@@ -57,8 +55,6 @@ const EASE_M = 0.0012;
 const LOOP_CHANGES = 1000;
 /** A known floor is the floor of the tunnel's point nearest it within this far (m) */
 const KNOWN_REACH_M = 6;
-/** A tunnel's floor is as deep under the ground as its way needs from this far in from a portal (m) */
-const PORTAL_EASE_M = 30;
 /** A way crossing a tunnel this near its free end (m), or beyond it, passes its portal, not over it */
 const OVER_PORTAL_M = 1;
 /** A tunnel at least this share under an open roof over its portal is a covered ramp */
@@ -73,10 +69,6 @@ const SMOOTH_ROUNDS = 500;
 const FLOOR_ROUNDS = 50;
 /** A point this far (m) past the end of another tunnel's line is on a way going on from it, not beside it */
 const PAST_END_M = 0.5;
-/** A tunnel's line turning more than this (radians) at both ends of a short stretch turns sharply there */
-const SHARP_TURN_RAD = Math.PI / 9;
-/** A point of a tunnel beside another's this near (m) is that one */
-const SAME_POINT_M = 0.5;
 
 type HeightAt = (e: number, n: number) => number | undefined;
 
@@ -891,20 +883,14 @@ export interface KnownFloor {
   name?: string;
 }
 
-/** The floors in a graph of their own: a point the tunnels share, or one beside another's in one hall, is one */
+/** The floors in a graph of their own: a point the tunnels share is one */
 interface Floors {
   hi: number[];
+  /** The floors that stay: the known floors and the portals, at the tunnels' ends as OSM has them */
   known: (number | undefined)[];
-  /** How deep under the ground each has to be, eased in from the portals: in from one the grades are steeper by that */
-  easing: number[];
-  /** A portal, which the floors in from it do not lower */
-  portal: boolean[];
-  /** In from a portal as far as the cover eases in, where the floor's bends are as the cover's */
-  eased: boolean[];
-  lines: Map<Way, { nodes: number[]; ds: number[] }>;
+  lines: { nodes: number[]; ds: number[] }[];
+  /** The grades along the lines and the halls' shared floors */
   constraints: Constraint[];
-  /** The grades alone, which the bounds from over a tunnel spread at */
-  grades: Constraint[];
   /** The points under a tunnel of a higher layer, the point of that tunnel beside each, and the room and roof under it */
   under: { n: number; over: number; depth: number }[];
 }
@@ -931,7 +917,7 @@ export function solveFloors(
     .filter((group) => group.some((w) => w.line.some((p) => nodes.get(pointKey(p))?.inBuilding)))
     .flatMap((group) => group.filter(isRoad));
   hang(nodes);
-  const { cover, ...covered } = covers(features, network, underBridge);
+  const cover = covers(features, network, underBridge);
   // under what is over the tunnel, and from there no steeper than TUNNEL_GRADE, also to the portals, whose ways
   // leading on then ramp down to them
   const over = spread(
@@ -950,11 +936,10 @@ export function solveFloors(
     }
   }
   const knownAt = holdKnown(nodes, through, known);
-  const same = halls(nodes, through, beside);
-  const g = floorGraph(network, same, under, covered);
+  const g = floorGraph(network, beside, under);
   const x = settle(g);
   for (const [k, node] of nodes) {
-    node.floor = x[g.keys.get(same.get(k) ?? k) ?? -1] ?? Infinity;
+    node.floor = x[g.keys.get(k) ?? -1] ?? Infinity;
   }
   const floored = tunnels.filter((way) => way.line.every((p) => Number.isFinite(nodes.get(pointKey(p))?.floor)));
   floored.forEach((way) => (way.floor = way.line.map((p) => nodes.get(pointKey(p))?.floor ?? Infinity)));
@@ -964,8 +949,8 @@ export function solveFloors(
 /**
  * Tunnels whose rooms overlap: each point of one has a point of the other beside it, added to its line where it has
  * none (not past its end: a way going on from another's end is not beside it). Returned by their keys: those of tunnels
- * of one layer (and storey, where OSM tells), in one hall, and those under a tunnel of a higher layer with the point of
- * it beside them, which keep their room and roof under its floor.
+ * of one layer (and storey, where OSM tells), in one hall, which share a floor, and those under a tunnel of a higher
+ * layer with the point of it beside them, which keep their room and roof under its floor.
  */
 function besides(tunnels: Way[], nodes: Map<string, TunnelNode>, through: Map<string, Way[]>): { beside: [string, string][]; under: [string, string][] } {
   const beside: [string, string][] = [];
@@ -994,32 +979,6 @@ function besides(tunnels: Way[], nodes: Map<string, TunnelNode>, through: Map<st
     }
   }
   return { beside, under };
-}
-
-/**
- * The halls: a point and the one beside it share one floor, but never two points of one way further apart than
- * SAME_POINT_M, so that a hall is no shortcut along a way. Returns each point's key and the key it is one with.
- */
-function halls(nodes: Map<string, TunnelNode>, through: Map<string, Way[]>, beside: [string, string][]): Map<string, string> {
-  const { root, join } = unions<string>();
-  // each hall's points by their ways
-  const points = new Map<string, Map<Way, Point>>();
-  const of = (k: string) => points.get(root(k)) ?? new Map((through.get(k) ?? []).map((w) => [w, nodes.get(k)?.p ?? [0, 0]]));
-  const near = (p: Point, q: Point) => Math.hypot(p[0] - q[0], p[1] - q[1]) <= SAME_POINT_M;
-  for (const [kp, kq] of beside) {
-    const [a, b] = [of(kp), of(kq)];
-    if (root(kp) !== root(kq) && [...a].every(([w, p]) => near(p, b.get(w) ?? p))) {
-      join(kp, kq);
-      points.set(root(kq), new Map([...a, ...b]));
-    }
-  }
-  return new Map([...nodes.keys()].map((k) => [k, root(k)]));
-}
-
-/** How far a line turns at b (radians) */
-function turnAt(a: Point, b: Point, c: Point): number {
-  const turn = Math.abs(Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0]));
-  return Math.min(turn, 2 * Math.PI - turn);
 }
 
 /** The tunnels in groups that touch: meeting, beside each other or one over the other */
@@ -1054,8 +1013,8 @@ function unions<T>(): { root: (item: T) => T; join: (a: T | undefined, b: T | un
 }
 
 /**
- * The point of a tunnel's line beside p within reach, not past its ends: its own within SAME_POINT_M (or where another
- * tunnel has one), else one added to it and to the network
+ * The point of a tunnel's line beside p within reach, not past its ends: its own within RESOLUTION_M, the tiles'
+ * resolution (or the nearer where another tunnel has one there), else one added to it and to the network
  */
 function besideOn(way: Way, p: Point, reach: number, nodes: Map<string, TunnelNode>, through: Map<string, Way[]>): Point | undefined {
   const line = way.line;
@@ -1070,7 +1029,7 @@ function besideOn(way: Way, p: Point, reach: number, nodes: Map<string, TunnelNo
   const [na, nc] = [nodes.get(pointKey(a)), nodes.get(pointKey(c))];
   const off = (q: Point) => Math.hypot(q[0] - point[0], q[1] - point[1]);
   // another tunnel's point there (one crossing over or under) is not this one's
-  if (off(a) <= SAME_POINT_M || off(c) <= SAME_POINT_M || !na || !nc || nodes.has(pointKey(point))) {
+  if (off(a) <= RESOLUTION_M || off(c) <= RESOLUTION_M || !na || !nc || nodes.has(pointKey(point))) {
     return off(a) <= off(c) ? a : c;
   }
   line.splice(segment + 1, 0, point);
@@ -1083,39 +1042,52 @@ function besideOn(way: Way, p: Point, reach: number, nodes: Map<string, TunnelNo
 
 /**
  * The cover: deep enough under the ground for the room and roof here and halfway to the neighbours, eased in from
- * the portals, whose walls the elevation model smooths into slopes; from a portal in a building only under that
- * building (the model leaves buildings out, and beyond its walls the ground over the tunnel is the open ground);
- * under water deeper by its depth and a bed over the roof, across the room's width too, as a water's surface falls
- * across it where it flows
+ * the portals, whose walls the elevation model smooths into slopes, on one curve from level at the portal that bends
+ * no more than MAX_BEND_M and is no steeper than TUNNEL_GRADE; where it cannot be met by a portal, the roof is a lid
+ * over a cut. Under a building the building is the cover, under the lowest ground along its outline (the model leaves
+ * buildings out), and a floor eases in from a portal in it only there. Under water deeper by its depth and a bed over
+ * the roof, across the room's width too, as a water's surface falls across it where it flows
  */
-function covers(features: MapFeatures, network: TunnelNetwork, underBridge: (p: Point) => boolean): { cover: [string, number][]; easing: Map<string, number>; eased: Set<string> } {
+function covers(features: MapFeatures, network: TunnelNetwork, underBridge: (p: Point) => boolean): [string, number][] {
   const { nodes, heightAt } = network;
   const portalsOf = (inBuilding: boolean): [string, number][] =>
     [...nodes].filter(([, node]) => node.portal !== undefined && !node.stairs && (node.inBuilding === true) === inBuilding).map(([k]) => [k, 0]);
   const fromOpen = spread(nodes, portalsOf(false), (length) => length);
   const fromHouse = spread(nodes, portalsOf(true), (length) => length);
-  const inHouse = (k: string, node: TunnelNode) => ((fromHouse.get(k) ?? Infinity) < PORTAL_EASE_M && node.underHouse ? (fromHouse.get(k) ?? Infinity) : Infinity);
   const waters = features.areas.filter((a) => a.kind === "water").map((a) => ({ polygon: a.polygon, box: bounds(a.polygon.outer) }));
   const inWater = ([e, n]: Point) => waters.some(({ polygon, box }) => e >= box.minX && e <= box.maxX && n >= box.minY && n <= box.maxY && pointInPolygon([e, n], polygon));
   const cover: [string, number][] = [];
-  const easing = new Map<string, number>();
-  const eased = new Set<string>();
   for (const [k, node] of nodes) {
     const around = pointsAround(nodes, node);
     const wet = [...around, ...acrossRoom(nodes, node)].filter(inWater);
     // the model has no ground under a bridge: the tunnel there only has to fit under its deck
-    const ground = [...around.filter((p) => !underBridge(p)), ...wet].map((p) => heightAt(...p)).filter((h) => h !== undefined);
+    const ground = node.house !== undefined ? [node.house] : [...around.filter((p) => !underBridge(p)), ...wet].map((p) => heightAt(...p)).filter((h) => h !== undefined);
     if (ground.length > 0) {
-      const [open, house] = [fromOpen.get(k) ?? Infinity, inHouse(k, node)];
-      const depth = node.depth * Math.min(1, Math.min(open, house) / PORTAL_EASE_M);
-      easing.set(k, depth);
-      if (Math.min(open, house) < PORTAL_EASE_M) {
-        eased.add(k);
-      }
-      cover.push([k, Math.min(...ground) - depth - (wet.length > 0 ? WATER_DEPTH_M + BED_M : 0)]);
+      const d = Math.min(fromOpen.get(k) ?? Infinity, node.house !== undefined ? (fromHouse.get(k) ?? Infinity) : Infinity);
+      cover.push([k, Math.min(...ground) - easedDepth(node.depth, d) - (wet.length > 0 ? WATER_DEPTH_M + BED_M : 0)]);
     }
   }
-  return { cover, easing, eased };
+  return cover;
+}
+
+/**
+ * How deep a floor eased in from a portal is d meters in, on the way to `depth`: level at the portal, bending at most
+ * as MAX_BEND_M lets it to TUNNEL_GRADE, on at that grade, and bending level again
+ */
+export function easedDepth(depth: number, d: number): number {
+  const curve = (2 * MAX_BEND_M) / BEND_SPAN_M ** 2;
+  // the bend's reach and how deep it takes the floor, half the way where the depth is too shallow for the grade
+  const bend = Math.min(TUNNEL_GRADE / curve, Math.sqrt(depth / curve));
+  const down = (curve * bend * bend) / 2;
+  const straight = (depth - 2 * down) / TUNNEL_GRADE;
+  if (d < bend) {
+    return (curve * d * d) / 2;
+  }
+  if (d < bend + straight) {
+    return down + TUNNEL_GRADE * (d - bend);
+  }
+  const left = Math.max(0, 2 * bend + straight - d);
+  return depth - (curve * left * left) / 2;
 }
 
 /**
@@ -1141,12 +1113,7 @@ function underFootings(buildings: Building[], network: TunnelNetwork, basements:
     [...nodes].filter(([k, node]) => node.next.length === 1 || node.stairs || node.sideStairs || (through.get(k) ?? []).some((w) => aisles.has(w))).flatMap(([, node]) => under(node)),
   );
   const lows = new Map<number, number>();
-  const lowest = (i: number) => {
-    const outer = standing[i].polygon.outer;
-    const low = lows.get(i) ?? Math.min(...densify([...outer, outer[0]], STEP_M).map((p) => heightAt(...p) ?? Infinity));
-    lows.set(i, low);
-    return low;
-  };
+  const lowest = (i: number) => lows.get(i) ?? lows.set(i, lowestGround(standing[i], heightAt)).get(i) ?? Infinity;
   const found: [string, number][] = [];
   for (const [k, node] of nodes) {
     if (!(through.get(k) ?? []).some((w) => basements.has(w))) {
@@ -1199,65 +1166,38 @@ function holdKnown(nodes: Map<string, TunnelNode>, through: Map<string, Way[]>, 
   return count;
 }
 
-/** The floors' graph: a node for each hall's point, the bounds the network's floors set, its lines and the grades along them */
-function floorGraph(network: TunnelNetwork, same: Map<string, string>, under: [string, string][], covered: Omit<ReturnType<typeof covers>, "cover">): Floors & { keys: Map<string, number> } {
-  const { easing, eased } = covered;
-  const { tunnels, nodes } = network;
+/** The floors' graph: a node for each point, the bounds the network's floors set, its lines and the grades along them, and the halls' shared floors */
+function floorGraph(network: TunnelNetwork, beside: [string, string][], under: [string, string][]): Floors & { keys: Map<string, number> } {
+  const { nodes } = network;
   const keys = new Map<string, number>();
-  const g: Floors & { keys: Map<string, number> } = { hi: [], known: [], easing: [], portal: [], eased: [], lines: new Map(), constraints: [], grades: [], under: [], keys };
+  const g: Floors & { keys: Map<string, number> } = { hi: [], known: [], lines: [], constraints: [], under: [], keys };
   for (const [k, node] of nodes) {
-    const root = same.get(k) ?? k;
-    let n = keys.get(root);
-    if (n === undefined) {
-      n = g.hi.length;
-      keys.set(root, n);
-      g.hi.push(Infinity);
-      g.known.push(undefined);
-      g.easing.push(0);
-      g.portal.push(false);
-      g.eased.push(false);
-    }
-    g.hi[n] = Math.min(g.hi[n], node.floor);
-    g.easing[n] = Math.max(g.easing[n], easing.get(k) ?? 0);
-    g.portal[n] ||= node.portal !== undefined;
-    g.eased[n] ||= eased.has(k);
-    if (node.known) {
-      g.known[n] = Math.min(g.known[n] ?? Infinity, node.floor);
-    }
+    keys.set(k, g.hi.length);
+    g.hi.push(node.floor);
+    g.known.push(node.known || node.portal !== undefined ? node.floor : undefined);
   }
-  const of = (k: string) => keys.get(same.get(k) ?? k) ?? -1;
-  for (const way of tunnels) {
-    const ds = [0];
-    for (let i = 1; i < way.line.length; i++) {
-      ds.push(ds[i - 1] + Math.hypot(way.line[i][0] - way.line[i - 1][0], way.line[i][1] - way.line[i - 1][1]));
-    }
-    const line = way.line.map((p) => of(pointKey(p)));
-    g.lines.set(way, { nodes: line, ds });
-    const turns = way.line.map((p, i) => i > 0 && i + 1 < line.length && turnAt(way.line[i - 1], p, way.line[i + 1]) > SHARP_TURN_RAD);
+  const of = (k: string) => keys.get(k) ?? -1;
+  const both = (a: number, b: number, c: number) => [{ a, b, c }, { a: b, b: a, c }];
+  // the lines between the tunnels' ends and junctions, a way going on from another's end on the same line
+  for (const { keys: points, along } of stretchesBetween(nodes, (node) => node.next.length !== 2).stretches) {
+    const line = points.map(of);
+    g.lines.push({ nodes: line, ds: along });
     for (let i = 1; i < line.length; i++) {
-      const [a, b] = [line[i - 1], line[i]];
-      // no steeper than a tunnel's grade, but in from a portal by as much more as the cover's depth eases in; nor do the
-      // floors in from a portal lower it: the floor comes down from it as the cover eases in.
-      // Between two turns nearer than the room reaches to the side the floor is level: the walls meet level there
-      const level = turns[i - 1] && turns[i] && ds[i] - ds[i - 1] < widthOf(way) / 2 + ROOM_SIDE_M;
-      const grade = level ? 0 : TUNNEL_GRADE * (ds[i] - ds[i - 1]);
-      const rise = grade + (g.eased[a] && g.eased[b] ? Math.abs(g.easing[a] - g.easing[b]) : 0);
-      if (a !== b) {
-        g.constraints.push(...[{ a, b, c: rise }, { a: b, b: a, c: rise }].filter((c) => !g.portal[c.a]));
-        g.grades.push({ a, b, c: grade }, { a: b, b: a, c: grade });
-      }
+      g.constraints.push(...both(line[i - 1], line[i], TUNNEL_GRADE * (along[i] - along[i - 1])));
     }
   }
-  // a known floor stays: nothing lowers it
-  g.constraints = g.constraints.filter((c) => g.known[c.a] === undefined);
-  g.grades = g.grades.filter((c) => g.known[c.a] === undefined);
+  // a hall's floor is one: a point and the point of the other way beside it
+  g.constraints.push(...beside.flatMap(([p, q]) => both(of(p), of(q), 0)));
+  // a known floor or a portal stays: nothing lowers it
+  g.constraints = g.constraints.filter((c) => g.known[c.a] === undefined && c.a !== c.b);
   g.under = under.map(([low, high]) => ({ n: of(low), over: of(high), depth: nodes.get(low)?.depth ?? 0 }));
   return g;
 }
 
 /**
- * The floors: as high as the bounds let them, at the grades along the lines, and lowered where they bend more than
- * MAX_BEND_M; and under the tunnels crossing over, as their floors come down, round after round until they settle
+ * The floors: as high as the bounds let them, at the grades along the lines and one in each hall, and lowered where
+ * they bend more than MAX_BEND_M; and under the tunnels crossing over, as their floors come down, round after round
+ * until they settle
  */
 function settle(g: Floors): number[] {
   let hi = g.hi.map((h, n) => g.known[n] ?? h);
@@ -1270,8 +1210,7 @@ function settle(g: Floors): number[] {
     for (const { n, over, depth } of g.under) {
       under[n] = Math.min(under[n], x[over] - depth);
     }
-    const lowered = propagate(under, g.grades, true);
-    const next = x.map((h, n) => (held.has(n) ? h : Math.min(h, hi[n], Array.isArray(lowered) ? lowered[n] : under[n])));
+    const next = x.map((h, n) => (held.has(n) ? h : Math.min(h, hi[n], under[n])));
     const moved = Math.max(0, ...next.map((h, n) => (Number.isFinite(h) ? hi[n] - h : 0)));
     hi = next;
     if (moved < 1e-3) {
@@ -1286,21 +1225,21 @@ function settle(g: Floors): number[] {
  * Lowers the floors where they bend more than a curve bending MAX_BEND_M over BEND_SPAN_M either way does (lowering
  * only: deeper is deep enough): a point over the line between its neighbours by more comes down to it, and around a
  * point under it by more the floor comes down to that curve through it, level there at a bottom or else at the gentler
- * side's grade, as far as the curve is under the floor; beside a portal, the portal comes down. The ends of the lines,
- * their shared points, the known floors and the floors in from a portal as far as the cover eases in stay.
+ * side's grade, as far as the curve is under the floor. The ends of the lines, their shared points, the portals and
+ * the known floors stay.
  */
 function unbend(g: Floors, x: number[], held: Set<number>): void {
   const curve = (2 * MAX_BEND_M) / BEND_SPAN_M ** 2;
   const shared = new Map<number, number>();
-  for (const { nodes } of g.lines.values()) {
+  for (const { nodes } of g.lines) {
     for (const n of new Set(nodes)) {
       shared.set(n, (shared.get(n) ?? 0) + 1);
     }
   }
-  const stays = (n: number) => held.has(n) || g.eased[n] || (shared.get(n) ?? 0) > 1;
+  const stays = (n: number) => held.has(n) || (shared.get(n) ?? 0) > 1;
   for (let round = 0; round < SMOOTH_ROUNDS; round++) {
     let moved = 0;
-    for (const { nodes, ds } of g.lines.values()) {
+    for (const { nodes, ds } of g.lines) {
       for (let k = 1; k + 1 < nodes.length; k++) {
         const [a, n, b] = [nodes[k - 1], nodes[k], nodes[k + 1]];
         const [la, lb] = [ds[k] - ds[k - 1], ds[k + 1] - ds[k]];
@@ -1309,17 +1248,10 @@ function unbend(g: Floors, x: number[], held: Set<number>): void {
         }
         const over = x[n] - (x[a] * lb + x[b] * la) / (la + lb);
         const allowed = (curve * la * lb) / 2 + 1e-6;
-        // a portal beside the point, at the line's end
-        const portal = [a, b].find((e, i) => (i === 0 ? k === 1 : k === nodes.length - 2) && g.portal[e] && !held.has(e));
         if (over > allowed && !held.has(n)) {
           x[n] -= over - allowed;
           moved = Math.max(moved, over - allowed);
-        } else if (-over > allowed && portal !== undefined) {
-          // the portal comes down with the floor beside it, as far as its bend there needs
-          const drop = ((-over - allowed) * (la + lb)) / (portal === a ? lb : la);
-          x[portal] -= drop;
-          moved = Math.max(moved, drop);
-        } else if (-over > allowed && !g.eased[n]) {
+        } else if (-over > allowed) {
           // the curve's grade at the point: level at a bottom, else the gentler side's, so that it stays the lowest
           const [into, out] = [(x[n] - x[a]) / la, (x[b] - x[n]) / lb];
           const grade = Math.min(Math.max(0, into), out);

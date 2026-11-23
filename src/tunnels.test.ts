@@ -4,7 +4,7 @@ import type { Point, Polygon } from "./geometry.ts";
 import type { Building, MapFeatures, Rail, Road } from "./osm.ts";
 import { inTunnel } from "./profile.ts";
 import { defined } from "./testing.ts";
-import { solveFloors, type KnownFloor } from "./heights.ts";
+import { easedDepth, solveFloors, type KnownFloor } from "./heights.ts";
 import { BED_M, CAR_PARK_CLEARANCE_M, COVER_M, WALL_FOOTING_M, densify, fitRoomsUnderDecks, openPortals, portalWallsAt, raiseToWalls, rampsOut, roomHeight, setTunnelRooms, tunnelNetwork, uncoverAtGrade, WATER_DEPTH_M } from "./tunnels.ts";
 import { CLEARANCE_M, ROOF_M } from "./ways.ts";
 
@@ -78,7 +78,8 @@ test("a low tunnel under a low hill stays at its portals' level, where a road's 
     return defined(tunnel.floor);
   };
   assert.equal(Math.round(Math.min(...floors({ maxHeight: 2.3 })) * 10) / 10, 100);
-  assert.ok(Math.min(...floors({})) < 104 - CLEARANCE_M.vehicles - ROOF_M + 0.1);
+  // a road's room sinks it: its room, roof and cover under the ground, as far in from the portals as they ease in
+  assert.ok(Math.min(...floors({})) < 104 - easedDepth(COVER_M + ROOF_M + CLEARANCE_M.vehicles, 100) + 1e-6);
 });
 
 test("a corridor on from a tunnel's end rises out of it as stairs do, and does not lift its floor to the ground", () => {
@@ -111,7 +112,6 @@ test("under a bridge the floor goes level between its portals, not down under th
     solveTunnels(features([road("w2", [[0, -20], [0, 0]], { kind: "footway", width: 2.5 }), tunnel, road("w3", [[0, 60], [0, 80]], { kind: "footway", width: 2.5 })]), ground, new Map(), underBridge);
     return round(tunnel.floor);
   };
-  assert.ok(Math.min(...(floors() ?? [])) < 83 - 0.5);
   assert.deepEqual(floors(([, n]) => n >= 0 && n <= 60), [83, 83, 83, 83, 83, 83, 83]);
 });
 
@@ -170,7 +170,8 @@ test("past a dip the floor rises again no steeper than a road tunnel, and bends 
   const tunnel = road("w1", [[0, 0], [400, 0]], { tunnel: true, layer: -2 });
   solveTunnels(features([road("w2", [[-50, 0], [0, 0]]), tunnel, road("w3", [[400, 0], [450, 0]])]), ground);
   const floor = defined(tunnel.floor);
-  const deepest = 96 - CLEARANCE_M.vehicles - ROOF_M - COVER_M;
+  // the room, roof and cover under the dip, eased in from the west portal 100 m away
+  const deepest = 96 - easedDepth(CLEARANCE_M.vehicles + ROOF_M + COVER_M, 90);
   assert.ok(Math.min(...floor) <= deepest + 1e-9);
   // far from the dip the floor is back on the line between the portals
   const back = tunnel.line.findIndex(([e]) => e === 300);
@@ -459,10 +460,11 @@ test("a tunnel's floor under a wavy hill does not rise with its waves, and is de
     const bend = floor[i] - (floor[i - 1] + floor[i + 1]) / 2;
     assert.ok(bend <= 0.1 + 1e-3, `bend ${bend.toFixed(2)} at ${tunnel.line[i][0]}`);
   }
-  // deep enough everywhere: the room and roof under the ground around each point
+  // deep enough everywhere: the room, roof and cover under the ground around each point, eased in from the portals
   for (const [i, [e]] of tunnel.line.entries()) {
-    if (e > 30 && e < 170) {
-      assert.ok(floor[i] <= Math.min(ground(e - 5), ground(e), ground(e + 5)) - CLEARANCE_M.vehicles - ROOF_M + 1e-9);
+    if (e > 0 && e < 200) {
+      const depth = easedDepth(CLEARANCE_M.vehicles + ROOF_M + COVER_M, Math.min(e, 200 - e));
+      assert.ok(floor[i] <= Math.min(ground(e - 5), ground(e), ground(e + 5)) - depth + 1e-9);
     }
   }
 });
@@ -572,7 +574,7 @@ test("a levelled way's ground is raised around its ends too, a portal's wall onl
   assert.deepEqual([at(40.5, 0), at(38, 5.8), at(38, 6.5)], [undefined, 104, undefined]);
 });
 
-test("tunnels side by side in one hall get one floor, the lower, at their portals too; apart they keep their own", () => {
+test("tunnels side by side in one hall get one floor in from their portals, which stay as OSM has them; apart they keep their own", () => {
   // a footway and a cycleway along e under ground at 110, from portals at 100 (the footway's) and 100.3 to 98
   const pair = (gap: number) => {
     const ground = (e: number, n: number) => (e <= 0 ? (n < gap / 2 ? 100 : 100.3) : e >= 200 ? 98 : 110);
@@ -584,24 +586,23 @@ test("tunnels side by side in one hall get one floor, the lower, at their portal
   };
   // rooms 2.25 m and 3 m to either side: one hall 3.5 m apart
   const [footway, cycleway] = pair(3.5);
-  assert.deepEqual(round(cycleway), round(footway));
-  assert.deepEqual([round(footway)?.[0], round(footway)?.at(-1)], [100, 98]);
+  assert.deepEqual(round(cycleway.slice(1)), round(footway.slice(1)));
+  assert.deepEqual([round(footway)?.[0], round(cycleway)?.[0], round(footway)?.at(-1)], [100, 100.3, 98]);
   const [, apart] = pair(20);
   assert.equal(round(apart)?.[0], 100.3);
 });
 
-test("a floor coming down by a portal bends there no more than MAX_BEND_M: the portal comes down with it", () => {
-  // a service way's tunnel from a portal in a house (e = -5 to 12), under ground at 110 but for a hollow at 96 just
-  // beyond the house
-  const ground = (e: number) => (e <= 0 || e >= 200 ? 100 : e >= 15 && e <= 25 ? 96 : 110);
-  const tunnel = road("w1", [[0, 0], [200, 0]], { kind: "service", width: 4, tunnel: true, layer: -1 });
-  const map = features([road("w2", [[-50, 0], [0, 0]], { kind: "service", width: 4 }), tunnel, road("w3", [[200, 0], [250, 0]], { kind: "service", width: 4 })]);
-  map.buildings.push({ osm: "w9", kind: "house", part: false, hasParts: false, height: 8, minHeight: 0, polygon: { outer: [[-5, -10], [12, -10], [12, 10], [-5, 10]], holes: [] } });
+test("under a building the building is the cover: the floor keeps under its lowest ground, not a hollow in the model under it", () => {
+  // a footway tunnel 100 m long under ground at 100, a house over its middle whose basement the model has as a hollow
+  // at 95; the house is the portal's at the west end, so its footings do not hold the floor
+  const ground = (e: number, n: number) => (e >= 40 && e <= 55 && Math.abs(n) < 5 ? 95 : 100);
+  const tunnel = road("w1", [[0, 0], [100, 0]], { kind: "footway", width: 3, tunnel: true, layer: -1 });
+  const map = features([road("w2", [[-20, 0], [0, 0]], { kind: "footway", width: 3 }), tunnel, road("w3", [[100, 0], [120, 0]], { kind: "footway", width: 3 })]);
+  map.buildings.push({ osm: "w9", kind: "house", part: false, hasParts: false, height: 8, minHeight: 0, polygon: { outer: [[-2, -10], [60, -10], [60, 10], [-2, 10]], holes: [] } });
   solveTunnels(map, ground);
   const floor = defined(tunnel.floor);
-  assert.ok(floor[0] < 100 - 1);
-  const bend = floor[1] - (floor[0] + floor[2]) / 2;
-  assert.ok(Math.abs(bend) <= 0.1 + 1e-3, `bend ${bend} beside the portal`);
+  const middle = tunnel.line.findIndex(([e]) => e === 50);
+  assert.ok(floor[middle] > 95 - 2, `${floor[middle]}`);
 });
 
 test("a hall makes no two points of one way one: beside one point of another, a way's points keep their own floors", () => {
@@ -630,7 +631,7 @@ test("a tunnel of two ways, one going on from the other, gets the floors it gets
   assert.deepEqual(floors([[[0, 0], [100, 0]], [[100, 0], [200, 0]]]), floors([[[0, 0], [100, 0], [200, 0]]]));
 });
 
-test("stairs' feet in one hall have its floor, the lower, their stairs rising from it", () => {
+test("stairs' feet in one hall have its floor, their stairs rising from it", () => {
   // two underpasses side by side from portals at 100 and 100.3, under a yard at 106, each up stairs at its end
   const pair = (gap: number) => {
     const ground = (e: number, n: number) => (e <= 0 ? (n < gap / 2 ? 100 : 100.3) : 106);
@@ -642,7 +643,7 @@ test("stairs' feet in one hall have its floor, the lower, their stairs rising fr
     return [defined(footway.floor), defined(cycleway.floor)];
   };
   const [footway, cycleway] = pair(3.5);
-  assert.deepEqual(round(cycleway), round(footway));
+  assert.deepEqual(round(cycleway.slice(1)), round(footway.slice(1)));
   const [, apart] = pair(20);
   assert.ok(Math.abs(apart[0] - 100.3) < 1e-6);
 });
@@ -654,18 +655,9 @@ test("a trunk link beside the trunk in one hall has its floor, however far apart
   const link = road("w2", [[0, 6], [300, 6]], { kind: "trunk_link", width: 5, tunnel: true, layer: -1 });
   const outs = [road("w3", [[-20, 0], [0, 0]]), road("w4", [[300, 0], [320, 0]]), road("w5", [[-20, 6], [0, 6]]), road("w6", [[300, 6], [320, 6]])];
   solveTunnels(features([trunk, link, ...outs]), ground);
-  assert.deepEqual(round(link.floor), round(trunk.floor));
-});
-
-test("a tunnel's floor is level through a sharp turn, between turns nearer than its room reaches to the side", () => {
-  // a service way's tunnel under ground at 110 from portals at 100, turning a right angle in three steps of under
-  // 3 m, a street at 104 over it just past the turn
-  const tunnel = road("w1", [[40, 0], [5, 0], [2.5, 1.4], [1.1, 4], [1, 11], [1, 40]], { kind: "service", width: 4, tunnel: true, layer: -1 });
-  const street = road("w2", [[-20, 9], [20, 9]], { kind: "residential", width: 6 });
-  const ground = (e: number, n: number) => (Math.abs(n - 9) <= 3 && e < 20 ? 104 : n > 39 || e > 39 ? 100 : 110);
-  solveTunnels(features([road("w3", [[60, 0], [40, 0]]), tunnel, road("w4", [[1, 40], [1, 60]]), street]), ground);
-  const at = (p: Point) => defined(tunnel.floor)[tunnel.line.findIndex((q) => q[0] === p[0] && q[1] === p[1])];
-  assert.ok(at([5, 0]) === at([2.5, 1.4]) && at([2.5, 1.4]) === at([1.1, 4]), `${at([5, 0])} ${at([2.5, 1.4])} ${at([1.1, 4])}`);
+  // but at the link's portal, 1.2 m higher, which stays as OSM has it
+  assert.deepEqual(round(link.floor?.slice(1)), round(trunk.floor?.slice(1)));
+  assert.equal(link.floor?.[0], 101.2);
 });
 
 test("a tunnel's floor does not depend on tunnels crossing elsewhere: each group of tunnels that touch goes through the passes on its own", () => {
@@ -685,7 +677,7 @@ test("a tunnel's floor does not depend on tunnels crossing elsewhere: each group
   assert.deepEqual(floors(false), floors(true));
 });
 
-test("a ramp down from a portal in a building goes down at one steady grade, however steep, as the cover eases in under it; from a portal in the open too", () => {
+test("a ramp down from a portal in a building goes down as the cover eases in under the house, as from a portal in the open", () => {
   // a 25 m ramp down from a street at 100 on level ground, to a dead end where a corridor goes on
   const floors = (building: "over" | "small" | "none") => {
     const ramp = road("w1", [[0, 0], [25, 0]], { kind: "service", width: 4, tunnel: true, layer: -1 });
@@ -702,19 +694,14 @@ test("a ramp down from a portal in a building goes down at one steady grade, how
     return { grades: floor.slice(1).map((f, i) => (floor[i] - f) / (along[i + 1] - along[i])), basements: basements.map((w) => w.osm) };
   };
   const steady = floors("over");
-  // a car park's room under the house
-  const grade = (100 - (100 - (COVER_M + ROOF_M + CAR_PARK_CLEARANCE_M) * (25 / 30))) / 25;
-  for (const g of steady.grades) {
-    assert.ok(Math.abs(g - grade) < 0.01, `${g} is the steady ${grade}`);
-  }
+  // down as a car park's room, roof and cover ease in under the house, at its end 25 m in
+  const depth = easedDepth(COVER_M + ROOF_M + CAR_PARK_CLEARANCE_M, 25);
+  assert.ok(Math.abs(steady.grades.reduce((sum, g) => sum + g * (25 / steady.grades.length), 0) - depth) < 0.01);
   // they go down into a basement, the corridor on from the ramp too
   assert.deepEqual(steady.basements, ["w1", "w2"]);
-  // in the open at one steady grade too, as the cover eases in for a road's room
+  // in the open the same, for a road's room
   const open = floors("none");
-  assert.ok(open.grades[0] > grade);
-  for (const g of open.grades) {
-    assert.ok(Math.abs(g - open.grades[0]) < 0.01, `${g}`);
-  }
+  assert.ok(Math.abs(open.grades.reduce((sum, g) => sum + g * (25 / open.grades.length), 0) - easedDepth(COVER_M + ROOF_M + CLEARANCE_M.vehicles, 25)) < 0.01);
   assert.deepEqual(open.basements, []);
   assert.deepEqual(floors("small"), open);
 });

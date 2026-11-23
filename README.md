@@ -67,7 +67,8 @@ for (const key of info.tiles) {
 }
 ```
 
-Coordinates are meters east (first) and north (second) of the origin. Tile `x, y` covers east `x * size ..
+Coordinates are meters east (first) and north (second) of the origin, kept in a map's files to `RESOLUTION_M`
+(exported). Tile `x, y` covers east `x * size ..
 (x + 1) * size` and north `y * size .. (y + 1) * size`. Roads, rails and areas are cut at tile edges; a
 building belongs whole to the tile its centroid is in, a tree to the tile of its trunk, a lamp to the tile of
 its foot and a piece of playground equipment, a bicycle parking, a landmark or a pitch's box to the tile of its middle; landmarks drawn as lines

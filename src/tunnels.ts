@@ -66,8 +66,8 @@ export interface TunnelNode {
   storeys?: number[];
   /** A portal in a building (a ramp down into a basement under it), which hides the cut a portal in the open has */
   inBuilding?: boolean;
-  /** Under a building or in its wall, where a floor from a portal in a building eases in */
-  underHouse?: boolean;
+  /** Under a building or in its wall: the lowest ground along its outline, the building being the cover there */
+  house?: number;
   /** Its floor is known (heights.ts' KnownFloor), or runs straight between known floors, and stays */
   known?: boolean;
   floor: number;
@@ -228,6 +228,11 @@ function toCorners(rings: Point[][], o: Opening): Opening {
   return o;
 }
 
+/** The lowest ground along a building's outline, which its walls reach down to */
+export function lowestGround(b: Building, heightAt: (e: number, n: number) => number | undefined): number {
+  return Math.min(...densify([...b.polygon.outer, b.polygon.outer[0]], OUTLINE_STEP_M).map((p) => heightAt(...p) ?? Infinity));
+}
+
 /** A building's walls stand on footings this deep under its lowest ground (m) */
 export const WALL_FOOTING_M = 1.2;
 
@@ -249,15 +254,7 @@ export function openPortals(buildings: Building[], basements: Road[], roads: Roa
     }
   }
   const lows = new Map<Building, number>();
-  const lowest = (b: Building) => {
-    const known = lows.get(b);
-    if (known !== undefined) {
-      return known;
-    }
-    const low = Math.min(...densify([...b.polygon.outer, b.polygon.outer[0]], OUTLINE_STEP_M).map((p) => heightAt(...p) ?? Infinity));
-    lows.set(b, low);
-    return low;
-  };
+  const lowest = (b: Building) => lows.get(b) ?? lows.set(b, lowestGround(b, heightAt)).get(b) ?? Infinity;
   let count = 0;
   for (const r of basements) {
     const floor = r.floor;
@@ -328,7 +325,7 @@ export function tunnelNetwork(features: MapFeatures, modelAt: (e: number, n: num
   const tunnels: Way[] = [...features.roads, ...features.rails].filter((w) => profileOf(w).kind === "bored" && w.line.length >= 2);
   const { nodes, through } = linkPoints(tunnels, levels);
   findPortals(features, tunnels, nodes, modelAt, levels);
-  findHouses(features.buildings, nodes);
+  findHouses(features.buildings, nodes, modelAt);
   fitCarParks(tunnels, nodes, through);
   const walls = portalWalls(features.roads, tunnels, nodes, modelAt);
   const heightAt = raiseToWalls(modelAt, portalWallsAt(walls));
@@ -439,7 +436,7 @@ function findPortals(features: MapFeatures, tunnels: Way[], nodes: Map<string, T
 }
 
 /** The points under a building or in its wall, and the portals in one that the tunnel goes in under from */
-function findHouses(buildings: Building[], nodes: Map<string, TunnelNode>): void {
+function findHouses(buildings: Building[], nodes: Map<string, TunnelNode>, modelAt: (e: number, n: number) => number | undefined): void {
   const grounded = buildings.filter((b) => b.shelter === undefined && b.minHeight === 0).map((b) => ({ b, box: bounds(b.polygon.outer) }));
   for (const node of nodes.values()) {
     const [e, n] = node.p;
@@ -452,7 +449,7 @@ function findHouses(buildings: Building[], nodes: Map<string, TunnelNode>): void
         n <= box.maxY + PORTAL_IN_WALL_M &&
         (pointInPolygon(node.p, b.polygon) || distanceToRing(node.p, b.polygon.outer) <= PORTAL_IN_WALL_M),
     );
-    node.underHouse = houses.length > 0;
+    node.house = houses.length > 0 ? Math.min(...houses.map(({ b }) => lowestGround(b, modelAt))) : undefined;
     node.inBuilding = node.portal !== undefined && !node.stairs && houses.some(({ b }) => inward.some((p) => pointInPolygon(p, b.polygon)));
   }
 }
