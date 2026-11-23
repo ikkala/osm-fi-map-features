@@ -949,7 +949,7 @@ export function solveFloors(
   ];
   nodes.forEach((node) => (node.floor = node.portal ?? Infinity));
   const { count: knownAt, straight } = holdKnown(nodes, through, known);
-  bounds.push(...[...straight].map(([k, { from, to, at }]): FloorBound => ({ cost: HARD_COST, bound: "known", k, terms: [[k, 1], [from, at - 1], [to, -at]], lower: 0, upper: 0 })));
+  bounds.push(...[...straight].map(([k, { from, to, at }]): FloorBound => ({ cost: ROOM_COST, bound: "known", k, terms: [[k, 1], [from, at - 1], [to, -at]], lower: 0, upper: 0 })));
   bounds.push(...[...nodes].filter(([, node]) => node.portal !== undefined && !node.known).map(([k, node]): [string, number] => [k, node.floor]).map(at(PORTAL_COST, "portal", true)));
   // a known floor keeps its own, in a hall too, where the other has its own
   bounds.push(...beside.filter(([p, q]) => p !== q && !(nodes.get(p)?.known && nodes.get(q)?.known)).map(([p, q]): FloorBound => ({ cost: HARD_COST, bound: "hall", k: p, terms: [[p, 1], [q, -1]], lower: 0, upper: 0 })));
@@ -1049,14 +1049,19 @@ function besides(tunnels: Way[], nodes: Map<string, TunnelNode>, through: Map<st
   const beside: [string, string][] = [];
   const under: [string, string][] = [];
   const rooms = tunnels.map((way) => ({ way, half: widthOf(way) / 2 + ROOM_SIDE_M, box: bounds(way.line), points: [...way.line] }));
+  const branches = branchesAt(tunnels, nodes, through);
   for (const [i, a] of rooms.entries()) {
     for (const [j, b] of rooms.entries()) {
       const reach = a.half + b.half;
-      // in a hall, the points of one way on the other only: both ways, a point's and its partner's would cross
-      if (a === b || (a.way.layer === b.way.layer && i > j) || a.box.minX > b.box.maxX + reach || a.box.maxX < b.box.minX - reach || a.box.minY > b.box.maxY + reach || a.box.maxY < b.box.minY - reach) {
+      // in a hall, the points of one way on the other only, a branch's on the way it leaves: both ways, a point's and
+      // its partner's would cross
+      const branch = branches.get(a.way)?.has(b.way);
+      const first = branch || (!branches.get(b.way)?.has(a.way) && i < j);
+      if (a === b || (a.way.layer === b.way.layer && !first) || a.box.minX > b.box.maxX + reach || a.box.maxX < b.box.minX - reach || a.box.minY > b.box.maxY + reach || a.box.maxY < b.box.minY - reach) {
         continue;
       }
-      for (const p of a.points) {
+      const edges = branch ? hallEdges(a.way, b.way, reach, nodes, through) : [];
+      for (const p of [...a.points, ...edges]) {
         const q = through.get(pointKey(p))?.includes(b.way) ? undefined : besideOn(b.way, p, reach, nodes, through);
         const [kp, kq] = [pointKey(p), q && pointKey(q)];
         if (kq === undefined) {
@@ -1073,6 +1078,58 @@ function besides(tunnels: Way[], nodes: Map<string, TunnelNode>, through: Map<st
     }
   }
   return { beside, under };
+}
+
+/**
+ * The ways each tunnel branches off at a junction of one layer: the ways running through it (on from it both ways), or
+ * where none does, the two going on from it the straightest, host the others
+ */
+function branchesAt(tunnels: Way[], nodes: Map<string, TunnelNode>, through: Map<string, Way[]>): Map<Way, Set<Way>> {
+  const branches = new Map<Way, Set<Way>>();
+  for (const [k, node] of nodes) {
+    const ways = (through.get(k) ?? []).filter((w) => tunnels.includes(w));
+    if (node.next.length < 3 || ways.length < 2) {
+      continue;
+    }
+    // the way out of the junction along each way, and whether it goes on past it
+    const out = ways.map((way) => {
+      const i = way.line.findIndex((p) => pointKey(p) === k);
+      const q = way.line[i === 0 ? 1 : i - 1];
+      const length = Math.hypot(q[0] - node.p[0], q[1] - node.p[1]) || 1;
+      return { way, on: i > 0 && i < way.line.length - 1, d: [(q[0] - node.p[0]) / length, (q[1] - node.p[1]) / length] };
+    });
+    const runs = out.filter((o) => o.on);
+    const straightest = out.flatMap((a, i) => out.slice(i + 1).map((b) => ({ pair: [a, b], turn: a.d[0] * b.d[0] + a.d[1] * b.d[1] }))).sort((x, y) => x.turn - y.turn)[0]?.pair ?? [];
+    const hosts = runs.length > 0 ? runs : straightest;
+    for (const { way } of out.filter((o) => !hosts.includes(o))) {
+      const of = branches.get(way) ?? new Set<Way>();
+      hosts.filter((h) => h.way.layer === way.layer).forEach((h) => of.add(h.way));
+      branches.set(way, of);
+    }
+  }
+  return branches;
+}
+
+/** The points of a's line, added to it, where it leaves b's room (within reach of b's line): their hall's edges */
+function hallEdges(a: Way, b: Way, reach: number, nodes: Map<string, TunnelNode>, through: Map<string, Way[]>): Point[] {
+  const inside = (x: Point) => nearestOnLine(b.line, x).distance < reach;
+  const line = [...a.line];
+  const edges: Point[] = [];
+  for (const [k, p] of line.slice(0, -1).entries()) {
+    const q = line[k + 1];
+    const at = (t: number): Point => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+    // halved until within the resolution
+    let [into, out] = inside(p) ? [0, 1] : [1, 0];
+    while (inside(p) !== inside(q) && Math.abs(out - into) * Math.hypot(q[0] - p[0], q[1] - p[1]) > RESOLUTION_M) {
+      const middle = (into + out) / 2;
+      [into, out] = inside(at(middle)) ? [middle, out] : [into, middle];
+    }
+    // not past b's end: a way going on from it is not beside it
+    const beside = inside(p) !== inside(q) && besideOn(b, at(into), reach, nodes, through, false) !== undefined;
+    const edge = beside ? besideOn(a, at(into), Infinity, nodes, through) : undefined;
+    edges.push(...(edge ? [edge] : []));
+  }
+  return edges;
 }
 
 /** The tunnels' points and ways in groups that touch: meeting, beside each other or one over the other */
@@ -1100,17 +1157,18 @@ function touching(network: TunnelNetwork, pairs: [string, string][]): { keys: st
 
 /**
  * The point of a tunnel's line beside p within reach, not past its ends: its own within a step of RESOLUTION_M, the
- * tiles' resolution (or the nearer where another tunnel has one there), else one added to it and to the network
+ * tiles' resolution (or the nearer where another tunnel has one there), else one added to it and to the network (unless
+ * not `add`)
  */
-function besideOn(way: Way, p: Point, reach: number, nodes: Map<string, TunnelNode>, through: Map<string, Way[]>): Point | undefined {
+function besideOn(way: Way, p: Point, reach: number, nodes: Map<string, TunnelNode>, through: Map<string, Way[]>, add = true): Point | undefined {
   const line = way.line;
   const { point, distance, segment } = nearestOnLine(line, p);
   const [a, c] = [line[segment], line[segment + 1]];
   const length = Math.hypot(c[0] - a[0], c[1] - a[1]);
   const along = length > 0 ? ((p[0] - a[0]) * (c[0] - a[0]) + (p[1] - a[1]) * (c[1] - a[1])) / length : 0;
   const past = (segment === 0 && -along > PAST_END_M) || (segment === line.length - 2 && along - length > PAST_END_M);
-  if (distance >= reach || past) {
-    return undefined;
+  if (distance >= reach || past || !add) {
+    return distance >= reach || past ? undefined : point;
   }
   const [na, nc] = [nodes.get(pointKey(a)), nodes.get(pointKey(c))];
   const off = (q: Point) => Math.hypot(q[0] - point[0], q[1] - point[1]);

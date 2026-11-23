@@ -233,7 +233,9 @@ test("a branching tunnel's junction hangs between its portals", () => {
   const portals = [portal("w4", [0, 0], 100), portal("w5", [200, 0], 100), portal("w6", [100, 100], 94)];
   const at = (e: number, n: number) => portals.find(({ p }) => Math.hypot(p[0] - e, p[1] - n) < 2)?.h ?? 200;
   solveTunnels(features([a, b, c, ...portals.map((p) => p.way)]), at);
-  assert.equal(round(a.floor)?.at(-1), 98);
+  // no higher than it hangs, and the branch at the junction level with the way running through it
+  const junction = defined(a.floor).at(-1) ?? Infinity;
+  assert.ok(junction <= 98 + 1e-6 && junction > 97, `${junction}`);
   assert.equal(round(c.floor)?.at(-1), 94);
 });
 
@@ -272,7 +274,7 @@ test("stairs up out of an underpass rise from its floor to the ground, and a lif
   const levels = new Map([[hall, [0]], [branch, [0]], [stairs, [0, 1]], [shaft, [0]], [fromLift, [1]]]);
   solveTunnels(map, ground, levels);
   // the hall hangs from its portals, not from the stairs' foot, which is as deep as the hall
-  assert.deepEqual([round(hall.floor), round(branch.floor)], [hall.line.map(() => 100), [100, 100]]);
+  assert.deepEqual([round(hall.floor), round(branch.floor)], [hall.line.map(() => 100), branch.line.map(() => 100)]);
   // the stairs rise from it to the ground as stairs do, 0.6 a meter: to 10 m of the 14 on
   const ramp = defined(map.roads.find((r) => r.osm === "w3" && r.floor));
   assert.deepEqual([ramp.line, round(ramp.floor)], [[[50, -6], [50, -16]], [100, 106]]);
@@ -878,6 +880,23 @@ test("a way's floor bends no more than MAX_BEND_M through a junction too, where 
   for (let i = 1; i + 1 < floor.length; i++) {
     assert.ok(Math.abs(floor[i] - (floor[i - 1] + floor[i + 1]) / 2) <= 0.1 + 1e-6, `bend ${floor[i] - (floor[i - 1] + floor[i + 1]) / 2} at ${trunk.line[i][0]}`);
   }
+});
+
+test("at a junction a branch keeps the floor of the way running through it as far as their rooms overlap, which keeps its grade", () => {
+  // a road tunnel between portals at 100 and 92 under ground at 130, a footway branching off it square at e = 100
+  const main = road("w1", [[0, 0], [100, 0], [200, 0]], { tunnel: true, layer: -2 });
+  const branch = road("w2", [[100, 0], [100, -100]], { tunnel: true, layer: -2, kind: "footway", width: 2.5 });
+  const portal = (osm: string, p: Point, h: number) => ({ way: road(osm, [[p[0] - 1, p[1] - 1], p]), p, h });
+  const portals = [portal("w4", [0, 0], 100), portal("w5", [200, 0], 92), portal("w6", [100, -100], 96)];
+  const at = (e: number, n: number) => portals.find(({ p }) => Math.hypot(p[0] - e, p[1] - n) < 2)?.h ?? 130;
+  solveTunnels(features([main, branch, ...portals.map((p) => p.way)]), at);
+  const floor = defined(main.floor);
+  // the way through goes on at its grade past the junction
+  const [before, junction, after] = [90, 100, 110].map((e) => floor[main.line.findIndex(([x]) => x === e)]);
+  assert.ok(Math.abs(junction - (before + after) / 2) < 0.1, `${[before, junction, after]}`);
+  // the branch's floor where it leaves the way's room is the way's beside it
+  const edge = branch.line.findIndex(([, n]) => n < 0 && n > -10);
+  assert.ok(edge > 0 && Math.abs(defined(branch.floor)[edge] - junction) < 1e-6, `${branch.line[edge]} ${branch.floor}`);
 });
 
 test("a known floor holds the tunnel's point nearest it, deeper or shallower than the ground asks, the floor around graded to it", () => {
