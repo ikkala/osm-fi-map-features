@@ -1,7 +1,7 @@
 // Bridges' spans: the bridge lines joined end to end, where their ends land and the heights steps up to them tell,
 // for their decks' heights to be solved with the ways around them (heights.ts). A boardwalk lies on the ground
 // instead: its deck follows it.
-import { pushTo, type Point } from "./geometry.ts";
+import { distancesAlong, pushTo, type Point } from "./geometry.ts";
 import { inTunnel, isBridge } from "./profile.ts";
 
 export interface BridgeLine {
@@ -156,9 +156,7 @@ export function bridgeSpans<T extends BridgeLine>(
   const byEnd = new Map<string, T[]>();
   for (const b of bridges) {
     for (const p of [b.line[0], b.line[b.line.length - 1]]) {
-      const list = byEnd.get(key(p)) ?? [];
-      list.push(b);
-      byEnd.set(key(p), list);
+      pushTo(byEnd, key(p), b);
     }
   }
   // where two bridge lines meet a way on the ground (not steps up to them), they land on the ground there
@@ -208,11 +206,7 @@ export function bridgeSpans<T extends BridgeLine>(
         points.push({ p: bridge.line[i], owner: bridge, index: i });
       }
     }
-    const distances = [0];
-    for (let i = 1; i < points.length; i++) {
-      distances.push(distances[i - 1] + Math.hypot(points[i].p[0] - points[i - 1].p[0], points[i].p[1] - points[i - 1].p[1]));
-    }
-    spans.push({ span, points, distances });
+    spans.push({ span, points, distances: distancesAlong(points.map(({ p }) => p)) });
   }
 
   // each span's landings: the ground at its ends, none at a junction (three or more bridge lines meet), on another
@@ -255,11 +249,10 @@ export function bridgeSpans<T extends BridgeLine>(
       junctions.set(k, sum / weight);
     }
   }
-  const landing = (end: Point) => heightOf(end);
   return spans.map(({ span, points, distances }) => ({
     lines: span.map(({ bridge }) => bridge),
     points: points.map(({ p }) => p),
-    landings: [landing(points[0].p), landing(points[points.length - 1].p)] as const,
+    landings: [heightOf(points[0].p), heightOf(points[points.length - 1].p)] as const,
     approaches: [points[0].p, points[points.length - 1].p].flatMap((end) => (ground(end) === undefined ? [] : approachesOf(end).filter((a) => a.length > 0))),
     told: points.flatMap(({ p, owner }, i) => {
       const h = toldAt(p, owner);
