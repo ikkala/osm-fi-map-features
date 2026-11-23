@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bridgeSpans, deckAt } from "./bridges.ts";
+import { APPROACH_REACH_M, bridgeSpans, deckAt } from "./bridges.ts";
 import type { Point } from "./geometry.ts";
 import { fitLids, solveHeights } from "./heights.ts";
 import type { Rail, Road } from "./osm.ts";
@@ -62,16 +62,17 @@ test("a narrow path under a railway's bridge too low over it goes down into a cu
   assert.equal(roads.length, 3);
 });
 
-test("a way with the room OSM tells keeps to the ground under the deck, which rises for it", () => {
-  // a railway bridge over a road tagged with its clearance: a cut would be cheaper, but the road keeps to the ground
+test("a way with the room OSM tells keeps it: where the ways leading on cannot rise the deck for it within their approaches' reach, it goes down into a cut, the conflict told", () => {
+  // a railway bridge over a road tagged with its clearance: the rails' grade raises the deck only a little within
+  // APPROACH_REACH_M of its ends
   const railway: Rail = { osm: "w1", kind: "rail", layer: 1, bridge: true, tunnel: false, line: [[-15, 0], [15, 0]] };
   const rails: Rail[] = [railway, { osm: "w2", kind: "rail", layer: 0, bridge: false, tunnel: false, line: [[-400, 0], [-15, 0]] }, { osm: "w3", kind: "rail", layer: 0, bridge: false, tunnel: false, line: [[15, 0], [400, 0]] }];
   const tagged = road("w4", [[0, -60], [0, 60]], { kind: "service", width: 4, clearance: 4.5 });
   const roads = [tagged];
-  solved(roads, rails, flat);
-  assert.equal(roads.length, 1);
-  assert.equal(tagged.floor, undefined);
-  assert.ok(deckAt(railway.line, defined(railway.deck), [0, 0]) >= 100 + 4.5 + DECK_THICKNESS_M - 0.02);
+  const { conflicts } = solved(roads, rails, flat);
+  assert.ok(conflicts.some((c) => /w4 under w1 cannot keep to the ground/.test(c.what)), JSON.stringify(conflicts));
+  const cut = defined(roads.find((r) => r.floor)?.floor);
+  assert.ok(near(deckAt(railway.line, defined(railway.deck), [0, 0]) - Math.min(...cut), 4.5 + DECK_THICKNESS_M), `${railway.deck} ${cut}`);
 });
 
 test("an embankment raises a way it crosses at grade too: where that moves more, the way under goes down instead", () => {
@@ -85,6 +86,51 @@ test("an embankment raises a way it crosses at grade too: where that moves more,
   const { cut } = solved(roads, [], flat);
   assert.deepEqual([...cut], ["w1"]);
   assert.ok(roads.filter((r) => r.kind === "secondary").every((r) => r.deck === undefined && r.floor === undefined));
+});
+
+test("a way between two bridges gets an approach at both its ends, each up to its bridge's deck", () => {
+  // two footbridges 60 m apart over hollows the model has 8 m deep under them, the ground rising back to 100 within
+  // 4 m of their ends
+  const out = (e: number) => Math.min(...[[0, 10], [70, 80]].map(([a, b]) => Math.max(a - e, e - b, 0)));
+  const ground = (e: number) => 92 + 2 * Math.min(out(e), 4);
+  const kind = { kind: "footway", width: 2.5 } as const;
+  const bridges = [road("w1", [[0, 0], [10, 0]], { ...kind, layer: 1, bridge: true }), road("w3", [[70, 0], [80, 0]], { ...kind, layer: 1, bridge: true })];
+  const roads = [road("w0", [[-100, 0], [0, 0]], kind), bridges[0], road("w2", [[10, 0], [70, 0]], kind), bridges[1], road("w4", [[80, 0], [180, 0]], kind)];
+  solved(roads, [], ground);
+  // at each end of the way between, a piece of it carries on from its bridge's deck
+  const ends: [Road, Point][] = [[bridges[0], [10, 0]], [bridges[1], [70, 0]]];
+  for (const [bridge, end] of ends) {
+    const top = deckAt(bridge.line, defined(bridge.deck), end);
+    const piece = roads.find((r) => r.osm === "w2" && r.deck && r.line.some((p) => p[0] === end[0] && p[1] === end[1]));
+    assert.ok(piece?.deck && near(deckAt(piece.line, piece.deck, end), top), `${end}: ${JSON.stringify(roads.filter((r) => r.osm === "w2"))}`);
+  }
+});
+
+test("a steep short bridge runs from the ground at one end to the other: its deck as steep as its landings", () => {
+  // a track's bridge 19 m long between ground at 100 and 104.5, much steeper than its users' grade
+  const slope = (e: number) => 100 + 4.5 * Math.min(Math.max(e, 0), 19) / 19;
+  const bridge = road("w1", [[0, 0], [19, 0]], { kind: "track", width: 3, layer: 1, bridge: true });
+  const roads = [road("w2", [[-100, 0], [0, 0]], { kind: "track", width: 3 }), bridge, road("w3", [[19, 0], [119, 0]], { kind: "track", width: 3 })];
+  solved(roads, [], slope);
+  const deck = defined(bridge.deck);
+  assert.ok(near(deckAt(bridge.line, deck, [0, 0]), 100) && near(deckAt(bridge.line, deck, [19, 0]), 104.5), `${deck}`);
+  assert.equal(roads.length, 3);
+});
+
+test("the ways leading on from a deck rise only within their approaches' reach: beyond it they keep to the ground, and the deck gives way", () => {
+  // a footbridge on level ground over a path near its west end tagged with 3 m of room: rising for it, the ways
+  // leading on would have to rise further out than APPROACH_REACH_M
+  const kind = { kind: "footway", width: 2.5 } as const;
+  const bridge = road("w1", [[0, 0], [20, 0]], { ...kind, layer: 1, bridge: true });
+  const west = road("w2", [[-200, 0], [0, 0]], kind);
+  const east = road("w3", [[20, 0], [220, 0]], kind);
+  const path = road("w4", [[2, -60], [2, 60]], { kind: "path", width: 2, clearance: 3 });
+  const roads = [west, bridge, east, path];
+  const { conflicts } = solved(roads, [], flat);
+  for (const piece of roads.filter((r) => (r.osm === "w2" || r.osm === "w3") && r.deck)) {
+    assert.ok(piece.line.every(([e]) => e >= -APPROACH_REACH_M - 1e-6 && e <= 20 + APPROACH_REACH_M + 1e-6), JSON.stringify(piece.line));
+  }
+  assert.ok(conflicts.some((c) => /w4 under w1/.test(c.what)), JSON.stringify(conflicts));
 });
 
 test("steps telling a deck's height hold it there", () => {

@@ -1,9 +1,10 @@
 // The heights along the ways around the bridges, solved at once. Every point of a bridge's span, of the ways under
 // it and of those leading on from it is an unknown height (a point the ways share is one), held by constraints
 // from the ways' dimensions (ways.ts) and the data:
-// - a way's grade, by its users (or the ground's under it, where steeper), between its points;
+// - a way's grade, by its users (or the ground's under it, where steeper; a span's, its line's), between its points;
 // - a span runs no lower than the straight line between the ground its ends land on, and through the heights steps
-//   tell; its ends land on the ground or above it, on embankments;
+//   tell; its ends land on the ground or above it, on embankments, which rise over the ground only within
+//   APPROACH_REACH_M along the ways of a deck: past that, the deck gives way, not the ways around it;
 // - where a way passes under a span's line, the span's underside keeps its users' room over the way's surface across
 //   both ways' widths, or the room OSM tells (the way's clearance, the bridge's roomUnder), and then the way keeps
 //   to the ground;
@@ -13,11 +14,11 @@
 // All are differences of two heights or bounds on one, so the bounds they leave each point are found by propagating
 // them along the graph (as shortest paths). Within the bounds the ways prefer the ground and the decks their lowest:
 // the highest heights under those (cuts as shallow as they can be) or the lowest over them (decks raised, the ways
-// leading on raised as embankments), whichever moves less of the ways off the ground, by their widths and lengths,
+// leading on raised as embankments, where they reach), whichever moves less of the ways off the ground, by their widths and lengths,
 // chosen for each group of points the two change. Where the constraints cannot all hold, the softest gives way (a
 // way keeping to the ground under the room OSM tells, then a crossing's room down to its users' least, then the
 // crossing), and the conflict is told with its place. A way's stretch over the ground becomes an approach with a
-// deck, one under it a cut with a floor; the decks' and floors' heights keep only the points their shape needs.
+// deck (one at each end of a way between two spans), one under it a cut with a floor; the decks' and floors' heights keep only the points their shape needs.
 // The floors of the bored tunnels (solveFloors), over the network of their points (tunnels.ts), are a linear program
 // for each group of tunnels that touch (lp.ts), their bounds missed only by priority, at the least cost (HARD_COST and
 // on), and each conflict told with its way and place:
@@ -32,7 +33,7 @@
 //   it is missed, the roof is a lid.
 // Within the bounds a floor keeps as high as it can, no higher than it hangs between its portals.
 // The lids over the cuts keep their users' least room over the way's surface under the decks over them (fitLids).
-import { crests, deckAt, layDeck, raiseApproach, rounded, upperHull, type Approach, type Crest, type Span } from "./bridges.ts";
+import { APPROACH_REACH_M, crests, deckAt, layDeck, raiseApproach, rounded, upperHull, type Approach, type Crest, type Span } from "./bridges.ts";
 import { direction, rims } from "./cuts.ts";
 import { crossing, distanceToRing, distanceToSegment, indexBoxes, MinHeap, nearestOnLine, nearestOnSegment, pointInPolygon, pointKey, RESOLUTION_M, type Point, type Rect } from "./geometry.ts";
 import type { LinearProgram, SolveLp } from "./lp.ts";
@@ -380,6 +381,37 @@ function build(ways: Way[], included: Set<Way>, spans: Span<Way>[], heightAt: He
       });
     }
   }
+  // the ways off the decks rise over the ground only within APPROACH_REACH_M along them of a deck: past it, the deck
+  // gives way rather than the ways around it
+  const reach = new Map<number, number>();
+  const links = new Map<number, { n: number; length: number }[]>();
+  for (const { nodes, ds } of g.along.values()) {
+    nodes.slice(1).forEach((n, k) => {
+      push(links, nodes[k], { n, length: ds[k + 1] - ds[k] });
+      push(links, n, { n: nodes[k], length: ds[k + 1] - ds[k] });
+    });
+  }
+  const heap = new MinHeap<number>();
+  for (const [n, deck] of g.deck.entries()) {
+    if (deck) {
+      reach.set(n, 0);
+      heap.push(n, 0);
+    }
+  }
+  for (let top = heap.pop(); top; top = heap.pop()) {
+    for (const { n, length } of top.value > (reach.get(top.item) ?? Infinity) ? [] : (links.get(top.item) ?? [])) {
+      const d = top.value + length;
+      if (d <= APPROACH_REACH_M && d < (reach.get(n) ?? Infinity)) {
+        reach.set(n, d);
+        heap.push(n, d);
+      }
+    }
+  }
+  g.points.forEach((_, n) => {
+    if (!reach.has(n)) {
+      g.hi[n] = Math.min(g.hi[n], Math.max(g.ground[n], g.lo[n]));
+    }
+  });
   // the grades: no steeper than the ways' users', or than the ground they lie on there (a span's, its line)
   for (const [way, { nodes, ds }] of g.along) {
     const grade = gradeOf(way);
@@ -573,7 +605,8 @@ function solve(g: Graph, conflicts: Conflict[]): number[] {
   // the bounds hold, so these go round no loop
   const solution = (h: number[] | { loop: number[] }, bound: number[]) => (Array.isArray(h) ? h : bound);
   const down = solution(propagate(prefer.map((p, i) => Math.min(hi[i], Math.max(lo[i], p))), all, true), hi);
-  const up = solution(propagate(prefer.map((p, i) => Math.max(lo[i], Math.min(hi[i], p))), all, false), lo);
+  // raising as far as the ways need, which past the bounds is no solution: a raise reaches only so far
+  const up = solution(propagate(prefer.map((p, i) => Math.max(lo[i], p)), all, false), lo);
   // the groups of points the two solutions move, each taking the one that moves less
   const moved = (i: number) => Math.abs(down[i] - prefer[i]) > ON_GROUND_M || Math.abs(up[i] - prefer[i]) > ON_GROUND_M;
   const parent = g.points.map((_, i) => i);
@@ -588,7 +621,7 @@ function solve(g: Graph, conflicts: Conflict[]): number[] {
     if (moved(i)) {
       const [d, u] = cost.get(root(i)) ?? [0, 0];
       const moves = (x: number) => g.weight[i] * Math.abs(x - prefer[i]) * (x > prefer[i] ? RAISE_COST : 1);
-      cost.set(root(i), [d + moves(down[i]), u + moves(up[i])]);
+      cost.set(root(i), [d + moves(down[i]), u + (up[i] > hi[i] + 1e-6 ? Infinity : moves(up[i]))]);
     }
   });
   return g.points.map((_, i) => {
@@ -743,10 +776,13 @@ function apply(g: Graph, x: number[], spanned: Set<Way>, heightAt: HeightAt): Wa
       span.lines.forEach((l) => done.add(l));
     }
   }
-  for (const { approach, end, nodes } of g.approaches) {
-    if (!done.has(approach.line) && asGiven(nodes) && !g.crossings.some((c) => c.lower === approach.line)) {
-      raiseApproach(added, approach, x[end], heightAt);
-      done.add(approach.line);
+  // every approach of a line, a line between two spans one at each end
+  const approaches = new Map<Way, Graph["approaches"]>();
+  g.approaches.forEach((a) => push(approaches, a.approach.line, a));
+  for (const [line, list] of approaches) {
+    if (!done.has(line) && list.every(({ nodes }) => asGiven(nodes)) && !g.crossings.some((c) => c.lower === line)) {
+      list.forEach(({ approach, end }) => raiseApproach(added, approach, x[end], heightAt));
+      done.add(line);
     }
   }
   const roomAt = new Map<number, number>();

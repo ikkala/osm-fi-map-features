@@ -23,7 +23,7 @@ export interface BridgeLine {
 
 /** The approach is walked this often, and at most this far from the bridge's end (m) */
 const APPROACH_STEP_M = 2;
-const APPROACH_REACH_M = 24;
+export const APPROACH_REACH_M = 24;
 /** The ground has stopped rising steeply where it rises less than this in a step (m) */
 const APPROACH_RISE_M = 0.2;
 /** The hollow's bottom may reach on this far from the bridge's end before the ground starts rising (m) */
