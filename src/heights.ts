@@ -35,6 +35,8 @@ const TOLERANCE_M = 0.02;
 const RAISE_COST = 10;
 /** A track leaving the ground costs this many times more than a road: its grade is gentle, its cut or bank long */
 const TRACK_COST = 10;
+/** A cut's ramp rises EASE_M · d² (m) d meters from its bottom until it has its grade, so that the floor bends gently there */
+const EASE_M = 0.0012;
 /** Propagating the constraints, a point changing more often than this is going round a loop that cannot hold */
 const LOOP_CHANGES = 1000;
 
@@ -147,6 +149,7 @@ export function solveHeights(roads: Road[], rails: Rail[], spans: Span<Way>[], h
       (c.pairs.some(([, low]) => x[low] < graph.ground[low] - ON_GROUND_M) ? cut : raised).add(c.upper.osm);
     }
   }
+  ease(graph, x);
   const added = apply(graph, x, spanned, heightAt);
   for (const piece of added) {
     if (isRoad(piece)) {
@@ -576,6 +579,41 @@ function reachable(g: Graph, conflicts: Conflict[]): void {
       g.crossings.splice(g.crossings.indexOf(c), 1);
       conflicts.push({ at: c.at, what: `${c.lower.osm} under ${c.upper.osm} keeps no room: the ways between them rise ${Math.max(least, 0).toFixed(1)} m` });
     }
+  }
+}
+
+/**
+ * Eases the cuts' ramps out of their bottoms (EASE_M), deepening them a little and reaching on further, at the points
+ * of a way no other way shares (where ways meet, and at its ends, its heights stay as solved, reached at its grade)
+ */
+function ease(g: Graph, x: number[]): void {
+  const shared = new Map<number, number>();
+  for (const { nodes } of g.along.values()) {
+    for (const n of new Set(nodes)) {
+      shared.set(n, (shared.get(n) ?? 0) + 1);
+    }
+  }
+  for (const [way, { nodes, ds }] of g.along) {
+    const grade = gradeOf(way);
+    const below = (k: number) => x[nodes[k]] < g.ground[nodes[k]] - ON_GROUND_M;
+    const bottoms = nodes.map((_, k) => k).filter((k) => below(k) && (k === 0 || x[nodes[k - 1]] >= x[nodes[k]]) && (k === nodes.length - 1 || x[nodes[k + 1]] >= x[nodes[k]]));
+    if (bottoms.length === 0) {
+      continue;
+    }
+    const eased = grade / (2 * EASE_M);
+    const rise = (d: number) => (d < eased ? EASE_M * d * d : EASE_M * eased * eased + grade * (d - eased));
+    // the points that stay as solved: those other ways share, and the way's ends; the ramps still reach them at the grade
+    const held = nodes.map((_, k) => k).filter((k) => k === 0 || k === nodes.length - 1 || (shared.get(nodes[k]) ?? 0) > 1);
+    nodes.forEach((n, k) => {
+      if (held.includes(k) || x[n] > g.ground[n] + ON_GROUND_M) {
+        return;
+      }
+      const reach = Math.max(...held.map((h) => x[nodes[h]] - grade * Math.abs(ds[k] - ds[h])));
+      const floor = Math.max(reach, Math.min(...bottoms.map((b) => x[nodes[b]] + rise(Math.abs(ds[k] - ds[b])))));
+      if (floor < g.ground[n] - ON_GROUND_M) {
+        x[n] = Math.min(x[n], floor);
+      }
+    });
   }
 }
 

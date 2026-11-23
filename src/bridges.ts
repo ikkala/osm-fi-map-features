@@ -67,9 +67,9 @@ export interface Approach<T> {
  * The spans (bridge lines joined end to end), for the heights to be solved over (heights.ts), and the boardwalks'
  * decks. Steps with a count and a way they climb, from the ground to a point of a span, tell its height there
  * (RISER_M a step). An end that no line leads on from but ways indoors do (indoors) goes into a building, at whatever
- * floor, and lands on no ground; so do a junction of three or more bridge lines and an end on another deck (a
- * boardwalk's, another bridge line's inner point). Two bridge lines meeting where a way on the ground leads on (not
- * steps up to them) are two spans landing there. A line through a building (through) from one bridge's end to
+ * floor, and lands on no ground; so does an end on another deck (a boardwalk's, another bridge line's inner point). Two
+ * bridge lines meeting where a way on the ground leads on (not steps up to them) are two spans landing there. A
+ * junction of three or more bridge lines hangs between the spans' other ends, weighted by nearness. A line through a building (through) from one bridge's end to
  * another's carries the span on through it. So does a line above the ground that is no bridge (layer over 0: stairs
  * on a structure, a landing) where steps up to an end of it tell a height more than LIFT_M over the ground there, no
  * line on the ground meets them, and its other end is a dead end or meets a line on the ground no lower than that: a
@@ -225,19 +225,42 @@ export function bridgeSpans<T extends BridgeLine>(
     const leading = (onward.get(key(end)) ?? []).filter((l) => l.deck === undefined);
     return lifting ? [] : leading.flatMap((l) => approach(l, key(l.line[0]) === key(end), heightAt) ?? []);
   };
-  const landing = (end: Point) => {
+  const ground = (end: Point) => {
     const leading = onward.get(key(end)) ?? [];
     const lifting = (byEnd.get(key(end)) ?? []).some((b) => elevated.has(b));
     const through = (atPoint.get(key(end)) ?? []).filter((o) => !spanned(o));
     const free = junction(key(end)) || hosted.has(key(end)) || (indoors(end) && leading.length === 0) || (lifting && through.length === 0);
-    const ground = heightAt(...end);
-    return free || ground === undefined ? undefined : Math.max(ground, ...approachesOf(end).map((a) => a.top));
+    const h = heightAt(...end);
+    return free || h === undefined ? undefined : Math.max(h, ...approachesOf(end).map((a) => a.top));
   };
+  // a junction hangs between the spans' other ends, weighted by nearness, like a stretched net
+  const lengths = spans.map(({ distances }) => distances[distances.length - 1]);
+  const junctions = new Map<string, number>();
+  const heightOf = (p: Point) => (junction(key(p)) ? junctions.get(key(p)) : ground(p));
+  for (let round = 0, moved = Infinity; round < spans.length && moved > 1e-3; round++) {
+    moved = 0;
+    const sums = new Map<string, { sum: number; weight: number }>();
+    spans.forEach(({ points }, i) => {
+      const [a, b] = [points[0].p, points[points.length - 1].p];
+      for (const [k, other] of [[a, b], [b, a]] as const) {
+        const h = heightOf(other);
+        if (junction(key(k)) && key(k) !== key(other) && lengths[i] > 0 && h !== undefined) {
+          const s = sums.get(key(k)) ?? { sum: 0, weight: 0 };
+          sums.set(key(k), { sum: s.sum + h / lengths[i], weight: s.weight + 1 / lengths[i] });
+        }
+      }
+    });
+    for (const [k, { sum, weight }] of sums) {
+      moved = Math.max(moved, Math.abs(sum / weight - (junctions.get(k) ?? Infinity)));
+      junctions.set(k, sum / weight);
+    }
+  }
+  const landing = (end: Point) => heightOf(end);
   return spans.map(({ span, points, distances }) => ({
     lines: span.map(({ bridge }) => bridge),
     points: points.map(({ p }) => p),
     landings: [landing(points[0].p), landing(points[points.length - 1].p)] as const,
-    approaches: [points[0].p, points[points.length - 1].p].flatMap((end) => (landing(end) === undefined ? [] : approachesOf(end).filter((a) => a.length > 0))),
+    approaches: [points[0].p, points[points.length - 1].p].flatMap((end) => (ground(end) === undefined ? [] : approachesOf(end).filter((a) => a.length > 0))),
     told: points.flatMap(({ p, owner }, i) => {
       const h = toldAt(p, owner);
       return h === undefined ? [] : [{ d: distances[i], h }];
