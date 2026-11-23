@@ -103,8 +103,9 @@ test("steps from a bridge down to the ground give the deck its height there, the
   const steps: BridgeLine = { bridge: false, line: [[60, 0], [60, 20]], stepCount: 32, incline: "down" };
   setBridgeDecks([bridge, steps], ground);
   const at = (e: number) => Math.round(deckAt(bridge.line, bridge.deck ?? [], [e, 0]) * 100) / 100;
-  // straight up to the steps' height and down again
-  assert.deepEqual([at(0), at(30), at(60), at(100)], [100, 102.56, 105.12, 100]);
+  // straight up to the crest's curve (e 40 .. 80 here), which rounds it a little under the steps' height
+  assert.deepEqual([at(0), at(30), at(100)], [100, 102.56, 100]);
+  assert.ok(at(60) > 105.12 - 1.1 && at(60) < 105.12);
 });
 
 test("steps drawn up to a bridge count the same, and a height under the line through the others does not bend the deck down", () => {

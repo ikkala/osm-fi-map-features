@@ -20,7 +20,7 @@ const flat = () => 100;
 const near = (a: number, b: number, tolerance = 0.02) => Math.abs(a - b) <= tolerance;
 
 test("a deck with nothing under it runs straight from the ground at one end to the other", () => {
-  const slope = (e: number) => 100 + e / 10;
+  const slope = (e: number) => 100 + Math.min(Math.max(e, 0), 40) / 10;
   const bridge = road("w1", [[0, 0], [40, 0]], { layer: 1, bridge: true });
   const roads = [road("w2", [[-40, 0], [0, 0]]), bridge, road("w3", [[40, 0], [80, 0]])];
   const { conflicts } = solved(roads, [], slope);
@@ -30,7 +30,7 @@ test("a deck with nothing under it runs straight from the ground at one end to t
   assert.deepEqual(conflicts, []);
 });
 
-test("a wide road under a narrow footbridge too low over it keeps to the ground: the deck and its approaches rise", () => {
+test("a road under a footbridge too low over it goes down into a cut: raising a deck the data does not ask for costs more", () => {
   // a 2.5 m footbridge 1 m over the ground, over a 12 m wide primary
   const bridge = road("w1", [[-10, 0], [10, 0]], { kind: "footway", width: 2.5, layer: 1, bridge: true });
   const west = road("w2", [[-100, 0], [-10, 0]], { kind: "footway", width: 2.5 });
@@ -38,19 +38,14 @@ test("a wide road under a narrow footbridge too low over it keeps to the ground:
   const primary = road("w4", [[0, -100], [0, 100]], { kind: "primary", width: 12 });
   const roads = [bridge, west, east, primary];
   const { raised, cut } = solved(roads, [], flat);
-  assert.deepEqual([[...raised], [...cut]], [["w1"], []]);
-  assert.ok(roads.every((r) => r.floor === undefined));
-  // the room people's ways keep under a deck isn't the road's: the deck's underside a road's room over it
-  const deck = defined(bridge.deck);
-  assert.ok(deckAt(bridge.line, deck, [0, 0]) >= 100 + MIN_CLEARANCE_M.vehicles + DECK_THICKNESS_M - 0.02);
-  // the approaches down at people's grade to the ground
-  const ramps = roads.filter((r) => r.kind === "footway" && !r.bridge && r.deck);
-  assert.equal(ramps.length, 2);
-  for (const ramp of ramps) {
-    const heights = defined(ramp.deck);
-    const length = Math.hypot(ramp.line[0][0] - ramp.line[ramp.line.length - 1][0], ramp.line[0][1] - ramp.line[ramp.line.length - 1][1]);
-    assert.ok(near(Math.abs(heights[0] - heights[heights.length - 1]) / length, GRADE.people, 0.005));
-  }
+  assert.deepEqual([[...raised], [...cut]], [[], ["w1"]]);
+  assert.ok(defined(bridge.deck).every((h) => near(h, 100)));
+  // the cut: a road's room and the deck under the deck's top, its ramps at vehicles' grade
+  const floor = roads.find((r) => r.kind === "primary" && r.floor);
+  assert.ok(floor?.floor && near(Math.min(...floor.floor), 100 - DECK_THICKNESS_M - MIN_CLEARANCE_M.vehicles));
+  const ramp = defined(floor?.floor);
+  const length = Math.hypot(floor.line[0][0] - floor.line[floor.line.length - 1][0], floor.line[0][1] - floor.line[floor.line.length - 1][1]);
+  assert.ok(length >= (2 * (DECK_THICKNESS_M + MIN_CLEARANCE_M.vehicles)) / GRADE.vehicles && ramp.length > 2);
 });
 
 test("a narrow path under a railway's bridge too low over it goes down into a cut, the railway staying as it is", () => {
@@ -97,7 +92,9 @@ test("steps telling a deck's height hold it there", () => {
   const steps = road("w4", [[20, 0], [20, 10]], { kind: "steps", width: 2, stepCount: 25, incline: "down" });
   const roads = [road("w2", [[-40, 0], [0, 0]]), bridge, road("w3", [[40, 0], [80, 0]]), steps];
   solved(roads, [], flat);
-  assert.ok(near(deckAt(bridge.line, defined(bridge.deck), [20, 0]), 104));
+  // a little under it, the crest rounded
+  const top = deckAt(bridge.line, defined(bridge.deck), [20, 0]);
+  assert.ok(top >= 103 - 0.01 && top <= 104);
 });
 
 test("a railway under a deck gets its bed's ceiling there", () => {
@@ -113,14 +110,15 @@ test("a railway under a deck gets its bed's ceiling there", () => {
 });
 
 test("where the constraints conflict the softest gives way, and the conflict is told with its place", () => {
-  // steps hold the deck 2 m over a road tagged with 4.5 m of room: the road cannot keep to the ground
-  const bridge = road("w1", [[-20, 0], [0, 0], [20, 0]], { layer: 1, bridge: true });
-  const steps = road("w5", [[0, 0], [0, 10]], { kind: "steps", width: 2, stepCount: 12, incline: "down", layer: 1 });
-  const tagged = road("w4", [[5, -60], [5, 60]], { kind: "service", width: 4, clearance: 4.5 });
-  const roads = [road("w2", [[-60, 0], [-20, 0]]), bridge, road("w3", [[20, 0], [60, 0]]), steps, tagged];
+  // a short bridge between two ways whose decks hold its ends at 100, over a road tagged with 4.5 m of room: the
+  // deck cannot rise, and the road cannot keep to the ground
+  const bridge = road("w1", [[-5, 0], [5, 0]], { layer: 1, bridge: true });
+  const held = [road("w2", [[-30, 0], [-5, 0]], { deck: [100, 100] }), road("w3", [[5, 0], [30, 0]], { deck: [100, 100] })];
+  const tagged = road("w4", [[0, -60], [0, 60]], { kind: "service", width: 4, clearance: 4.5 });
+  const roads = [...held, bridge, tagged];
   const { conflicts, cut } = solved(roads, [], flat);
   assert.equal(conflicts.length, 1);
   assert.match(conflicts[0].what, /w4 under w1/);
-  assert.ok(near(conflicts[0].at[0], 5) && near(conflicts[0].at[1], 0));
+  assert.ok(near(conflicts[0].at[0], 0) && near(conflicts[0].at[1], 0));
   assert.deepEqual([...cut], ["w1"]);
 });
