@@ -51,7 +51,7 @@ test("a road under a footbridge too low over it goes down into a cut: raising a 
 test("a narrow path under a railway's bridge too low over it goes down into a cut, the railway staying as it is", () => {
   const railway: Rail = { osm: "w1", kind: "rail", layer: 1, bridge: true, tunnel: false, line: [[-15, 0], [15, 0]] };
   const rails: Rail[] = [railway, { osm: "w2", kind: "rail", layer: 0, bridge: false, tunnel: false, line: [[-300, 0], [-15, 0]] }, { osm: "w3", kind: "rail", layer: 0, bridge: false, tunnel: false, line: [[15, 0], [300, 0]] }];
-  const path = road("w4", [[0, -60], [0, 60]], { kind: "footway", width: 2 });
+  const path = road("w4", [[0, -100], [0, 100]], { kind: "footway", width: 2 });
   const roads = [path];
   const { raised, cut } = solved(roads, rails, flat);
   assert.deepEqual([[...raised], [...cut]], [[], ["w1"]]);
