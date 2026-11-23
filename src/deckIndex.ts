@@ -3,7 +3,7 @@
 // and DECK_EDGE_M past its sides (ways.ts); an outline's deck is its pieces as built (setOutlineDecks: triangles with
 // the deck's height at their corners), or, before those, the nearest bridge way's in it.
 import { deckAt } from "./bridges.ts";
-import { distanceToSegment, grownRect, indexOwnBoxes, nearestOnLine, pointInPolygon, type Point, type Rect } from "./geometry.ts";
+import { distanceToSegment, grownRect, indexOwnBoxes, inRect, nearestOnLine, pointInPolygon, type Point, type Rect } from "./geometry.ts";
 import { bounds, type BridgeDeck, type BridgeOutline } from "./osm.ts";
 import { DECK_EDGE_M, LID_EDGE_M, widthOf, type Way } from "./ways.ts";
 import { inTunnel, isBridge } from "./profile.ts";
@@ -157,7 +157,7 @@ export class DeckIndex {
     let nearest: { d: number; deck: number; osm: string; past: boolean; room?: number } | undefined;
     for (const index of this.#nearSpans({ minX: e, minY: n, maxX: e, maxY: n })) {
       const span = this.#spans[index];
-      if (span.layer <= layer || span.deck.length === 0 || !inside(grownRect(span.box, OUTLINE_REACH_M), p)) {
+      if (span.layer <= layer || span.deck.length === 0 || !inRect(p, grownRect(span.box, OUTLINE_REACH_M))) {
         continue;
       }
       const last = span.line.length - 2;
@@ -182,7 +182,7 @@ export class DeckIndex {
     if (!nearest || nearest.d > OUTLINE_REACH_M) {
       return undefined;
     }
-    return within ?? (this.#outlines.some(({ polygon, box }) => inside(box, p) && pointInPolygon(p, polygon)) ? { deck: nearest.deck, osm: nearest.osm } : undefined);
+    return within ?? (this.#outlines.some(({ polygon, box }) => inRect(p, box) && pointInPolygon(p, polygon)) ? { deck: nearest.deck, osm: nearest.osm } : undefined);
   }
 
   /** Whether a point is under a bridge: within a bridge way's deck, or in an outline with a bridge way in it */
@@ -191,8 +191,8 @@ export class DeckIndex {
     return (
       this.#nearSpans({ minX: e, minY: n, maxX: e, maxY: n }).some((index) => {
         const { line, box, half } = this.#spans[index];
-        return inside(grownRect(box, half), p) && line.some((a, i) => i + 1 < line.length && distanceToSegment(p, a, line[i + 1]) <= half);
-      }) || this.#outlines.some(({ polygon, box, bridged }) => bridged && inside(box, p) && pointInPolygon(p, polygon))
+        return inRect(p, grownRect(box, half)) && line.some((a, i) => i + 1 < line.length && distanceToSegment(p, a, line[i + 1]) <= half);
+      }) || this.#outlines.some(({ polygon, box, bridged }) => bridged && inRect(p, box) && pointInPolygon(p, polygon))
     );
   }
 
@@ -221,8 +221,4 @@ export class DeckIndex {
     }
     return lowest;
   }
-}
-
-function inside(box: Rect, [e, n]: Point): boolean {
-  return e >= box.minX && e <= box.maxX && n >= box.minY && n <= box.maxY;
 }
