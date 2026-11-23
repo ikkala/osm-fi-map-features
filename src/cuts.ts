@@ -6,7 +6,7 @@ import { openPassages } from "./passages.ts";
 import { deckAt } from "./bridges.ts";
 import { crossing, type Point } from "./geometry.ts";
 import { inTunnel, isBridge, profileOf } from "./profile.ts";
-import { LEAST_CLEARANCE_M, LID_EDGE_M, LID_THICKNESS_M, MIN_CLEARANCE_M, userOf, widthOf, type Way } from "./ways.ts";
+import { LID_EDGE_M, LID_THICKNESS_M, MIN_CLEARANCE_M, userOf, widthOf, type Way } from "./ways.ts";
 
 /** The ground beside a tunnel is looked for this far out on both sides, this often (m) */
 const SIDE_REACH_M = 25;
@@ -65,7 +65,7 @@ export function coverCutTunnels(features: MapFeatures, heightAt: (e: number, n: 
 }
 
 /** The rims of the cut beside p, lower first: walking out on both sides, where the ground stops rising after MIN_CUT_M, else the highest ground */
-function rims(p: Point, along: Point, heightAt: (e: number, n: number) => number | undefined): [number, number] {
+export function rims(p: Point, along: Point, heightAt: (e: number, n: number) => number | undefined): [number, number] {
   const [dx, dy] = along;
   const [nx, ny] = [-dy, dx];
   const floor = heightAt(...p) ?? -Infinity;
@@ -88,7 +88,7 @@ function rims(p: Point, along: Point, heightAt: (e: number, n: number) => number
 }
 
 /** The way a line goes from a to c, as a unit vector */
-function direction(a: Point, c: Point): Point {
+export function direction(a: Point, c: Point): Point {
   const length = Math.hypot(c[0] - a[0], c[1] - a[1]);
   return length > 0 ? [(c[0] - a[0]) / length, (c[1] - a[1]) / length] : [1, 0];
 }
@@ -188,51 +188,6 @@ function besideCut(
     floor.push(deckAt(near.way.line, near.way.floor, p));
   }
   return { lid, floor };
-}
-
-/**
- * Fits the lids of tunnels in cuts to the decks of the bridges over them, which run from the ground at their ends:
- * a lid at the lower rim or at the clearance over the floor stood over them or under them. A lid point goes to the
- * lowest deck crossing the line beside it, a deck over the lid no higher than the cut's higher rim where it crosses,
- * and at least its users' LEAST_CLEARANCE_M over its surface. Returns how many lids were moved.
- */
-export function fitLidsToDecks(ways: Way[], heightAt: (e: number, n: number) => number | undefined): number {
-  const decks = ways.filter((w) => isBridge(w) && w.deck && w.line.length >= 2);
-  let count = 0;
-  for (const way of ways) {
-    const { lid, floor } = way;
-    if (!lid || !floor) {
-      continue;
-    }
-    const room = LEAST_CLEARANCE_M[userOf(way)];
-    const width = widthOf(way);
-    // the lowest deck crossing the line beside each point
-    const lowest = lid.map(() => Infinity);
-    for (let i = 0; i + 1 < way.line.length; i++) {
-      for (const bridge of decks) {
-        for (let k = 0; k + 1 < bridge.line.length; k++) {
-          const [a, c] = [bridge.line[k], bridge.line[k + 1]];
-          const hit = crossing(a, c, way.line[i], way.line[i + 1], width);
-          if (hit && bridge.deck) {
-            const deck = bridge.deck[k] + (bridge.deck[k + 1] - bridge.deck[k]) * hit.at;
-            const p: Point = [a[0] + (c[0] - a[0]) * hit.at, a[1] + (c[1] - a[1]) * hit.at];
-            const top = deckAt(way.line, lid, p);
-            const h = deck <= top ? deck : Math.min(deck, Math.max(top, rims(p, direction(way.line[i], way.line[i + 1]), heightAt)[1]));
-            lowest[i] = Math.min(lowest[i], h);
-            lowest[i + 1] = Math.min(lowest[i + 1], h);
-          }
-        }
-      }
-    }
-    // the room is over the way's surface: a deck in the cut (a boardwalk) where it has one, else the floor
-    const surface = (j: number) => Math.max(floor[j], way.deck?.[j] ?? -Infinity);
-    const fitted = lid.map((h, j) => (lowest[j] === Infinity ? h : Math.max(lowest[j], surface(j) + room + LID_THICKNESS_M)));
-    if (fitted.some((h, i) => h !== lid[i])) {
-      way.lid = fitted;
-      count++;
-    }
-  }
-  return count;
 }
 
 /** The nearest point of a line to p, and how far it is */

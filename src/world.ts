@@ -19,7 +19,7 @@ import { bicycleParkingQuery, parseBicycleParking } from "./bicycleParking.ts";
 import type { Logger } from "./builder.ts";
 import { businessQuery, parseBusinesses, placeBusinesses } from "./businesses.ts";
 import type { SourceCache } from "./cache.ts";
-import { coverCutTunnels, fitLidsToDecks } from "./cuts.ts";
+import { coverCutTunnels } from "./cuts.ts";
 import { toTm35fin } from "./elevation.ts";
 import { assignEntrances, entranceQuery, guessEntrances, parseEntrances } from "./entrances.ts";
 import { flightSteps, stepAtFlights, type FlightStep } from "./flights.ts";
@@ -48,9 +48,9 @@ import { applyRoofTops, fetchRoofTops, measurable, type RoofTopSource } from "./
 import { dropStepsInParts, setStaircaseDecks } from "./stairs.ts";
 import { placeStreetNodes } from "./streets.ts";
 import { setTrackBeds } from "./trackbeds.ts";
-import { solveHeights } from "./heights.ts";
+import { fitLids, solveFloors, solveHeights, type KnownFloor } from "./heights.ts";
 import { fetchTreeRegister, type RegisterTree, type TreeRegisterSource } from "./treeRegister.ts";
-import { fitRoomsUnderDecks, openPortals, portalWallsAt, raiseToWalls, setTunnelFloors, setTunnelRooms, uncoverAtGrade } from "./tunnels.ts";
+import { fitRoomsUnderDecks, openPortals, portalWallsAt, raiseToWalls, rampsOut, setTunnelRooms, tunnelNetwork, uncoverAtGrade } from "./tunnels.ts";
 import { parseWaterways, setWaterLevels, waterwayQuery, type WaterLevels } from "./waterways.ts";
 import { GRADE, isRoad, userOf, type Way } from "./ways.ts";
 import { assignWindows } from "./windows.ts";
@@ -192,20 +192,22 @@ export function spanStage(world: OsmWorld, covered: Covered, logger: Logger): Sp
   return { ground, ceiling: solved.ceiling };
 }
 
-export function tunnelStage(world: OsmWorld, spanned: Spanned, knownFloors: { p: Point; floor: number; name?: string }[], logger: Logger): Tunnelled {
+export function tunnelStage(world: OsmWorld, spanned: Spanned, knownFloors: KnownFloor[], logger: Logger): Tunnelled {
   const { features, bridgeOutlines, levels } = world;
   const { ground } = spanned;
   const heightAt = ground.at("flights");
   const decks = new DeckIndex([...features.roads, ...features.rails], bridgeOutlines);
-  const tunnels = setTunnelFloors(features, heightAt, levels, (p) => decks.under(p), knownFloors, (p, layer) => decks.over(p, layer));
-  logger.log(`${tunnels.floors} tunnel ways under hills and lakes get floors, ${tunnels.ramps} ways out of their portals ramps, ${tunnels.walls.length} stretches of ground raised over portals`);
+  const network = tunnelNetwork(features, heightAt, levels);
+  const solved = solveFloors(features, network, (p) => decks.under(p), knownFloors, (p, layer) => decks.over(p, layer));
+  const ramps = rampsOut(features.roads, network) + rampsOut(features.rails, network);
+  logger.log(`${solved.floors} tunnel ways under hills and lakes get floors, ${ramps} ways out of their portals ramps, ${network.walls.length} stretches of ground raised over portals`);
   if (knownFloors.length > 0) {
-    logger.log(`${tunnels.known} of ${knownFloors.length} known tunnel floors on a tunnel`);
+    logger.log(`${solved.known} of ${knownFloors.length} known tunnel floors on a tunnel`);
   }
-  const opened = openPortals(features.buildings, tunnels.basements, features.roads, heightAt);
-  logger.log(`${tunnels.basements.length} tunnel ways go down into basements from portals in buildings, opening ${opened} walls`);
+  const opened = openPortals(features.buildings, solved.basements, features.roads, heightAt);
+  logger.log(`${solved.basements.length} tunnel ways go down into basements from portals in buildings, opening ${opened} walls`);
   // from here on, and in the tiles' heights, the ground over the tunnels' ends is raised to their portals' walls
-  const wallsAt = portalWallsAt(tunnels.walls);
+  const wallsAt = portalWallsAt(network.walls);
   ground.lay("portals", (below) => raiseToWalls(below, wallsAt));
   return { ground, ceiling: spanned.ceiling };
 }
@@ -234,7 +236,7 @@ export function deckStage(world: OsmWorld, tunnelled: Tunnelled, logger: Logger)
   }
   features.bridgeDecks = outlined.decks;
   logger.log(`${bridgeOutlines.length} bridge outlines, ${new Set(outlined.decks.map((d) => d.osm)).size} with decks for the ${outlined.ways} ways on them`);
-  logger.log(`${fitLidsToDecks([...features.roads, ...features.rails], heightAt)} lids fitted to the decks over them`);
+  logger.log(`${fitLids([...features.roads, ...features.rails], heightAt)} lids fitted to the decks over them`);
   // ways carried through buildings on a span open their walls from the deck up
   const carried = features.roads.filter((r) => r.deck && !isBridge(r) && throughBuildings(r));
   raisePassages(features.buildings, carried);

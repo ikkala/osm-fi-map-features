@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bridgeSpans, deckAt } from "./bridges.ts";
 import type { Point } from "./geometry.ts";
-import { solveHeights } from "./heights.ts";
+import { fitLids, solveHeights } from "./heights.ts";
 import type { Rail, Road } from "./osm.ts";
 import { defined } from "./testing.ts";
-import { DECK_THICKNESS_M, GRADE, LEAST_CLEARANCE_M, MIN_CLEARANCE_M } from "./ways.ts";
+import { DECK_THICKNESS_M, GRADE, LEAST_CLEARANCE_M, LID_THICKNESS_M, MIN_CLEARANCE_M } from "./ways.ts";
 
 function road(osm: string, line: Point[], extra: Partial<Road> = {}): Road {
   return { osm, kind: "residential", width: 6, layer: 0, bridge: false, tunnel: false, line, ...extra };
@@ -172,4 +172,39 @@ test("ways of one user meeting away from the deck go down into the cut together"
   const floors = roads.filter((r) => r.kind === "primary" && r.floor).flatMap((r) => defined(r.floor));
   assert.ok(near(Math.min(...floors), 104 - DECK_THICKNESS_M - MIN_CLEARANCE_M.vehicles));
   assert.ok(roads.some((r) => r.kind === "primary_link" && r.floor));
+});
+
+
+test("a lid comes down to the deck of a bridge over it, keeping its users' least room under it", () => {
+  const underpass = road("w1", [[0, 0], [20, 0]], { kind: "cycleway", width: 2.5, layer: -1, tunnel: true, lid: [105.3, 105.3], floor: [100.8, 100.8] });
+  const street = road("w2", [[10, -5], [10, 5]], { bridge: true, deck: [104.5, 104.5] });
+  const low = road("w3", [[0, 10], [20, 10]], { kind: "footway", width: 2.5, layer: -1, tunnel: true, lid: [105.3, 105.3], floor: [100.8, 100.8] });
+  const lowStreet = road("w4", [[10, 5], [10, 15]], { bridge: true, deck: [102, 102] });
+  assert.equal(fitLids([underpass, street, low, lowStreet], () => 105.3), 2);
+  assert.deepEqual(underpass.lid, [104.5, 104.5]);
+  // no lower than people's least room and the lid over the floor
+  const least = 100.8 + LEAST_CLEARANCE_M.people + LID_THICKNESS_M;
+  assert.deepEqual(low.lid, [least, least]);
+});
+
+test("a lid keeps the room over a boardwalk's deck in the cut, not over the floor under it", () => {
+  const boardwalk = road("w1", [[0, 0], [20, 0]], { kind: "path", width: 1.5, layer: -1, bridge: true, tunnel: true, deck: [101.1, 101.1], lid: [105.3, 105.3], floor: [100.8, 100.8] });
+  const lowStreet = road("w2", [[10, -5], [10, 5]], { bridge: true, deck: [102, 102] });
+  assert.equal(fitLids([boardwalk, lowStreet], () => 105.3), 1);
+  const least = 101.1 + LEAST_CLEARANCE_M.people + LID_THICKNESS_M;
+  assert.deepEqual(boardwalk.lid, [least, least]);
+});
+
+test("a lid at the lower rim rises to the deck over it, no higher than the higher rim", () => {
+  // the cut's bottom at 95 within 4 m of n = 0 and n = 20, its rims at 101 south of n = 0 and 102 elsewhere; west of
+  // the portals at e = 12 all at 95, so the rims are where the decks cross, not at the line's ends
+  const rims = (e: number, n: number) => (e < 12 || Math.abs(n) <= 4 || Math.abs(n - 20) <= 4 ? 95 : n < 0 ? 101 : 102);
+  const tram: Rail = { osm: "w1", kind: "light_rail", layer: -1, bridge: false, tunnel: true, line: [[10, 0], [30, 0], [50, 0]], lid: [101, 101, 101], floor: [95, 95, 95] };
+  const railway: Rail = { osm: "w2", kind: "rail", layer: 0, bridge: true, tunnel: false, line: [[20, -10], [20, 10]], deck: [101.6, 101.4] };
+  const high: Rail = { osm: "w3", kind: "light_rail", layer: -1, bridge: false, tunnel: true, line: [[10, 20], [50, 20]], lid: [101, 101], floor: [95, 95] };
+  const footbridge = road("w4", [[30, 10], [30, 30]], { kind: "footway", width: 2.5, bridge: true, deck: [108, 108] });
+  assert.equal(fitLids([footbridge, tram, railway, high], rims), 2);
+  // at the deck where it crosses; the last point has no deck beside it
+  assert.deepEqual(tram.lid, [101.5, 101.5, 101]);
+  assert.deepEqual(high.lid, [102, 102]);
 });
