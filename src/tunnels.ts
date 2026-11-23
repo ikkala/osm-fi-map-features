@@ -326,6 +326,17 @@ export interface TunnelNetwork {
  */
 export function tunnelNetwork(features: MapFeatures, modelAt: (e: number, n: number) => number | undefined, levels: ReadonlyMap<Way, number[]> = new Map()): TunnelNetwork {
   const tunnels: Way[] = [...features.roads, ...features.rails].filter((w) => profileOf(w).kind === "bored" && w.line.length >= 2);
+  const { nodes, through } = linkPoints(tunnels, levels);
+  findPortals(features, tunnels, nodes, modelAt, levels);
+  findHouses(features.buildings, nodes);
+  fitCarParks(tunnels, nodes, through);
+  const walls = portalWalls(features.roads, tunnels, nodes, modelAt);
+  const heightAt = raiseToWalls(modelAt, portalWallsAt(walls));
+  return { tunnels, nodes, through, walls, heightAt };
+}
+
+/** The tunnels' points, their lines densified: their neighbours, the depth and the room's reach the ways through each need, and those ways */
+function linkPoints(tunnels: Way[], levels: ReadonlyMap<Way, number[]>): { nodes: Map<string, TunnelNode>; through: Map<string, Way[]> } {
   const key = pointKey;
   const nodes = new Map<string, TunnelNode>();
   // the ways through each point, for its depth again once the car parks' rooms are set
@@ -353,8 +364,16 @@ export function tunnelNetwork(features: MapFeatures, modelAt: (e: number, n: num
       nodes.set(key(p), node);
     });
   }
+  return { nodes, through };
+}
 
-  // portals: the tunnels' free ends where other ways lead on
+/**
+ * The portals: the tunnels' free ends where other ways lead on, at the lowest ground there, but for ways on another
+ * storey; stairs' feet, the portals of a tunnel with no other way out; and the points where stairs leave a tunnel
+ * going on past them
+ */
+function findPortals(features: MapFeatures, tunnels: Way[], nodes: Map<string, TunnelNode>, modelAt: (e: number, n: number) => number | undefined, levels: ReadonlyMap<Way, number[]>): void {
+  const key = pointKey;
   const inTunnels = new Set(tunnels);
   // the other ways by their ends, to look on past a short way out of a portal
   const byEnd = new Map<string, Way[]>();
@@ -417,8 +436,11 @@ export function tunnelNetwork(features: MapFeatures, modelAt: (e: number, n: num
       node.portal = undefined;
     }
   }
-  const grounded = features.buildings.filter((b) => b.shelter === undefined && b.minHeight === 0).map((b) => ({ b, box: bounds(b.polygon.outer) }));
-  // the points under a building or in its wall, and the portals in one that the tunnel goes in under from
+}
+
+/** The points under a building or in its wall, and the portals in one that the tunnel goes in under from */
+function findHouses(buildings: Building[], nodes: Map<string, TunnelNode>): void {
+  const grounded = buildings.filter((b) => b.shelter === undefined && b.minHeight === 0).map((b) => ({ b, box: bounds(b.polygon.outer) }));
   for (const node of nodes.values()) {
     const [e, n] = node.p;
     const inward = node.next.map((next) => nodes.get(next.key)?.p).filter((p) => p !== undefined);
@@ -433,11 +455,15 @@ export function tunnelNetwork(features: MapFeatures, modelAt: (e: number, n: num
     node.underHouse = houses.length > 0;
     node.inBuilding = node.portal !== undefined && !node.stairs && houses.some(({ b }) => inward.some((p) => pointInPolygon(p, b.polygon)));
   }
+}
 
-  // a car park under a building: the tunnels going down into it from a portal in a building, when no road but a
-  // service way leads in among them, are as low as a car park, and their floors need that much less depth; a
-  // service way of it with lanes (a ramp with a lane each way) is as wide as they are, where its width is its kind's,
-  // one lane's, not OSM's
+/**
+ * A car park under a building: the tunnels going down into it from a portal in a building, when no road but a
+ * service way leads in among them, are as low as a car park, and their floors need that much less depth; a
+ * service way of it with lanes (a ramp with a lane each way) is as wide as they are, where its width is its kind's,
+ * one lane's, not OSM's
+ */
+function fitCarParks(tunnels: Way[], nodes: Map<string, TunnelNode>, through: Map<string, Way[]>): void {
   for (const group of meetingGroups(tunnels)) {
     const roads = group.ways.filter(isRoad);
     const vehicles = roads.filter((r) => !WALKWAYS.has(r.kind));
@@ -466,8 +492,10 @@ export function tunnelNetwork(features: MapFeatures, modelAt: (e: number, n: num
       }
     }
   }
+}
 
-  // the portals' walls: from here on the ground over a tunnel's end is no lower than the ground in from it
+/** The portals' walls: from here on the ground over a tunnel's end is no lower than the ground in from it */
+function portalWalls(roads: Road[], tunnels: Way[], nodes: Map<string, TunnelNode>, modelAt: (e: number, n: number) => number | undefined): PortalWall[] {
   const walls: PortalWall[] = [];
   for (const [k, node] of nodes) {
     if (node.portal !== undefined && !node.stairs) {
@@ -478,9 +506,8 @@ export function tunnelNetwork(features: MapFeatures, modelAt: (e: number, n: num
       }
     }
   }
-  walls.push(...levelWaysOver(features.roads, tunnels, walls, modelAt));
-  const heightAt = raiseToWalls(modelAt, portalWallsAt(walls));
-  return { tunnels, nodes, through, walls, heightAt };
+  walls.push(...levelWaysOver(roads, tunnels, walls, modelAt));
+  return walls;
 }
 
 /** The room over a tunnel's floor (m): its users' clearance, lower where `setTunnelRooms` set a road's */
