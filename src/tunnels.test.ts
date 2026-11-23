@@ -674,7 +674,7 @@ test("a tunnel's floor does not depend on tunnels crossing elsewhere: each group
   assert.deepEqual(floors(false), floors(true));
 });
 
-test("a ramp down from a portal in a building goes down as the cover eases in under the house, as from a portal in the open", () => {
+test("a ramp in from a portal in a building is not held under the ground under the house, its cover; from a portal in the open it goes down as the cover eases in", () => {
   // a 25 m ramp down from a street at 100 on level ground, to a dead end where a corridor goes on
   const floors = (building: "over" | "small" | "none") => {
     const ramp = road("w1", [[0, 0], [25, 0]], { kind: "service", width: 4, tunnel: true, layer: -1 });
@@ -691,9 +691,8 @@ test("a ramp down from a portal in a building goes down as the cover eases in un
     return { grades: floor.slice(1).map((f, i) => (floor[i] - f) / (along[i + 1] - along[i])), basements: basements.map((w) => w.osm) };
   };
   const steady = floors("over");
-  // down as a car park's room, roof and cover ease in under the house, at its end 25 m in
-  const depth = easedDepth(COVER_M + ROOF_M + CAR_PARK_CLEARANCE_M, 25);
-  assert.ok(Math.abs(steady.grades.reduce((sum, g) => sum + g * (25 / steady.grades.length), 0) - depth) < 0.01);
+  // level with its portal under the house
+  assert.ok(steady.grades.every((g) => Math.abs(g) < 1e-6), `${steady.grades}`);
   // they go down into a basement, the corridor on from the ramp too
   assert.deepEqual(steady.basements, ["w1", "w2"]);
   // in the open the same, for a road's room

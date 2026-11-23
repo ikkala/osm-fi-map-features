@@ -1132,15 +1132,13 @@ function besideOn(way: Way, p: Point, reach: number, nodes: Map<string, TunnelNo
  * The cover: deep enough under the ground for the room and roof here and halfway to the neighbours, eased in from
  * the portals, whose walls the elevation model smooths into slopes, on one curve from level at the portal that bends
  * no more than MAX_BEND_M and is no steeper than TUNNEL_GRADE; where it cannot be met by a portal, the roof is a lid
- * over a cut; from a portal in a building only under a building (the model leaves buildings out, and beyond its walls
- * the ground over the tunnel is the open ground). Under water deeper by its depth and a bed over the roof, across the
- * room's width too, as a water's surface falls across it where it flows
+ * over a cut. Under a building there is none: the building is the cover (underFootings keeps the room under its walls),
+ * and a portal in one eases in no cover. Under water deeper by its depth and a bed over the roof,
+ * across the room's width too, as a water's surface falls across it where it flows
  */
 function covers(features: MapFeatures, network: TunnelNetwork, underBridge: (p: Point) => boolean): [string, number][] {
   const { nodes, heightAt } = network;
-  const portalsOf = (inBuilding: boolean): [string, number][] =>
-    [...nodes].filter(([, node]) => node.portal !== undefined && !node.stairs && (node.inBuilding === true) === inBuilding).map(([k]) => [k, 0]);
-  const [fromOpen, fromHouse] = [false, true].map((inBuilding) => spread(nodes, portalsOf(inBuilding), (length) => length));
+  const fromPortals = spread(nodes, [...nodes].filter(([, node]) => node.portal !== undefined && !node.stairs && !node.inBuilding).map(([k]) => [k, 0]), (length) => length);
   const waters = features.areas.filter((a) => a.kind === "water").map((a) => ({ polygon: a.polygon, box: bounds(a.polygon.outer) }));
   const inWater = ([e, n]: Point) => waters.some(({ polygon, box }) => e >= box.minX && e <= box.maxX && n >= box.minY && n <= box.maxY && pointInPolygon([e, n], polygon));
   const cover: [string, number][] = [];
@@ -1149,9 +1147,8 @@ function covers(features: MapFeatures, network: TunnelNetwork, underBridge: (p: 
     const wet = [...around, ...acrossRoom(nodes, node)].filter(inWater);
     // the model has no ground under a bridge: the tunnel there only has to fit under its deck
     const ground = [...around.filter((p) => !underBridge(p)), ...wet].map((p) => heightAt(...p)).filter((h) => h !== undefined);
-    if (ground.length > 0) {
-      const d = Math.min(fromOpen.get(k) ?? Infinity, node.house === undefined ? Infinity : (fromHouse.get(k) ?? Infinity));
-      cover.push([k, Math.min(...ground) - easedDepth(node.depth, d) - (wet.length > 0 ? WATER_DEPTH_M + BED_M : 0)]);
+    if (ground.length > 0 && node.house === undefined) {
+      cover.push([k, Math.min(...ground) - easedDepth(node.depth, fromPortals.get(k) ?? Infinity) - (wet.length > 0 ? WATER_DEPTH_M + BED_M : 0)]);
     }
   }
   return cover;
