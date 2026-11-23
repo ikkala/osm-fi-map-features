@@ -32,22 +32,16 @@ export const ROOF_M = 1;
  */
 export const CLEARANCE_M: Readonly<Record<WayUser, number>> = { people: 3, vehicles: 4.8, trams: 6, trains: 6 };
 /**
- * The least room (m) a way keeps under a cover that the data fixes: under a bridge's deck (the way goes down into a
- * cut for it), under a cut's lid (at its rim, or fitted to the decks over it), and a tram's bed under a deck. Room
+ * The room (m) a way keeps under a cover that the data fixes: under a bridge's deck (the deck rising or the way going
+ * down, heights.ts), under a cut's lid (at its rim, or fitted to the decks over it), and a tram's bed under a deck. Room
  * for the users' tallest vehicles: a lorry, a tram, a train with its overhead line.
  */
 export const MIN_CLEARANCE_M: Readonly<Record<WayUser, number>> = { people: 2.7, vehicles: 4.2, trams: 4, trains: 5.5 };
 /**
- * The room (m) a way keeps under a cut's lid fitted down to the decks over it: a person's, a bus's, a tram's, a
- * train's
+ * The room (m) a way keeps where its room cannot be had otherwise: under a cut's lid fitted down to the decks over it,
+ * and under a deck where the heights conflict (heights.ts): a person's, a bus's, a tram's, a train's
  */
 export const LEAST_CLEARANCE_M: Readonly<Record<WayUser, number>> = { people: 2.2, vehicles: 3.5, trams: MIN_CLEARANCE_M.trams, trains: 4.8 };
-/**
- * A tramway goes down into a cut under a deck where the deck leaves it less than this (m), more than its least room:
- * tracks side by side under one deck go down together only where each needs to, and with the least room one would
- * stay up beside the other's cut
- */
-export const TRAM_CUT_CLEARANCE_M = 4.7;
 /** A way's ramps (up to a bridge's deck, down into a cut under one) run no steeper than this (rise over run) */
 export const GRADE: Readonly<Record<WayUser, number>> = { people: 0.08, vehicles: 0.06, trams: 0.03, trains: 0.03 };
 /** A bored tunnel's floor, which the ways of its network share, rises or falls no steeper than this */
