@@ -13,7 +13,7 @@ import { bareUnderBridges } from "./bareGround.ts";
 import { DeckIndex } from "./deckIndex.ts";
 import { inheritFromOutlines } from "./buildingParts.ts";
 import { buildingSteps } from "./buildingSteps.ts";
-import { setBridgeDecks } from "./bridges.ts";
+import { bridgeSpans } from "./bridges.ts";
 import { setOutlineDecks, standOnDecks } from "./decks.ts";
 import { bicycleParkingQuery, parseBicycleParking } from "./bicycleParking.ts";
 import type { Logger } from "./builder.ts";
@@ -48,9 +48,9 @@ import { applyRoofTops, fetchRoofTops, measurable, type RoofTopSource } from "./
 import { dropStepsInParts, setStaircaseDecks } from "./stairs.ts";
 import { placeStreetNodes } from "./streets.ts";
 import { setTrackBeds } from "./trackbeds.ts";
+import { solveHeights } from "./heights.ts";
 import { fetchTreeRegister, type RegisterTree, type TreeRegisterSource } from "./treeRegister.ts";
 import { fitRoomsUnderDecks, openPortals, portalWallsAt, raiseToWalls, setTunnelFloors, setTunnelRooms, uncoverAtGrade } from "./tunnels.ts";
-import { leastDecks, lowerUnderBridges, tramBedCeiling } from "./underbridges.ts";
 import { parseWaterways, setWaterLevels, waterwayQuery, type WaterLevels } from "./waterways.ts";
 import { GRADE, isRoad, userOf, type Way } from "./ways.ts";
 import { assignWindows } from "./windows.ts";
@@ -143,6 +143,8 @@ export function steppedGround(world: OsmWorld, ground: Ground, logger: Logger): 
 /** The tunnels with their floors, and the ground raised over their ends to their portals' walls (its portals layer) */
 export interface Tunnelled {
   ground: Ground;
+  /** The highest the railways' beds may be under the decks (Spanned) */
+  ceiling: (p: Point, layer: number) => number | undefined;
 }
 
 /**
@@ -165,36 +167,29 @@ export function coverStage(world: OsmWorld, stepped: SteppedGround, logger: Logg
   return { ground };
 }
 
-/** The bridges with their decks set */
+/** The bridges with their decks set, and the highest the railways' beds may be under them */
 export interface Spanned {
   ground: Ground;
+  ceiling: (p: Point, layer: number) => number | undefined;
 }
 
 /**
- * The bridges' decks, from end to end before the ways are cut into tiles, and the approaches raised to them: after
- * the lids (the ways over them are bridges) and before the tunnels' floors, which go under the decks, on the ground
- * before the portals' walls raise it, as the bare ground under the bridges has no hump to lift a tunnel's end into a
- * deck
+ * The heights of the bridges' decks and of the ways under and around them, solved at once (heights.ts), before the
+ * ways are cut into tiles: after the lids (the ways over them are bridges) and before the tunnels' floors, which go
+ * under the decks, on the ground before the portals' walls raise it
  */
 export function spanStage(world: OsmWorld, covered: Covered, logger: Logger): Spanned {
   const { features, indoors, throughBuildings } = world;
   const { ground } = covered;
   const heightAt = ground.at("flights");
-  const ramps = (lines: Way[]) => lines.filter((l) => l.deck && !isBridge(l)).length;
-  // the room OSM tells under the decks: they rise for it at their ways' grade
-  const least = leastDecks([...features.roads, ...features.rails], heightAt);
-  const raised = new Set<Way>();
-  const users = new Map<string, Set<string>>();
-  for (const way of [...features.roads, ...features.rails]) {
-    for (const p of way.line) {
-      users.set(pointKey(p), (users.get(pointKey(p)) ?? new Set<string>()).add(userOf(way)));
-    }
+  const spans = [...bridgeSpans(features.roads, heightAt, indoors, throughBuildings), ...bridgeSpans(features.rails, heightAt, indoors)];
+  const solved = solveHeights(features.roads, features.rails, spans, heightAt);
+  const ramps = [...features.roads, ...features.rails].filter((l) => l.deck && !isBridge(l)).length;
+  logger.log(`${spans.length} spans: ${ramps} approaches raised, ${solved.raised.size} bridges raised over the ways under them, ${solved.cut.size} with the ways under them in cuts`);
+  for (const { at, what } of solved.conflicts) {
+    logger.warn(`heights in conflict at (${at[0].toFixed(1)}, ${at[1].toFixed(1)}): ${what}`);
   }
-  const crosses = (l: Way, p: Point) => [...(users.get(pointKey(p)) ?? [])].some((user) => user !== userOf(l));
-  const room = { least: (l: Way) => least.get(l) ?? [], grade: (l: Way) => GRADE[userOf(l)], crosses, raised: (l: Way) => raised.add(l) };
-  const stepped = setBridgeDecks(features.roads, heightAt, indoors, throughBuildings, room) + setBridgeDecks(features.rails, heightAt, indoors, undefined, room);
-  logger.log(`${ramps(features.roads) + ramps(features.rails)} bridge approaches raised out of the hollows under bridges, ${stepped} decks' heights told by steps, ${raised.size} bridge ways raised for the room OSM tells under them: ${[...new Set([...raised].map((w) => w.osm))].join(", ")}`);
-  return { ground };
+  return { ground, ceiling: solved.ceiling };
 }
 
 export function tunnelStage(world: OsmWorld, spanned: Spanned, knownFloors: { p: Point; floor: number; name?: string }[], logger: Logger): Tunnelled {
@@ -212,7 +207,7 @@ export function tunnelStage(world: OsmWorld, spanned: Spanned, knownFloors: { p:
   // from here on, and in the tiles' heights, the ground over the tunnels' ends is raised to their portals' walls
   const wallsAt = portalWallsAt(tunnels.walls);
   ground.lay("portals", (below) => raiseToWalls(below, wallsAt));
-  return { ground };
+  return { ground, ceiling: spanned.ceiling };
 }
 
 /** The bridges with their decks set */
@@ -246,13 +241,7 @@ export function deckStage(world: OsmWorld, tunnelled: Tunnelled, logger: Logger)
   logger.log(`${carried.length} ways through buildings carried on bridges' spans`);
   // a staircase may end on a deck
   logger.log(`${setStaircaseDecks(features.roads, heightAt)} staircases with landings out of line with the ground get decks, one riser all the way`);
-  // the decks stay straight: a way under one with too little room goes down into a cut
   const bridges = [...features.roads, ...features.rails].filter((w) => isBridge(w) && w.deck);
-  const over = new Set<string>();
-  const cuts =
-    lowerUnderBridges(features.roads, bridges, bridgeOutlines, heightAt, over, features.rails, features.bridgeDecks) +
-    lowerUnderBridges(features.rails, bridges, bridgeOutlines, heightAt, over, features.roads, features.bridgeDecks);
-  logger.log(`${cuts} ways lowered into cuts under ${over.size} bridges too low over them (their ends may be too low): ${[...over].join(", ")}`);
   const built = new DeckIndex(bridges, bridgeOutlines, features.bridgeDecks);
   logger.log(`${fitRoomsUnderDecks(features.roads, (p, layer) => built.over(p, layer))} tunnels under bridges' decks get a lower room`);
   return { bridges };
@@ -268,7 +257,7 @@ export function bedStage(world: OsmWorld, tunnelled: Tunnelled, decked: Decked, 
   const beds = setTrackBeds(
     features.rails,
     heightAt,
-    tramBedCeiling(decked.bridges, bridgeOutlines, heightAt),
+    tunnelled.ceiling,
     features.roads.map((r) => r.line),
   );
   logger.log(`${beds} railway lines get smoothed track beds`);

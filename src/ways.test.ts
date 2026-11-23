@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Rail, Road } from "./osm.ts";
-import { CLEARANCE_M, GRADE, isRoad, MIN_CLEARANCE_M, RAIL_WIDTH_M, TRAM_CUT_CLEARANCE_M, userOf, WAY_DIMENSIONS, widthOf } from "./ways.ts";
+import { CLEARANCE_M, GRADE, isRoad, MIN_CLEARANCE_M, RAIL_WIDTH_M, userOf, WAY_DIMENSIONS, widthOf } from "./ways.ts";
 
 const road = (kind: string, width = 6): Road => ({ osm: "w1", kind, width, layer: 0, bridge: false, tunnel: false, line: [] });
 const rail = (kind: string): Rail => ({ osm: "w2", kind, layer: 0, bridge: false, tunnel: false, line: [] });
@@ -31,7 +31,6 @@ test("every user has more room where the map chooses than its least, and the tal
     assert.ok(MIN_CLEARANCE_M[user] >= MIN_CLEARANCE_M.people, user);
     assert.ok(GRADE[user] <= GRADE.people, user);
   }
-  assert.ok(TRAM_CUT_CLEARANCE_M > MIN_CLEARANCE_M.trams && TRAM_CUT_CLEARANCE_M <= CLEARANCE_M.trams);
 });
 
 test("the dimensions as data are those of the module, as JSON keeps them", () => {
