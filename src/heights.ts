@@ -7,6 +7,8 @@
 // - where a way passes under a span's line, the span's underside keeps its users' room over the way's surface across
 //   both ways' widths, or the room OSM tells (the way's clearance, the bridge's roomUnder), and then the way keeps
 //   to the ground;
+// - a junction of ways of different users, on no deck and under none, keeps to the ground or over it: a cut reaches
+//   none, and where one short of it cannot give a crossing its room, the room shrinks as when the ways cannot rise it;
 // - the points of ways the solver does not move (tunnels, boardwalks, ways with heights already) keep theirs.
 // All are differences of two heights or bounds on one, so the bounds they leave each point are found by propagating
 // them along the graph (as shortest paths). Within the bounds the ways prefer the ground and the decks their lowest:
@@ -88,6 +90,8 @@ interface Graph {
   along: Map<Way, { nodes: number[]; ds: number[] }>;
   /** The nodes the ways left out share with the ways in */
   boundary: Map<number, Way[]>;
+  /** The junctions of ways of different users away from the decks, held at the ground or over it: a cut reaches none */
+  junctions: number[];
   /** The spans' lines as the data gives them, and their approaches from their landings */
   shapes: { span: Span<Way>; nodes: number[]; profile: { d: number; h: number }[]; curves: Crest[] }[];
   approaches: { approach: Approach<Way>; end: number; nodes: number[] }[];
@@ -203,7 +207,7 @@ function preferred(graph: Graph, node: number): number {
 
 /** The graph of the included ways' points every STEP_M, and the constraints over them */
 function build(ways: Way[], included: Set<Way>, spans: Span<Way>[], heightAt: HeightAt, byPoint: Map<string, Way[]>, near: (r: Rect) => number[]): Graph {
-  const g: Graph = { points: [], ground: [], lo: [], hi: [], weight: [], deck: [], constraints: [], crossings: [], along: new Map(), boundary: new Map(), shapes: [], approaches: [] };
+  const g: Graph = { points: [], ground: [], lo: [], hi: [], weight: [], deck: [], constraints: [], crossings: [], along: new Map(), boundary: new Map(), junctions: [], shapes: [], approaches: [] };
   const ids = new Map<string, number>();
   const node = (p: Point, key?: string) => {
     const known = key === undefined ? undefined : ids.get(key);
@@ -359,7 +363,23 @@ function build(ways: Way[], included: Set<Way>, spans: Span<Way>[], heightAt: He
     const told = lower.clearance ?? upper.roomUnder;
     g.crossings.push({ upper, lower, at, room: told ?? MIN_CLEARANCE_M[userOf(lower)], told: told !== undefined, pairs });
   }
+  // the junctions of ways of different users (three or more of their arms meeting), neither on a deck nor under one
+  const underDeck = new Set(g.crossings.flatMap((c) => c.pairs.flat()));
+  for (const [key, n] of ids) {
+    const meeting = byPoint.get(key) ?? [];
+    const arms = meeting.reduce((sum, w) => sum + armsAt(w.line, key), 0);
+    if (arms >= 3 && new Set(meeting.map(userOf)).size > 1 && !g.deck[n] && !underDeck.has(n)) {
+      g.junctions.push(n);
+      g.lo[n] = Math.max(g.lo[n], g.ground[n]);
+    }
+  }
   return g;
+}
+
+/** How many of a line's arms meet at a point: two through it, one at an end, none off it */
+function armsAt(line: Point[], key: string): number {
+  const closed = line.length > 2 && pointKey(line[0]) === pointKey(line[line.length - 1]);
+  return line.reduce((sum, p, i) => (pointKey(p) !== key || (closed && i === line.length - 1) ? sum : sum + (closed || (i > 0 && i < line.length - 1) ? 2 : 1)), 0);
 }
 
 /**
@@ -567,26 +587,35 @@ function reachable(g: Graph, conflicts: Conflict[]): void {
     }
     return Infinity;
   };
+  // how low the junctions let each point go, at the grades from them; the decks as the data lays them
+  const start = g.points.map((): number => -Infinity);
+  g.junctions.forEach((n) => (start[n] = g.ground[n]));
+  const fromJunctions = propagate(start, g.constraints, false);
+  const lowest = Array.isArray(fromJunctions) ? fromJunctions : start;
   for (const c of [...g.crossings]) {
-    const least = Math.min(...c.pairs.map(([up, low]) => rise(low, up, c.room + DECK_THICKNESS_M))) - DECK_THICKNESS_M;
+    const rising = Math.min(...c.pairs.map(([up, low]) => rise(low, up, c.room + DECK_THICKNESS_M))) - DECK_THICKNESS_M;
+    const cutting = c.told ? Infinity : Math.min(...c.pairs.map(([up, low]) => g.lo[up] - lowest[low])) - DECK_THICKNESS_M;
+    const least = Math.min(rising, cutting);
     if (least >= c.room) {
       continue;
     }
+    const why = rising <= cutting ? "as far as the ways between them rise" : "as deep as its cut goes short of the junctions";
     if (least >= LEAST_CLEARANCE_M[userOf(c.lower)]) {
       c.room = least;
-      conflicts.push({ at: c.at, what: `${c.lower.osm} under ${c.upper.osm} keeps ${least.toFixed(1)} m, as far as the ways between them rise` });
+      conflicts.push({ at: c.at, what: `${c.lower.osm} under ${c.upper.osm} keeps ${least.toFixed(1)} m, ${why}` });
     } else {
       g.crossings.splice(g.crossings.indexOf(c), 1);
-      conflicts.push({ at: c.at, what: `${c.lower.osm} under ${c.upper.osm} keeps no room: the ways between them rise ${Math.max(least, 0).toFixed(1)} m` });
+      conflicts.push({ at: c.at, what: `${c.lower.osm} under ${c.upper.osm} keeps no room: ${Math.max(least, 0).toFixed(1)} m, ${why}` });
     }
   }
 }
 
 /**
  * Eases the cuts' ramps out of their bottoms (EASE_M), deepening them a little and reaching on further, at the points
- * of a way no other way shares (where ways meet, and at its ends, its heights stay as solved, reached at its grade)
+ * of a way no other way shares (where ways meet, at the junctions and at its ends, its heights stay as solved, reached at its grade)
  */
 function ease(g: Graph, x: number[]): void {
+  const junctions = new Set(g.junctions);
   const shared = new Map<number, number>();
   for (const { nodes } of g.along.values()) {
     for (const n of new Set(nodes)) {
@@ -602,14 +631,17 @@ function ease(g: Graph, x: number[]): void {
     }
     const eased = grade / (2 * EASE_M);
     const rise = (d: number) => (d < eased ? EASE_M * d * d : EASE_M * eased * eased + grade * (d - eased));
-    // the points that stay as solved: those other ways share, and the way's ends; the ramps still reach them at the grade
-    const held = nodes.map((_, k) => k).filter((k) => k === 0 || k === nodes.length - 1 || (shared.get(nodes[k]) ?? 0) > 1);
+    // the points that stay as solved: those other ways share, the junctions and the way's ends; the ramps still reach
+    // them at the grade, and ease out of the bottoms between them
+    const held = nodes.map((_, k) => k).filter((k) => k === 0 || k === nodes.length - 1 || (shared.get(nodes[k]) ?? 0) > 1 || junctions.has(nodes[k]));
     nodes.forEach((n, k) => {
       if (held.includes(k) || x[n] > g.ground[n] + ON_GROUND_M) {
         return;
       }
       const reach = Math.max(...held.map((h) => x[nodes[h]] - grade * Math.abs(ds[k] - ds[h])));
-      const floor = Math.max(reach, Math.min(...bottoms.map((b) => x[nodes[b]] + rise(Math.abs(ds[k] - ds[b])))));
+      // the bottoms on this side of the held points around it
+      const between = bottoms.filter((b) => !held.some((h) => (h - b) * (h - k) < 0));
+      const floor = Math.max(reach, Math.min(...between.map((b) => x[nodes[b]] + rise(Math.abs(ds[k] - ds[b])))));
       if (floor < g.ground[n] - ON_GROUND_M) {
         x[n] = Math.min(x[n], floor);
       }
