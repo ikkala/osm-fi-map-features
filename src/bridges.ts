@@ -1,7 +1,7 @@
 // Bridges' spans: the bridge lines joined end to end, where their ends land and the heights steps up to them tell,
 // for their decks' heights to be solved with the ways around them (heights.ts). A boardwalk lies on the ground
 // instead: its deck follows it.
-import type { Point } from "./geometry.ts";
+import { pushTo, type Point } from "./geometry.ts";
 import { inTunnel, isBridge } from "./profile.ts";
 
 export interface BridgeLine {
@@ -108,7 +108,7 @@ export function bridgeSpans<T extends BridgeLine>(
     for (const [at, from, up] of [[end, start, rise], [start, end, -rise]] as const) {
       const ground = heightAt(...from);
       if (ground !== undefined) {
-        stepped.set(key(at), [...(stepped.get(key(at)) ?? []), { h: ground + up, by: l }]);
+        pushTo(stepped, key(at), { h: ground + up, by: l });
       }
     }
   }
@@ -120,7 +120,7 @@ export function bridgeSpans<T extends BridgeLine>(
   const atPoint = new Map<string, T[]>();
   for (const l of lines) {
     for (const p of l.line) {
-      atPoint.set(key(p), [...(atPoint.get(key(p)) ?? []), l]);
+      pushTo(atPoint, key(p), l);
     }
   }
   const others = (l: T, p: Point) => (atPoint.get(key(p)) ?? []).filter((o) => o !== l);
@@ -149,7 +149,7 @@ export function bridgeSpans<T extends BridgeLine>(
   for (const l of lines) {
     if (!spanned(l) && l.line.length >= 2) {
       for (const p of [l.line[0], l.line[l.line.length - 1]]) {
-        onward.set(key(p), [...(onward.get(key(p)) ?? []), l]);
+        pushTo(onward, key(p), l);
       }
     }
   }

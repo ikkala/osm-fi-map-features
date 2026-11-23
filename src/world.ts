@@ -260,7 +260,7 @@ export function deckStage(world: OsmWorld, tunnelled: Tunnelled, logger: Logger)
  * by a tram's room; the platforms' tops on them, and the level pitches and paved areas
  */
 export function bedStage(world: OsmWorld, tunnelled: Tunnelled, decked: Decked, logger: Logger): void {
-  const { features, bridgeOutlines } = world;
+  const { features } = world;
   const heightAt = tunnelled.ground.at("portals");
   const beds = setTrackBeds(
     features.rails,

@@ -34,7 +34,7 @@
 // The lids over the cuts keep their users' least room over the way's surface under the decks over them (fitLids).
 import { crests, deckAt, layDeck, raiseApproach, rounded, upperHull, type Approach, type Crest, type Span } from "./bridges.ts";
 import { direction, rims } from "./cuts.ts";
-import { crossing, distanceToRing, distanceToSegment, indexBoxes, MinHeap, nearestOnLine, nearestOnSegment, pointInPolygon, pointKey, RESOLUTION_M, type Point, type Rect } from "./geometry.ts";
+import { crossing, distanceToRing, distanceToSegment, grownRect, indexOwnBoxes, lineCrossings, MinHeap, nearestOnLine, nearestOnSegment, pointInPolygon, pointKey, pushTo, RESOLUTION_M, type Point, type Rect } from "./geometry.ts";
 import type { LinearProgram, SolveLp } from "./lp.ts";
 import { bounds, type Building, type MapFeatures, type Rail, type Road } from "./osm.ts";
 import { inTunnel, isBridge } from "./profile.ts";
@@ -154,19 +154,19 @@ export function solveHeights(roads: Road[], rails: Rail[], spans: Span<Way>[], h
     w.line.length >= 2 &&
     (spanned.has(w) || (!inTunnel(w) && w.lid === undefined && w.floor === undefined && w.deck === undefined && !isBridge(w) && !telling(w) && !w.line.some((p) => portals.has(pointKey(p))))) &&
     w.line.every((p) => heightAt(...p) !== undefined);
-  const boxes = ways.map((w) => grown(bounds(w.line), widthOf(w)));
-  const near = boxes.length > 0 ? indexBoxes(boxes, bounds(boxes.flatMap((r): Point[] => [[r.minX, r.minY], [r.maxX, r.maxY]]))) : () => [];
+  const boxes = ways.map((w) => grownRect(bounds(w.line), widthOf(w)));
+  const near = indexOwnBoxes(boxes);
   const byPoint = new Map<string, Way[]>();
   for (const w of ways) {
     for (const k of new Set(w.line.map(pointKey))) {
-      push(byPoint, k, w);
+      pushTo(byPoint, k, w);
     }
   }
   // the spans, the ways passing under them and those leading on from their ends; more as the solution reaches them
   const included = new Set<Way>([...spanned].filter(movable));
   for (const span of spanned) {
-    for (const i of near(grown(bounds(span.line), widthOf(span) / 2 + DECK_EDGE_M))) {
-      if (ways[i] !== span && movable(ways[i]) && crossingsOf(span.line, ways[i].line).length > 0) {
+    for (const i of near(grownRect(bounds(span.line), widthOf(span) / 2 + DECK_EDGE_M))) {
+      if (ways[i] !== span && movable(ways[i]) && lineCrossings(span.line, ways[i].line).length > 0) {
         included.add(ways[i]);
       }
     }
@@ -205,33 +205,6 @@ export function solveHeights(roads: Road[], rails: Rail[], spans: Span<Way>[], h
     }
   }
   return { conflicts, raised, cut, ceiling: ceilings(graph, x) };
-}
-
-function push<K, V>(map: Map<K, V[]>, key: K, value: V): void {
-  const list = map.get(key);
-  if (list) {
-    list.push(value);
-  } else {
-    map.set(key, [value]);
-  }
-}
-
-function grown(box: Rect, by: number): Rect {
-  return { minX: box.minX - by, minY: box.minY - by, maxX: box.maxX + by, maxY: box.maxY + by };
-}
-
-/** Where two lines cross */
-function crossingsOf(a: Point[], b: Point[]): Point[] {
-  const found: Point[] = [];
-  for (let i = 0; i + 1 < a.length; i++) {
-    for (let j = 0; j + 1 < b.length; j++) {
-      const hit = crossing(a[i], a[i + 1], b[j], b[j + 1], 0);
-      if (hit) {
-        found.push([a[i][0] + (a[i + 1][0] - a[i][0]) * hit.at, a[i][1] + (a[i + 1][1] - a[i][1]) * hit.at]);
-      }
-    }
-  }
-  return found;
 }
 
 /** A way's layer, a bridge's at least 1: one passes under another only on a lower one */
@@ -276,15 +249,15 @@ function build(ways: Way[], included: Set<Way>, spans: Span<Way>[], heightAt: He
   const extra = new Map<Way, Point[]>();
   for (const upper of spans.flatMap((s) => s.lines).filter((w) => included.has(w))) {
     const own = new Set(upper.line.map(pointKey));
-    for (const i of near(grown(bounds(upper.line), widthOf(upper) / 2 + DECK_EDGE_M))) {
+    for (const i of near(grownRect(bounds(upper.line), widthOf(upper) / 2 + DECK_EDGE_M))) {
       const lower = ways[i];
       if (lower === upper || !included.has(lower) || levelOf(lower) >= levelOf(upper) || lower.line.some((p) => own.has(pointKey(p)))) {
         continue;
       }
-      for (const at of crossingsOf(upper.line, lower.line)) {
+      for (const at of lineCrossings(upper.line, lower.line)) {
         passes.push({ upper, lower, at });
-        push(extra, upper, at);
-        push(extra, lower, at);
+        pushTo(extra, upper, at);
+        pushTo(extra, lower, at);
       }
     }
   }
@@ -512,7 +485,7 @@ function propagate(x: number[], constraints: Constraint[], down: boolean): numbe
   const from = new Map<number, Constraint[]>();
   for (const c of constraints) {
     const k = down ? c.b : c.a;
-    push(from, k, c);
+    pushTo(from, k, c);
   }
   const queue = h.map((_, i) => i);
   const queued = h.map(() => true);
@@ -605,7 +578,7 @@ function solve(g: Graph, conflicts: Conflict[]): number[] {
 function reachable(g: Graph, conflicts: Conflict[]): void {
   const from = new Map<number, Constraint[]>();
   for (const c of g.constraints) {
-    push(from, c.b, c);
+    pushTo(from, c.b, c);
   }
   // how much higher than `low` its grades let `up` be, if less than `limit`
   const rise = (low: number, up: number, limit: number) => {
@@ -698,7 +671,7 @@ function relax(g: Graph, bad: Set<number>, conflicts: Conflict[]): boolean {
   const { constraints } = crossingConstraints(g);
   const links = new Map<number, number[]>();
   for (const { a, b } of [...g.constraints, ...constraints]) {
-    push(links, a, b);
+    pushTo(links, a, b);
   }
   const todo = [...bad];
   for (let k = todo.pop(); k !== undefined; k = todo.pop()) {
@@ -838,8 +811,8 @@ function ceilings(g: Graph, x: number[]): (p: Point, layer: number) => number | 
   if (found.length === 0) {
     return () => undefined;
   }
-  const boxes = found.map(({ p }) => grown(bounds([p]), STEP_M));
-  const near = indexBoxes(boxes, bounds(boxes.flatMap((r): Point[] => [[r.minX, r.minY], [r.maxX, r.maxY]])));
+  const boxes = found.map(({ p }) => grownRect(bounds([p]), STEP_M));
+  const near = indexOwnBoxes(boxes);
   return ([e, n]) => {
     const hits = near({ minX: e, minY: n, maxX: e, maxY: n })
       .filter((i) => Math.hypot(found[i].p[0] - e, found[i].p[1] - n) <= STEP_M)
@@ -1136,8 +1109,8 @@ function hallEdges(a: Way, b: Way, reach: number, nodes: Map<string, TunnelNode>
 function touching(network: TunnelNetwork, pairs: [string, string][]): { keys: string[]; ways: Way[] }[] {
   const links = new Map([...network.nodes].map(([k, node]) => [k, node.next.map((n) => n.key)]));
   for (const [p, q] of pairs) {
-    push(links, p, q);
-    push(links, q, p);
+    pushTo(links, p, q);
+    pushTo(links, q, p);
   }
   const groupOf = new Map<string, { keys: string[]; ways: Way[] }>();
   for (const start of network.nodes.keys()) {
@@ -1249,8 +1222,8 @@ function underFootings(buildings: Building[], network: TunnelNetwork, basements:
     return [];
   }
   const boxes = standing.map((b) => bounds(b.polygon.outer));
-  const near = indexBoxes(boxes, bounds(boxes.flatMap((r): Point[] => [[r.minX, r.minY], [r.maxX, r.maxY]])));
-  const under = (node: TunnelNode) => near(grown(bounds([node.p]), node.half)).filter((i) => pointInPolygon(node.p, standing[i].polygon) || distanceToRing(node.p, standing[i].polygon.outer) < node.half);
+  const near = indexOwnBoxes(boxes);
+  const under = (node: TunnelNode) => near(grownRect(bounds([node.p]), node.half)).filter((i) => pointInPolygon(node.p, standing[i].polygon) || distanceToRing(node.p, standing[i].polygon.outer) < node.half);
   // a building a tunnel ends in or at (a portal, stairs up, a dead end), or a car park's aisles are under, is the
   // tunnel's: it goes into it
   const aisles = new Set(network.tunnels.filter((w) => isRoad(w) && w.service === "parking_aisle"));
@@ -1288,7 +1261,7 @@ function holdKnown(nodes: Map<string, TunnelNode>, through: Map<string, Way[]>, 
       nearest[1].known = true;
       count++;
       if (name !== undefined) {
-        push(knownByName, name, nearest[0]);
+        pushTo(knownByName, name, nearest[0]);
       }
     }
   }
@@ -1496,8 +1469,8 @@ function hang(nodes: Map<string, TunnelNode>): [string, number][] {
   for (const { keys: s, along } of stretches) {
     const [a, b, length] = [s[0], s[s.length - 1], along[along.length - 1]];
     if (a !== b && length > 0) {
-      ends.set(a, [...(ends.get(a) ?? []), { other: b, length }]);
-      ends.set(b, [...(ends.get(b) ?? []), { other: a, length }]);
+      pushTo(ends, a, { other: b, length });
+      pushTo(ends, b, { other: a, length });
     }
   }
   for (let round = 0; round < HANG_ROUNDS; round++) {

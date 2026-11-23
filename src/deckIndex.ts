@@ -3,7 +3,7 @@
 // and DECK_EDGE_M past its sides (ways.ts); an outline's deck is its pieces as built (setOutlineDecks: triangles with
 // the deck's height at their corners), or, before those, the nearest bridge way's in it.
 import { deckAt } from "./bridges.ts";
-import { distanceToSegment, indexBoxes, nearestOnLine, pointInPolygon, type Point, type Rect } from "./geometry.ts";
+import { distanceToSegment, grownRect, indexOwnBoxes, nearestOnLine, pointInPolygon, type Point, type Rect } from "./geometry.ts";
 import { bounds, type BridgeDeck, type BridgeOutline } from "./osm.ts";
 import { DECK_EDGE_M, LID_EDGE_M, widthOf, type Way } from "./ways.ts";
 import { inTunnel, isBridge } from "./profile.ts";
@@ -71,8 +71,8 @@ export class DeckIndex {
     this.#spans = ways
       .filter((b) => isBridge(b) && b.line.length >= 2)
       .map((b) => ({ osm: b.osm, line: b.line, deck: b.deck ?? [], box: bounds(b.line), half: widthOf(b) / 2 + DECK_EDGE_M, layer: Math.max(b.layer, 1), ...(b.roomUnder !== undefined && { room: b.roomUnder }) }));
-    const reaches = this.#spans.map(({ box }) => grow(box, OUTLINE_REACH_M));
-    this.#nearSpans = reaches.length > 0 ? indexBoxes(reaches, around(reaches)) : () => [];
+    const reaches = this.#spans.map(({ box }) => grownRect(box, OUTLINE_REACH_M));
+    this.#nearSpans = indexOwnBoxes(reaches);
     this.#outlines = outlines.map((o) => ({
       polygon: o.polygon,
       box: bounds(o.polygon.outer),
@@ -88,10 +88,10 @@ export class DeckIndex {
       return found;
     });
     const boxes = this.#pieces.map((piece) => bounds(piece.corners));
-    this.#nearPieces = boxes.length > 0 ? indexBoxes(boxes, around(boxes)) : () => [];
+    this.#nearPieces = indexOwnBoxes(boxes);
     this.#decked = ways.flatMap((way) => (way.deck && way.line.length >= 2 && !inTunnel(way) ? [{ way, deck: way.deck, half: widthOf(way) / 2 }] : []));
-    const deckedBoxes = this.#decked.map(({ way, half }) => grow(bounds(way.line), half));
-    this.#nearDecked = deckedBoxes.length > 0 ? indexBoxes(deckedBoxes, around(deckedBoxes)) : () => [];
+    const deckedBoxes = this.#decked.map(({ way, half }) => grownRect(bounds(way.line), half));
+    this.#nearDecked = indexOwnBoxes(deckedBoxes);
     this.#covers = ways.flatMap((w): Omit<CoverNear, "segment" | "distance">[] => {
       const half = widthOf(w) / 2;
       if (w.line.length < 2) {
@@ -102,8 +102,8 @@ export class DeckIndex {
       }
       return w.lid ? [{ kind: "lid", line: w.line, heights: w.lid, half, edge: LID_EDGE_M }] : [];
     });
-    const coverBoxes = this.#covers.map(({ line, half, edge }) => grow(bounds(line), half + edge));
-    this.#nearCovers = coverBoxes.length > 0 ? indexBoxes(coverBoxes, around(coverBoxes)) : () => [];
+    const coverBoxes = this.#covers.map(({ line, half, edge }) => grownRect(bounds(line), half + edge));
+    this.#nearCovers = indexOwnBoxes(coverBoxes);
   }
 
   /**
@@ -112,7 +112,7 @@ export class DeckIndex {
    */
   coversNear(p: Point, reach: number): CoverNear[] {
     const found: CoverNear[] = [];
-    for (const index of this.#nearCovers(grow({ minX: p[0], minY: p[1], maxX: p[0], maxY: p[1] }, reach))) {
+    for (const index of this.#nearCovers(grownRect({ minX: p[0], minY: p[1], maxX: p[0], maxY: p[1] }, reach))) {
       const cover = this.#covers[index];
       let distance = Infinity;
       let segment = 0;
@@ -136,7 +136,7 @@ export class DeckIndex {
    */
   on(p: Point, margin: number): { way: Way; deck: number } | undefined {
     let found: { way: Way; deck: number; distance: number } | undefined;
-    for (const index of this.#nearDecked(grow({ minX: p[0], minY: p[1], maxX: p[0], maxY: p[1] }, margin))) {
+    for (const index of this.#nearDecked(grownRect({ minX: p[0], minY: p[1], maxX: p[0], maxY: p[1] }, margin))) {
       const { way, deck, half } = this.#decked[index];
       const near = nearestOnLine(way.line, p);
       if (near.distance <= half + margin && (!found || near.distance < found.distance)) {
@@ -157,7 +157,7 @@ export class DeckIndex {
     let nearest: { d: number; deck: number; osm: string; past: boolean; room?: number } | undefined;
     for (const index of this.#nearSpans({ minX: e, minY: n, maxX: e, maxY: n })) {
       const span = this.#spans[index];
-      if (span.layer <= layer || span.deck.length === 0 || !inside(grow(span.box, OUTLINE_REACH_M), p)) {
+      if (span.layer <= layer || span.deck.length === 0 || !inside(grownRect(span.box, OUTLINE_REACH_M), p)) {
         continue;
       }
       const last = span.line.length - 2;
@@ -191,7 +191,7 @@ export class DeckIndex {
     return (
       this.#nearSpans({ minX: e, minY: n, maxX: e, maxY: n }).some((index) => {
         const { line, box, half } = this.#spans[index];
-        return inside(grow(box, half), p) && line.some((a, i) => i + 1 < line.length && distanceToSegment(p, a, line[i + 1]) <= half);
+        return inside(grownRect(box, half), p) && line.some((a, i) => i + 1 < line.length && distanceToSegment(p, a, line[i + 1]) <= half);
       }) || this.#outlines.some(({ polygon, box, bridged }) => bridged && inside(box, p) && pointInPolygon(p, polygon))
     );
   }
@@ -223,14 +223,6 @@ export class DeckIndex {
   }
 }
 
-function grow(box: Rect, by: number): Rect {
-  return { minX: box.minX - by, minY: box.minY - by, maxX: box.maxX + by, maxY: box.maxY + by };
-}
-
 function inside(box: Rect, [e, n]: Point): boolean {
   return e >= box.minX && e <= box.maxX && n >= box.minY && n <= box.maxY;
-}
-
-function around(boxes: Rect[]): Rect {
-  return bounds(boxes.flatMap((r): Point[] => [[r.minX, r.minY], [r.maxX, r.maxY]]));
 }
