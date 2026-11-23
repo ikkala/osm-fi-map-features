@@ -69,7 +69,7 @@ export interface Solved {
   /** The bridges raised over the ways under them, and those the ways under went down into cuts for */
   raised: Set<string>;
   cut: Set<string>;
-  /** The highest a railway's surface may be under a deck over it (its bed's ceiling), where one is */
+  /** The highest a railway's surface may be under a deck over it (its bed's ceiling, leaving it its users' least room), where one is */
   ceiling: (p: Point, layer: number) => number | undefined;
 }
 
@@ -719,7 +719,7 @@ function ceilings(g: Graph, x: number[]): (p: Point, layer: number) => number | 
   for (const c of g.crossings) {
     if (!isRoad(c.lower)) {
       for (const [up, low] of c.pairs) {
-        found.push({ p: g.points[low], ceiling: x[up] - DECK_THICKNESS_M - c.room });
+        found.push({ p: g.points[low], ceiling: x[up] - DECK_THICKNESS_M - Math.min(c.room, LEAST_CLEARANCE_M[userOf(c.lower)]) });
       }
     }
   }

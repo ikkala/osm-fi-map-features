@@ -5,7 +5,7 @@ import type { Point } from "./geometry.ts";
 import { solveHeights } from "./heights.ts";
 import type { Rail, Road } from "./osm.ts";
 import { defined } from "./testing.ts";
-import { DECK_THICKNESS_M, GRADE, MIN_CLEARANCE_M } from "./ways.ts";
+import { DECK_THICKNESS_M, GRADE, LEAST_CLEARANCE_M, MIN_CLEARANCE_M } from "./ways.ts";
 
 function road(osm: string, line: Point[], extra: Partial<Road> = {}): Road {
   return { osm, kind: "residential", width: 6, layer: 0, bridge: false, tunnel: false, line, ...extra };
@@ -105,7 +105,7 @@ test("a railway under a deck gets its bed's ceiling there", () => {
   const { ceiling } = solved(roads, rails, flat);
   const top = deckAt(bridge.line, defined(bridge.deck), [0, 0]);
   const at = ceiling([0, 0], 0);
-  assert.ok(at !== undefined && near(at, top - DECK_THICKNESS_M - MIN_CLEARANCE_M.trams));
+  assert.ok(at !== undefined && near(at, top - DECK_THICKNESS_M - LEAST_CLEARANCE_M.trams));
   assert.equal(ceiling([40, 0], 0), undefined);
 });
 

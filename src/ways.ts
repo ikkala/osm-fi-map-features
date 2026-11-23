@@ -36,12 +36,12 @@ export const CLEARANCE_M: Readonly<Record<WayUser, number>> = { people: 3, vehic
  * down, heights.ts), under a cut's lid (at its rim, or fitted to the decks over it), and a tram's bed under a deck. Room
  * for the users' tallest vehicles: a lorry, a tram, a train with its overhead line.
  */
-export const MIN_CLEARANCE_M: Readonly<Record<WayUser, number>> = { people: 2.7, vehicles: 4.2, trams: 4, trains: 5.5 };
+export const MIN_CLEARANCE_M: Readonly<Record<WayUser, number>> = { people: 2.7, vehicles: 4.2, trams: 4.7, trains: 5.5 };
 /**
  * The room (m) a way keeps where its room cannot be had otherwise: under a cut's lid fitted down to the decks over it,
  * and under a deck where the heights conflict (heights.ts): a person's, a bus's, a tram's, a train's
  */
-export const LEAST_CLEARANCE_M: Readonly<Record<WayUser, number>> = { people: 2.2, vehicles: 3.5, trams: MIN_CLEARANCE_M.trams, trains: 4.8 };
+export const LEAST_CLEARANCE_M: Readonly<Record<WayUser, number>> = { people: 2.2, vehicles: 3.5, trams: 4, trains: 4.8 };
 /** A way's ramps (up to a bridge's deck, down into a cut under one) run no steeper than this (rise over run) */
 export const GRADE: Readonly<Record<WayUser, number>> = { people: 0.08, vehicles: 0.06, trams: 0.03, trains: 0.03 };
 /** A bored tunnel's floor, which the ways of its network share, rises or falls no steeper than this */
