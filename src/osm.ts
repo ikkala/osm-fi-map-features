@@ -187,6 +187,8 @@ export interface Building {
   /** Wall colour: building:colour or colour */
   colour?: string;
   roofColour?: string;
+  /** The roof's colour is the orthophoto's (ortho.ts), as hazy as a photo from above, not OSM's */
+  roofColourFromPhoto?: boolean;
   /** roof:material (roof_tiles, metal, copper, glass, grass, ...), when OSM tells */
   roofMaterial?: string;
   /** Wall material: building:material or material, or the building register's facade */

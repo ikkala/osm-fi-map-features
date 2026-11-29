@@ -348,6 +348,7 @@ export async function roofColourStage(world: OsmWorld, sources: Sources, after: 
     const { colours, cached, fetched } = await fetchRoofColours(...mmlRequest(roofs, mmlApiKey, sources, logger));
     for (const [index, colour] of colours) {
       roofs[index].roofColour = colour;
+      roofs[index].roofColourFromPhoto = true;
     }
     logger.log(`orthophoto: ${colours.size} of ${roofs.length} roofs without roof:colour coloured (${cached} cached, ${fetched} squares fetched)`);
     return colours.size > 0 ? [ORTHO_ATTRIBUTION] : [];

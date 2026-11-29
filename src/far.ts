@@ -25,6 +25,8 @@ export interface FarBox {
   height: number;
   colour?: string;
   roofColour?: string;
+  /** The roof's colour is the orthophoto's (Building.roofColourFromPhoto) */
+  roofColourFromPhoto?: boolean;
 }
 
 export interface FarTile {
@@ -198,6 +200,9 @@ function boxes(tile: Tile, minArea: number): FarBox[] {
     }
     if (building.roofColour !== undefined) {
       box.roofColour = building.roofColour;
+      if (building.roofColourFromPhoto) {
+        box.roofColourFromPhoto = true;
+      }
     }
     result.push(box);
   }
