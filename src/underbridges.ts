@@ -5,7 +5,7 @@
 // the room needs, and up again.
 import { deckAt } from "./bridges.ts";
 import { DeckIndex } from "./deckIndex.ts";
-import { crossing, distanceToSegment, indexBoxes, MinHeap, nearestOnLine, pointInPolygon, pointKey, type Point, type Rect } from "./geometry.ts";
+import { distanceToSegment, indexBoxes, lineCrossings, lineStretch, MinHeap, nearestOnLine, pointInPolygon, pointKey, type Point, type Rect } from "./geometry.ts";
 import { bounds, type BridgeDeck, type BridgeOutline } from "./osm.ts";
 import { DECK_EDGE_M, DECK_THICKNESS_M, GRADE, STAIRS_GRADE, isRoad, MIN_CLEARANCE_M, TRAM_CUT_CLEARANCE_M, TRAMWAYS, userOf, widthOf, type Way } from "./ways.ts";
 import { inTunnel, isBridge, offStructures } from "./profile.ts";
@@ -46,7 +46,7 @@ export function leastDecks(ways: readonly Way[], heightAt: (e: number, n: number
     const candidates = near({ minX: box.minX - half, minY: box.minY - half, maxX: box.maxX + half, maxY: box.maxY + half })
       .map((i) => under[i])
       .filter((w) => w.layer < Math.max(bridge.layer, 1) && (w.clearance ?? bridge.roomUnder) !== undefined && !meets(w, bridge))
-      .map((way) => ({ way, at: crossings(bridge.line, way.line), reach: widthOf(way) / 2 + half }))
+      .map((way) => ({ way, at: lineCrossings(bridge.line, way.line), reach: widthOf(way) / 2 + half }))
       .filter(({ at }) => at.length > 0);
     if (candidates.length === 0) {
       continue;
@@ -78,20 +78,6 @@ export function leastDecks(ways: readonly Way[], heightAt: (e: number, n: number
 function meets(a: Way, b: Way): boolean {
   const points = new Set(a.line.map(pointKey));
   return b.line.some((p) => points.has(pointKey(p)));
-}
-
-/** Where two lines cross */
-function crossings(a: Point[], b: Point[]): Point[] {
-  const found: Point[] = [];
-  for (let i = 0; i + 1 < a.length; i++) {
-    for (let j = 0; j + 1 < b.length; j++) {
-      const hit = crossing(a[i], a[i + 1], b[j], b[j + 1], 0);
-      if (hit) {
-        found.push([a[i][0] + (a[i + 1][0] - a[i][0]) * hit.at, a[i][1] + (a[i + 1][1] - a[i][1]) * hit.at]);
-      }
-    }
-  }
-  return found;
 }
 
 /** A line's points every SAMPLE_M along it, its own points among them */
@@ -205,7 +191,7 @@ export function lowerUnderBridges<T extends Way>(
     });
   });
   const membersOf = (id: string, w: number, i: number) => members.get(id) ?? [[w, i]];
-  const pointAt = (w: number, i: number): Point => stretch(lines[w].way.line, lines[w].along, lines[w].ds[i], lines[w].ds[i])[0];
+  const pointAt = (w: number, i: number): Point => lineStretch(lines[w].way.line, lines[w].along, lines[w].ds[i], lines[w].ds[i])[0];
   const grounds = new Map<string, number | undefined>();
   const groundOf = (w: number, i: number) => {
     const id = nodeId(w, i);
@@ -424,7 +410,7 @@ export function lowerUnderBridges<T extends Way>(
     const pieces: { line: Point[]; floor?: number[]; room?: number }[] = [];
     let from = 0;
     for (const [a, b] of runs.filter(([a, b]) => b > a)) {
-      pieces.push({ line: stretch(way.line, along, from, ds[a]) });
+      pieces.push({ line: lineStretch(way.line, along, from, ds[a]) });
       // the way's points, and of the samples those the floor's shape needs: a ramp at its grade has none between its
       // ends, so that heights and coordinates rounded in a map's tiles do not make it waver
       const run: number[] = [];
@@ -440,7 +426,7 @@ export function lowerUnderBridges<T extends Way>(
       });
       from = ds[b];
     }
-    pieces.push({ line: stretch(way.line, along, from, length) });
+    pieces.push({ line: lineStretch(way.line, along, from, length) });
     const [head, ...rest] = pieces.filter((p) => p.line.length >= 2);
     if (!head) {
       continue;
@@ -507,26 +493,4 @@ function simplified(indices: number[], x: (i: number) => number, y: (i: number) 
 function rise(grade: number, d: number): number {
   const eased = grade / (2 * EASE_M);
   return d < eased ? EASE_M * d * d : EASE_M * eased * eased + grade * (d - eased);
-}
-
-/** The part of a line from `from` to `to` meters along it; along is each point's distance */
-function stretch(line: Point[], along: number[], from: number, to: number): Point[] {
-  const at = (d: number): Point => {
-    for (let i = 1; i < line.length; i++) {
-      if (d <= along[i] || i === line.length - 1) {
-        const span = along[i] - along[i - 1];
-        const t = span > 0 ? Math.min(Math.max((d - along[i - 1]) / span, 0), 1) : 0;
-        return [line[i - 1][0] + (line[i][0] - line[i - 1][0]) * t, line[i - 1][1] + (line[i][1] - line[i - 1][1]) * t];
-      }
-    }
-    return line[0];
-  };
-  const points: Point[] = [at(from)];
-  for (let i = 0; i < line.length; i++) {
-    if (along[i] > from && along[i] < to) {
-      points.push(line[i]);
-    }
-  }
-  points.push(at(to));
-  return points.filter((p, i) => i === 0 || Math.hypot(p[0] - points[i - 1][0], p[1] - points[i - 1][1]) > 1e-6);
 }
