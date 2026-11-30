@@ -1,16 +1,13 @@
 // Tunnels in cuts. The bare-ground elevation model shows a shallow decked tunnel as an open cut, so it gets
-// a lid at the cut's rim and a floor at its bottom, the ways over it become bridges, and buildings over it
-// open. Deep tunnels are left to tunnels.ts.
-import { crossing, openPassages, type MapFeatures, type Rail, type Road } from "./osm.ts";
+// a lid at the cut's rim and a floor at its bottom, the ways over it are built as bridges on it (overLid), and
+// buildings over it open. Deep tunnels are left to tunnels.ts.
+import type { MapFeatures } from "./osm.ts";
+import { openPassages } from "./passages.ts";
 import { deckAt } from "./bridges.ts";
-import { WALKWAYS } from "./tunnels.ts";
-import type { Point } from "./geometry.ts";
+import { crossing, distancesAlong, pointAt, type Point } from "./geometry.ts";
+import { inTunnel, isBridge, profileOf } from "./profile.ts";
+import { LEAST_CLEARANCE_M, LID_EDGE_M, LID_THICKNESS_M, MIN_CLEARANCE_M, userOf, widthOf, type Way } from "./ways.ts";
 
-/** How far beyond its way a tunnel's lid reaches on both sides (m), and how thick it is */
-export const LID_EDGE_M = 2;
-export const LID_THICKNESS_M = 0.5;
-/** A rail's lid is as wide as its ballast */
-const RAIL_WIDTH_M = 3;
 /** The ground beside a tunnel is looked for this far out on both sides, this often (m) */
 const SIDE_REACH_M = 25;
 const SIDE_STEP_M = 2;
@@ -21,29 +18,23 @@ const CUT_SHARE = 0.5;
 const SAMPLE_M = 2;
 /** The rim of a cut is where the ground rises less than this in a step (m), as at a bridge's approach */
 const RIM_RISE_M = 0.2;
-/** The lid leaves at least this much room over the floor (m), a typical underpass height */
-const CLEARANCE_M = 3.5;
 /** A tunnel this close to the lid of a tunnel in a cut (m, edge to edge) is beside it, in the same cut */
 const BESIDE_M = 2;
-/** A lid fitted to the decks over it leaves at least this much room over the floor (m) */
-const LID_ROOM_M = { people: 2.5, vehicles: 3.5, trains: 4 };
 /** A cut's bottom under a way is looked for this far beyond the way's edges (m) */
 const FLOOR_REACH_M = 4;
 /** A way meeting a tunnel this close to the tunnel's end (m) leads on from it */
 const AT_PORTAL_M = 1;
 
-type Way = Road | Rail;
-
-/** Gives tunnels in cuts lids, makes the ways over them bridges and opens the buildings over them */
+/** Gives tunnels in cuts lids, builds the ways over them as bridges and opens the buildings over them */
 export function coverCutTunnels(features: MapFeatures, heightAt: (e: number, n: number) => number | undefined): { tunnels: number; crossings: number } {
   const tunnels: { way: Way; width: number }[] = [];
   const ways: { way: Way; width: number }[] = [
-    ...features.roads.map((way) => ({ way, width: way.width })),
-    ...features.rails.map((way) => ({ way, width: RAIL_WIDTH_M })),
+    ...features.roads.map((way) => ({ way, width: widthOf(way) })),
+    ...features.rails.map((way) => ({ way, width: widthOf(way) })),
   ];
   for (const { way, width } of ways) {
-    if (way.tunnel && way.layer >= -1 && way.line.length >= 2) {
-      const lid = cutLid(way.line, heightAt);
+    if (inTunnel(way) && way.layer >= -1 && way.line.length >= 2) {
+      const lid = cutLid(way.line, heightAt, MIN_CLEARANCE_M[userOf(way)]);
       if (lid) {
         way.lid = lid;
         way.floor = cutFloor(way.line, width, heightAt);
@@ -55,8 +46,8 @@ export function coverCutTunnels(features: MapFeatures, heightAt: (e: number, n: 
   // on the cut's wall, so its floor is taken from the cut tunnel
   const cuts = [...tunnels];
   for (const { way, width } of ways) {
-    if (way.tunnel && !way.lid && way.layer >= -1 && way.line.length >= 2) {
-      const beside = besideCut(way.line, width, cuts, heightAt);
+    if (profileOf(way).kind === "bored" && way.layer >= -1 && way.line.length >= 2) {
+      const beside = besideCut(way.line, width, cuts);
       if (beside) {
         way.lid = beside.lid;
         way.floor = beside.floor;
@@ -102,30 +93,33 @@ function direction(a: Point, c: Point): Point {
   return length > 0 ? [(c[0] - a[0]) / length, (c[1] - a[1]) / length] : [1, 0];
 }
 
-/** The lid's top at each point of a tunnel's line (the lower rim, at least clearance over the floor), or undefined if not in a cut */
-export function cutLid(line: Point[], heightAt: (e: number, n: number) => number | undefined): number[] | undefined {
-  let samples = 0;
-  let deep = 0;
+/** Points along a line in the middle of steps of at most SAMPLE_M, with the segment each is on */
+function stepMiddles(line: Point[]): { p: Point; segment: number }[] {
+  const middles: { p: Point; segment: number }[] = [];
   for (let i = 0; i + 1 < line.length; i++) {
     const [a, c] = [line[i], line[i + 1]];
-    const along = direction(a, c);
     const steps = Math.max(1, Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1]) / SAMPLE_M));
     for (let k = 0; k < steps; k++) {
-      const p: Point = [a[0] + ((c[0] - a[0]) * (k + 0.5)) / steps, a[1] + ((c[1] - a[1]) * (k + 0.5)) / steps];
-      const floor = heightAt(...p);
-      samples++;
-      if (floor !== undefined && rims(p, along, heightAt)[0] - floor >= MIN_CUT_M) {
-        deep++;
-      }
+      middles.push({ p: [a[0] + ((c[0] - a[0]) * (k + 0.5)) / steps, a[1] + ((c[1] - a[1]) * (k + 0.5)) / steps], segment: i });
     }
   }
-  if (deep < samples * CUT_SHARE) {
+  return middles;
+}
+
+/** The lid's top at each point of a tunnel's line (the lower rim, at least `room` over the floor), or undefined if not in a cut */
+export function cutLid(line: Point[], heightAt: (e: number, n: number) => number | undefined, room: number): number[] | undefined {
+  const samples = stepMiddles(line);
+  const deep = samples.filter(({ p, segment }) => {
+    const floor = heightAt(...p);
+    return floor !== undefined && rims(p, direction(line[segment], line[segment + 1]), heightAt)[0] - floor >= MIN_CUT_M;
+  }).length;
+  if (deep < samples.length * CUT_SHARE) {
     return undefined;
   }
   return line.map((p, i) => {
     const floor = heightAt(...p) ?? 0;
     const along = direction(line[Math.max(0, i - 1)], line[Math.min(line.length - 1, i + 1)]);
-    return Math.max(rims(p, along, heightAt)[0], floor + CLEARANCE_M + LID_THICKNESS_M);
+    return Math.max(rims(p, along, heightAt)[0], floor + room + LID_THICKNESS_M);
   });
 }
 
@@ -153,12 +147,7 @@ export function cutFloor(line: Point[], width: number, heightAt: (e: number, n: 
 }
 
 /** The lid and floor of a tunnel mostly beside cut tunnels, from the nearest one's; undefined when not beside */
-function besideCut(
-  line: Point[],
-  width: number,
-  cuts: { way: Way; width: number }[],
-  heightAt: (e: number, n: number) => number | undefined,
-): { lid: number[]; floor: number[] } | undefined {
+function besideCut(line: Point[], width: number, cuts: { way: Way; width: number }[]): { lid: number[]; floor: number[] } | undefined {
   const nearest = (p: Point) => {
     let best: { d: number; way: Way; at: Point } | undefined;
     for (const cut of cuts) {
@@ -170,20 +159,9 @@ function besideCut(
     }
     return best;
   };
-  let samples = 0;
-  let beside = 0;
-  for (let i = 0; i + 1 < line.length; i++) {
-    const [a, c] = [line[i], line[i + 1]];
-    const steps = Math.max(1, Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1]) / SAMPLE_M));
-    for (let k = 0; k < steps; k++) {
-      const p: Point = [a[0] + ((c[0] - a[0]) * (k + 0.5)) / steps, a[1] + ((c[1] - a[1]) * (k + 0.5)) / steps];
-      samples++;
-      if ((nearest(p)?.d ?? Infinity) <= BESIDE_M) {
-        beside++;
-      }
-    }
-  }
-  if (samples === 0 || beside < samples * CUT_SHARE) {
+  const samples = stepMiddles(line);
+  const beside = samples.filter(({ p }) => (nearest(p)?.d ?? Infinity) <= BESIDE_M).length;
+  if (samples.length === 0 || beside < samples.length * CUT_SHARE) {
     return undefined;
   }
   const lid: number[] = [];
@@ -203,18 +181,18 @@ function besideCut(
  * Fits the lids of tunnels in cuts to the decks of the bridges over them, which run from the ground at their ends:
  * a lid at the lower rim or at the clearance over the floor stood over them or under them. A lid point goes to the
  * lowest deck crossing the line beside it, a deck over the lid no higher than the cut's higher rim where it crosses,
- * and at least LID_ROOM_M over the floor. Returns how many lids were moved.
+ * and at least its users' LEAST_CLEARANCE_M over its surface. Returns how many lids were moved.
  */
 export function fitLidsToDecks(ways: Way[], heightAt: (e: number, n: number) => number | undefined): number {
-  const decks = ways.filter((w) => w.bridge && w.deck && w.line.length >= 2);
+  const decks = ways.filter((w) => isBridge(w) && w.deck && w.line.length >= 2);
   let count = 0;
   for (const way of ways) {
     const { lid, floor } = way;
     if (!lid || !floor) {
       continue;
     }
-    const room = !("width" in way) ? LID_ROOM_M.trains : WALKWAYS.has(way.kind) ? LID_ROOM_M.people : LID_ROOM_M.vehicles;
-    const width = "width" in way ? way.width : RAIL_WIDTH_M;
+    const room = LEAST_CLEARANCE_M[userOf(way)];
+    const width = widthOf(way);
     // the lowest deck crossing the line beside each point
     const lowest = lid.map(() => Infinity);
     for (let i = 0; i + 1 < way.line.length; i++) {
@@ -233,7 +211,9 @@ export function fitLidsToDecks(ways: Way[], heightAt: (e: number, n: number) => 
         }
       }
     }
-    const fitted = lid.map((h, j) => (lowest[j] === Infinity ? h : Math.max(lowest[j], floor[j] + room + LID_THICKNESS_M)));
+    // the room is over the way's surface: a deck in the cut (a boardwalk) where it has one, else the floor
+    const surface = (j: number) => Math.max(floor[j], way.deck?.[j] ?? -Infinity);
+    const fitted = lid.map((h, j) => (lowest[j] === Infinity ? h : Math.max(lowest[j], surface(j) + room + LID_THICKNESS_M)));
     if (fitted.some((h, i) => h !== lid[i])) {
       way.lid = fitted;
       count++;
@@ -259,19 +239,16 @@ function nearestOnLine(p: Point, line: Point[]): { distance: number; at: Point }
   return best;
 }
 
-/** Splits the ways crossing the lids and makes the stretches over them bridges on the lids. Returns how many. */
+/** Splits the ways crossing the lids and builds the stretches over them as bridges on the lids (overLid). Returns how many. */
 function bridgeOverLids<T extends Way>(ways: T[], tunnels: { way: Way; width: number }[]): number {
   const portals = tunnels.flatMap(({ way }) => [way.line[0], way.line[way.line.length - 1]]);
   const added: T[] = [];
   let count = 0;
   for (const way of ways) {
-    if (way.tunnel || way.bridge || way.lid) {
+    if (inTunnel(way) || isBridge(way) || way.lid) {
       continue;
     }
-    const along = [0];
-    for (let i = 1; i < way.line.length; i++) {
-      along.push(along[i - 1] + Math.hypot(way.line[i][0] - way.line[i - 1][0], way.line[i][1] - way.line[i - 1][1]));
-    }
+    const along = distancesAlong(way.line);
     const over: [number, number][] = [];
     for (const { way: tunnel, width } of tunnels) {
       for (let i = 0; i + 1 < way.line.length; i++) {
@@ -314,12 +291,15 @@ function bridgeOverLids<T extends Way>(ways: T[], tunnels: { way: Way; width: nu
       continue;
     }
     way.line = first.line;
-    way.bridge = first.bridge;
     if (first.bridge) {
       way.onLid = true;
     }
     for (const piece of rest) {
-      added.push({ ...way, line: piece.line, bridge: piece.bridge, ...(piece.bridge && { onLid: true }) });
+      added.push({ ...way, line: piece.line, ...(piece.bridge && { onLid: true, overLid: true }) });
+    }
+    // the first piece is over a lid after the others are copied from it, each over one by its own stretch
+    if (first.bridge) {
+      way.overLid = true;
     }
     count += merged.length;
   }
@@ -329,22 +309,12 @@ function bridgeOverLids<T extends Way>(ways: T[], tunnels: { way: Way; width: nu
 
 /** The part of a line from `from` to `to` meters along it; along is each point's distance */
 function slice(line: Point[], along: number[], from: number, to: number): Point[] {
-  const at = (d: number): Point => {
-    for (let i = 1; i < line.length; i++) {
-      if (d <= along[i] || i === line.length - 1) {
-        const span = along[i] - along[i - 1];
-        const k = span > 0 ? Math.min(Math.max((d - along[i - 1]) / span, 0), 1) : 0;
-        return [line[i - 1][0] + (line[i][0] - line[i - 1][0]) * k, line[i - 1][1] + (line[i][1] - line[i - 1][1]) * k];
-      }
-    }
-    return line[0];
-  };
-  const points: Point[] = [at(from)];
+  const points: Point[] = [pointAt(line, along, from)];
   for (let i = 0; i < line.length; i++) {
     if (along[i] > from && along[i] < to) {
       points.push(line[i]);
     }
   }
-  points.push(at(to));
+  points.push(pointAt(line, along, to));
   return points.filter((p, i) => i === 0 || Math.hypot(p[0] - points[i - 1][0], p[1] - points[i - 1][1]) > 1e-6);
 }

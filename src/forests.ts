@@ -2,7 +2,9 @@
 // deterministically (each plant's place comes from its grid cell alone, and what it is from the cell and the
 // area's leaf type).
 import { bounds, type Area, type MapFeatures, type Rail, type Road, type Tree } from "./osm.ts";
-import { distanceToRing, distanceToSegment, pointInPolygon, polygonTest, RectGrid, type Point, type Rect } from "./geometry.ts";
+import { distanceToRing, distanceToSegment, grownRect, pointInPolygon, polygonTest, pushTo, RectGrid, segmentGrid, type Point, type Rect } from "./geometry.ts";
+import { inTunnel, outOfTunnelsAndSpans } from "./profile.ts";
+import { RAIL_WIDTH_M } from "./ways.ts";
 
 /** An OSM tree this close (m) to a register tree is the same tree */
 const SAME_TREE_M = 4;
@@ -67,7 +69,6 @@ const WOODS_MIXES: Record<NonNullable<Area["leafType"]>, Mix> = {
 const PLANT_GAP_M = 2.5;
 const ROAD_CLEARANCE_M = 1.5;
 const BUILDING_CLEARANCE_M = 2;
-const RAIL_WIDTH_M = 3;
 /** Areas where nothing is planted even inside woods */
 const BARE_AREAS = new Set<Area["kind"]>(["water", "paved", "pitch"]);
 
@@ -82,12 +83,7 @@ class PointGrid {
 
   add(point: Point): void {
     const key = `${Math.floor(point[0] / this.#cell)},${Math.floor(point[1] / this.#cell)}`;
-    const list = this.#cells.get(key);
-    if (list) {
-      list.push(point);
-    } else {
-      this.#cells.set(key, [point]);
-    }
+    pushTo(this.#cells, key, point);
   }
 
   /** Whether a point lies within distance of the point */
@@ -127,22 +123,15 @@ const TRUNK_M = 0.3;
  */
 export function moveTreesOffWays(trees: Tree[], roads: Road[], rails: Rail[]): Tree[] {
   const lines = [
-    ...roads.filter((r) => !r.tunnel && !r.bridge).map((r) => ({ line: r.line, half: r.width / 2 })),
-    ...rails.filter((r) => !r.tunnel && !r.bridge).map((r) => ({ line: r.line, half: RAIL_WIDTH_M / 2 })),
+    ...roads.filter(outOfTunnelsAndSpans).map((r) => ({ line: r.line, half: r.width / 2 })),
+    ...rails.filter(outOfTunnelsAndSpans).map((r) => ({ line: r.line, half: RAIL_WIDTH_M / 2 })),
   ];
   if (trees.length === 0 || lines.length === 0) {
     return trees;
   }
   const over = bounds(trees.map((t) => t.point));
   const reach = 20;
-  const grid = new RectGrid<{ a: Point; b: Point; half: number }>(25, { minX: over.minX - reach, minY: over.minY - reach, maxX: over.maxX + reach, maxY: over.maxY + reach });
-  for (const { line, half } of lines) {
-    for (let i = 0; i + 1 < line.length; i++) {
-      const [a, b] = [line[i], line[i + 1]];
-      const r = half + TRUNK_M;
-      grid.add({ minX: Math.min(a[0], b[0]) - r, minY: Math.min(a[1], b[1]) - r, maxX: Math.max(a[0], b[0]) + r, maxY: Math.max(a[1], b[1]) + r }, { a, b, half });
-    }
-  }
+  const grid = segmentGrid(lines, 25, grownRect(over, reach), TRUNK_M);
   // the segment the point is on (within its half width), the nearest such
   const on = (p: Point) => {
     let best: { a: Point; b: Point; half: number; d: number } | undefined;
@@ -204,9 +193,7 @@ export function plantForests(features: MapFeatures, within: Rect): number {
   });
   for (const building of features.buildings) {
     const { outer } = building.polygon;
-    const box = bounds(outer);
-    const rect = { minX: box.minX - BUILDING_CLEARANCE_M, minY: box.minY - BUILDING_CLEARANCE_M, maxX: box.maxX + BUILDING_CLEARANCE_M, maxY: box.maxY + BUILDING_CLEARANCE_M };
-    blockers.add(rect, (p) => pointInPolygon(p, building.polygon) || distanceToRing(p, outer) < BUILDING_CLEARANCE_M);
+    blockers.add(grownRect(bounds(outer), BUILDING_CLEARANCE_M), (p) => pointInPolygon(p, building.polygon) || distanceToRing(p, outer) < BUILDING_CLEARANCE_M);
   }
   for (const area of features.areas) {
     if (BARE_AREAS.has(area.kind)) {
@@ -214,16 +201,14 @@ export function plantForests(features: MapFeatures, within: Rect): number {
     }
   }
   const lines = [
-    ...features.roads.filter((road) => !road.tunnel).map((road) => ({ line: road.line, clearance: road.width / 2 + ROAD_CLEARANCE_M })),
-    ...features.rails.filter((rail) => !rail.tunnel).map((rail) => ({ line: rail.line, clearance: RAIL_WIDTH_M / 2 + ROAD_CLEARANCE_M })),
+    ...features.roads.filter((road) => !inTunnel(road)).map((road) => ({ line: road.line, clearance: road.width / 2 + ROAD_CLEARANCE_M })),
+    ...features.rails.filter((rail) => !inTunnel(rail)).map((rail) => ({ line: rail.line, clearance: RAIL_WIDTH_M / 2 + ROAD_CLEARANCE_M })),
   ];
   for (const { line, clearance } of lines) {
     for (let k = 0; k + 1 < line.length; k++) {
       const a = line[k];
       const b = line[k + 1];
-      const box = bounds([a, b]);
-      const rect = { minX: box.minX - clearance, minY: box.minY - clearance, maxX: box.maxX + clearance, maxY: box.maxY + clearance };
-      blockers.add(rect, (p) => distanceToSegment(p, a, b) < clearance);
+      blockers.add(grownRect(bounds([a, b]), clearance), (p) => distanceToSegment(p, a, b) < clearance);
     }
   }
 

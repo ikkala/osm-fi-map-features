@@ -96,6 +96,11 @@ test("farTile makes a turned building a box around it, and leaves out small ones
   assert.ok(Math.abs(box.angle - angle) < 1e-6, `angle ${box.angle}`);
   assert.ok(Math.abs(box.length - 20) < 1e-6 && Math.abs(box.width - 10) < 1e-6, `${box.length} × ${box.width}`);
   assert.deepEqual([box.base, box.minHeight, box.height, box.colour, box.roofColour], [120, 3, 12, "#aa0000", undefined]);
+  // a roof's colour from the orthophoto goes with its mark
+  const photo = farTile(tile({ buildings: [{ ...turned, roofColour: "#444444", roofColourFromPhoto: true }] }), 100);
+  assert.deepEqual([photo.boxes[0]?.roofColour, photo.boxes[0]?.roofColourFromPhoto], ["#444444", true]);
+  const own = farTile(tile({ buildings: [{ ...turned, roofColour: "#444444" }] }), 100);
+  assert.equal(own.boxes[0]?.roofColourFromPhoto, undefined);
 });
 
 test("farTile resamples the heights to a coarse grid over the tile", () => {

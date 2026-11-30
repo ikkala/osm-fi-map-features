@@ -5,14 +5,17 @@
 // Each count matches the nearest road of its mode; the count/estimate ratio spreads, fading, along the counted
 // road (same id or name, or walkways in line with it) and less onto other roads.
 import { FINNISH_DEFAULTS_MEASURED_IN_TAMPERE } from "./measuredDefaults.ts";
-import { NOT_FOR_VEHICLES, type Road } from "./osm.ts";
-import type { Point } from "./geometry.ts";
+import { type Road } from "./osm.ts";
+import { pushTo, type Point } from "./geometry.ts";
+import { WALKWAYS } from "./ways.ts";
+import { inTunnel } from "./profile.ts";
+import { falloff } from "./footfall.ts";
 
 export type FlowMode = "walking" | "cycling" | "driving";
 
 /** The parts of a map Road the flows use */
 export type FlowRoad = Pick<Road, "kind" | "line"> &
-  Partial<Pick<Road, "osm" | "name" | "footfall" | "cycling" | "motorVehicle" | "service" | "sidewalks" | "tunnel" | "floor" | "lid">>;
+  Partial<Pick<Road, "osm" | "name" | "footfall" | "cycling" | "motorVehicle" | "service" | "sidewalks" | "tunnel" | "atGrade" | "passage" | "floor" | "lid">>;
 
 /** A count at a point, made the year's average day */
 export interface FlowCount {
@@ -67,7 +70,7 @@ const FEW_ALLOWED_SHARE = 0.2;
 export function estimateMotorTraffic(road: FlowRoad): number {
   const byKind = FINNISH_DEFAULTS_MEASURED_IN_TAMPERE.vehiclesByRoadKind;
   const base = road.kind === "service" && road.service !== undefined ? (SERVICE_TRAFFIC[road.service] ?? byKind.service) : (byKind[road.kind] ?? 0);
-  const hidden = road.tunnel === true && road.floor === undefined && road.lid === undefined;
+  const hidden = inTunnel(road) && road.floor === undefined && road.lid === undefined;
   if (hidden || (road.motorVehicle !== undefined && NOT_ALLOWED.has(road.motorVehicle))) {
     return 0;
   }
@@ -87,12 +90,6 @@ function estimates(road: FlowRoad, mode: FlowMode): number[] | undefined {
   }
   const base = estimateMotorTraffic(road);
   return base > 0 ? road.line.map(() => base) : undefined;
-}
-
-/** 1 at the point, falling smoothly to 0 at reach */
-function falloff(distance: number, reach: number): number {
-  const t = 1 - (distance / reach) ** 2;
-  return t > 0 ? t * t : 0;
 }
 
 interface Match {
@@ -117,8 +114,7 @@ function segmentGrid(roads: FlowRoad[], mode: FlowMode): Grid {
       const [[ae, an], [be, bn]] = [road.line[k], road.line[k + 1]];
       for (let i = Math.floor(Math.min(ae, be) / MATCH_M); i <= Math.floor(Math.max(ae, be) / MATCH_M); i++) {
         for (let j = Math.floor(Math.min(an, bn) / MATCH_M); j <= Math.floor(Math.max(an, bn) / MATCH_M); j++) {
-          const key = `${i},${j}`;
-          cells.set(key, [...(cells.get(key) ?? []), { road, values, k }]);
+          pushTo(cells, `${i},${j}`, { road, values, k });
         }
       }
     }
@@ -155,7 +151,7 @@ function goesOn(r: Match, road: FlowRoad, p: Point, mode: FlowMode): boolean {
   if ((r.road.osm !== undefined && r.road.osm === road.osm) || (r.road.name !== undefined && r.road.name === road.name)) {
     return true;
   }
-  if (mode === "driving" || road.kind !== r.road.kind || !NOT_FOR_VEHICLES.has(road.kind)) {
+  if (mode === "driving" || road.kind !== r.road.kind || !WALKWAYS.has(road.kind)) {
     return false;
   }
   const [a, b] = [r.a, r.b];
@@ -182,7 +178,7 @@ export function pullFlows(roads: FlowRoad[], others: FlowRoad[], counts: FlowCou
       continue;
     }
     // a count on one sidewalk of a street is about half the street's
-    const street = !NOT_FOR_VEHICLES.has(match.road.kind) && match.road.kind !== "living_street";
+    const street = !WALKWAYS.has(match.road.kind) && match.road.kind !== "living_street";
     const sides = match.road.sidewalks === "left" || match.road.sidewalks === "right" ? 1 : 2;
     const daily = count.mode !== "driving" && street && !count.whole ? count.daily * sides : count.daily;
     residuals[count.mode].push({ ...match, log: Math.log(Math.max(daily, 1) / Math.max(match.value, 1)) });

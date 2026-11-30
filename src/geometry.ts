@@ -17,6 +17,111 @@ export interface Rect {
   maxY: number;
 }
 
+/** The points every meter from a toward c, from a on (a alone where c is a) */
+export function metersAlong(a: Point, c: Point): Point[] {
+  const length = Math.hypot(c[0] - a[0], c[1] - a[1]);
+  const points: Point[] = [];
+  for (let d = 0; d <= length; d += 1) {
+    points.push(length > 0 ? [a[0] + ((c[0] - a[0]) * d) / length, a[1] + ((c[1] - a[1]) * d) / length] : a);
+  }
+  return points;
+}
+
+/** The line with points added so that none are further apart than step */
+export function densify(line: Point[], step: number): Point[] {
+  const out: Point[] = [line[0]];
+  for (let i = 1; i < line.length; i++) {
+    const [a, c] = [line[i - 1], line[i]];
+    const pieces = Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1]) / step);
+    for (let k = 1; k < pieces; k++) {
+      out.push([a[0] + ((c[0] - a[0]) * k) / pieces, a[1] + ((c[1] - a[1]) * k) / pieces]);
+    }
+    out.push(c);
+  }
+  return out;
+}
+
+/** The point d meters along a line whose points are along[i] meters from its start */
+export function pointAt(line: Point[], along: number[], d: number): Point {
+  for (let i = 1; i < line.length; i++) {
+    if (d <= along[i] || i === line.length - 1) {
+      const span = along[i] - along[i - 1];
+      const t = span > 0 ? Math.min(Math.max((d - along[i - 1]) / span, 0), 1) : 0;
+      return [line[i - 1][0] + (line[i][0] - line[i - 1][0]) * t, line[i - 1][1] + (line[i][1] - line[i - 1][1]) * t];
+    }
+  }
+  return line[0];
+}
+
+/** A line's length */
+export function lineLength(line: Point[]): number {
+  let length = 0;
+  for (let i = 1; i < line.length; i++) {
+    length += Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
+  }
+  return length;
+}
+
+/** Each point's distance along a line, from `start` at its first */
+export function distancesAlong(line: Point[], start = 0): number[] {
+  const along = [start];
+  for (let i = 1; i < line.length; i++) {
+    along.push(along[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));
+  }
+  return along;
+}
+
+export function inRect([x, y]: Point, box: Rect): boolean {
+  return x >= box.minX && x <= box.maxX && y >= box.minY && y <= box.maxY;
+}
+
+/** The point halfway along a line (where it has no length, its first) */
+export function halfwayAlong(line: Point[]): Point {
+  const lengths = line.slice(1).map((p, i) => Math.hypot(p[0] - line[i][0], p[1] - line[i][1]));
+  let left = lengths.reduce((sum, length) => sum + length, 0) / 2;
+  for (let i = 0; i < lengths.length; i++) {
+    if (left <= lengths[i] && lengths[i] > 0) {
+      const t = left / lengths[i];
+      return [line[i][0] + (line[i + 1][0] - line[i][0]) * t, line[i][1] + (line[i + 1][1] - line[i][1]) * t];
+    }
+    left -= lengths[i];
+  }
+  return line[0];
+}
+
+/** The segments of lines in a grid of `cell`, each by its box grown by the line's half width and `margin` */
+export function segmentGrid(lines: { line: Point[]; half: number }[], cell: number, over: Rect, margin: number): RectGrid<{ a: Point; b: Point; half: number }> {
+  const grid = new RectGrid<{ a: Point; b: Point; half: number }>(cell, over);
+  for (const { line, half } of lines) {
+    for (let i = 0; i + 1 < line.length; i++) {
+      const [a, b] = [line[i], line[i + 1]];
+      const r = half + margin;
+      grid.add({ minX: Math.min(a[0], b[0]) - r, minY: Math.min(a[1], b[1]) - r, maxX: Math.max(a[0], b[0]) + r, maxY: Math.max(a[1], b[1]) + r }, { a, b, half });
+    }
+  }
+  return grid;
+}
+
+/** Whether two rectangles meet, or come within `margin` of each other */
+export function rectsMeet(a: Rect, b: Rect, margin = 0): boolean {
+  return a.minX <= b.maxX + margin && a.maxX >= b.minX - margin && a.minY <= b.maxY + margin && a.maxY >= b.minY - margin;
+}
+
+/** A rectangle grown by `by` on every side */
+export function grownRect(box: Rect, by: number): Rect {
+  return { minX: box.minX - by, minY: box.minY - by, maxX: box.maxX + by, maxY: box.maxY + by };
+}
+
+/** Adds a value to the list a map keeps at a key */
+export function pushTo<K, V>(map: Map<K, V[]>, key: K, value: V): void {
+  const list = map.get(key);
+  if (list) {
+    list.push(value);
+  } else {
+    map.set(key, [value]);
+  }
+}
+
 /** Clips a polyline to a rectangle; a line that leaves and re-enters becomes several lines. */
 export function clipPolyline(line: Point[], rect: Rect): Point[][] {
   const result: Point[][] = [];
@@ -132,6 +237,9 @@ export function clipPolygon(polygon: Polygon, rect: Rect): Polygon | undefined {
   return { outer, holes };
 }
 
+/** The resolution (m) the map's tiles keep coordinates and heights to: points nearer than it are one there */
+export const RESOLUTION_M = 0.1;
+
 /** A point as a key: ways that join share the point exactly */
 export function pointKey(p: Point): string {
   return `${p[0]},${p[1]}`;
@@ -154,6 +262,17 @@ export function dedupe(points: Point[]): Point[] {
 
 function samePoint(a: Point, b: Point): boolean {
   return a[0] === b[0] && a[1] === b[1];
+}
+
+/** Outer rings counter-clockwise, holes clockwise (seen with east right and north up). */
+export function orientRings(polygon: Polygon): Polygon {
+  const orient = (ring: Ring, ccw: boolean) => (ringArea(ring) > 0 === ccw ? ring : [...ring].reverse());
+  return { outer: orient(polygon.outer, true), holes: polygon.holes.map((hole) => orient(hole, false)) };
+}
+
+/** A polygon's area less its holes' */
+export function polygonArea(polygon: Polygon): number {
+  return Math.abs(ringArea(polygon.outer)) - polygon.holes.reduce((sum, hole) => sum + Math.abs(ringArea(hole)), 0);
 }
 
 /** Signed area (shoelace); positive for counter-clockwise rings. */
@@ -195,6 +314,16 @@ export function extent(ring: Ring, angle: number): number {
     max = Math.max(max, x * dx + y * dy);
   }
   return max - min;
+}
+
+/** Points (east, north, a value) along and across a ring's box turned `angle` (radians), from the box's centre */
+export function inBoxFrame(points: [number, number, number][], ring: Ring, angle: number): [number, number, number][] {
+  const centre = boxCentre(ring, angle);
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  return points.map(([e, n, z]) => {
+    const [de, dn] = [e - centre[0], n - centre[1]];
+    return [de * cos + dn * sin, -de * sin + dn * cos, z];
+  });
 }
 
 /**
@@ -324,13 +453,15 @@ function ringTest(ring: Ring): (point: Point) => boolean {
   };
 }
 
+const EVERYWHERE: Rect = { minX: -Infinity, minY: -Infinity, maxX: Infinity, maxY: Infinity };
+
 /** Spatial index of things by bounding box in square cells; only cells over `over` are kept. */
 export class RectGrid<T> {
   readonly #cell: number;
   readonly #over: Rect;
   readonly #cells = new Map<string, T[]>();
 
-  constructor(cell: number, over: Rect) {
+  constructor(cell: number, over: Rect = EVERYWHERE) {
     this.#cell = cell;
     this.#over = over;
   }
@@ -343,13 +474,7 @@ export class RectGrid<T> {
     const maxJ = Math.floor(Math.min(rect.maxY, over.maxY) / this.#cell);
     for (let i = minI; i <= maxI; i++) {
       for (let j = minJ; j <= maxJ; j++) {
-        const key = `${i},${j}`;
-        const list = this.#cells.get(key);
-        if (list) {
-          list.push(item);
-        } else {
-          this.#cells.set(key, [item]);
-        }
+        pushTo(this.#cells, `${i},${j}`, item);
       }
     }
   }
@@ -382,6 +507,21 @@ export function indexBoxes(boxes: readonly Rect[], over: Rect): (rect: Rect) => 
   const grid = new RectGrid<number>(BOX_CELL_M, over);
   boxes.forEach((box, index) => grid.add(box, index));
   return (rect) => [...new Set(grid.within(rect))].sort((a, b) => a - b);
+}
+
+/** indexBoxes over the rectangle around the boxes' corners */
+export function indexOwnBoxes(boxes: readonly Rect[]): (rect: Rect) => number[] {
+  if (boxes.length === 0) {
+    return () => [];
+  }
+  const over = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+  for (const { minX, minY, maxX, maxY } of boxes) {
+    over.minX = Math.min(over.minX, minX, maxX);
+    over.minY = Math.min(over.minY, minY, maxY);
+    over.maxX = Math.max(over.maxX, minX, maxX);
+    over.maxY = Math.max(over.maxY, minY, maxY);
+  }
+  return indexBoxes(boxes, over);
 }
 
 /**
@@ -591,4 +731,44 @@ export class MinHeap<T> {
     }
     return top;
   }
+}
+
+/** A way crossing a wall at a slant opens it at most this much wider than the way */
+const MAX_PASSAGE_SLANT = 3;
+
+/** Where two lines cross */
+export function lineCrossings(a: Point[], b: Point[]): Point[] {
+  const found: Point[] = [];
+  for (let i = 0; i + 1 < a.length; i++) {
+    for (let j = 0; j + 1 < b.length; j++) {
+      const hit = crossing(a[i], a[i + 1], b[j], b[j + 1], 0);
+      if (hit) {
+        found.push([a[i][0] + (a[i + 1][0] - a[i][0]) * hit.at, a[i][1] + (a[i + 1][1] - a[i][1]) * hit.at]);
+      }
+    }
+  }
+  return found;
+}
+
+/**
+ * Where the way p -> q crosses the wall a -> c: at (0 .. 1 along the wall) and the half-width in meters
+ * of the stretch of wall it needs, or undefined.
+ */
+export function crossing(a: Point, c: Point, p: Point, q: Point, width: number): { at: number; half: number } | undefined {
+  const [ux, uy] = [c[0] - a[0], c[1] - a[1]];
+  const [dx, dy] = [q[0] - p[0], q[1] - p[1]];
+  const cross = ux * dy - uy * dx;
+  const wall = Math.hypot(ux, uy);
+  const way = Math.hypot(dx, dy);
+  if (Math.abs(cross) < 1e-9 * wall * way) {
+    return undefined;
+  }
+  // a + ux * t = p + dx * s
+  const t = ((p[0] - a[0]) * dy - (p[1] - a[1]) * dx) / cross;
+  const s = ((p[0] - a[0]) * uy - (p[1] - a[1]) * ux) / cross;
+  if (t < 0 || t > 1 || s < 0 || s > 1) {
+    return undefined;
+  }
+  const sine = Math.abs(cross) / (wall * way);
+  return { at: t, half: Math.min(width / 2 / sine, (width / 2) * MAX_PASSAGE_SLANT) };
 }

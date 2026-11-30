@@ -2,8 +2,10 @@
 // kind × (base + scale × draw), where draw is the nearby businesses and doors weighed by distance.
 // Counts, where a user has them, can pull the estimate towards them (flows.ts).
 import { FINNISH_DEFAULTS_MEASURED_IN_TAMPERE } from "./measuredDefaults.ts";
-import { distanceToSegment, nearestOnSegment, type Point } from "./geometry.ts";
-import { NOT_FOR_VEHICLES, type Building, type Road } from "./osm.ts";
+import { distanceToSegment, nearestOnSegment, pushTo, type Point } from "./geometry.ts";
+import { type Building, type Road } from "./osm.ts";
+import { WALKWAYS } from "./ways.ts";
+import { inTunnel } from "./profile.ts";
 
 export type Mode = "walking" | "cycling";
 
@@ -107,7 +109,7 @@ function estimate(roads: Road[], buildings: Building[], mode: Mode): FootfallRes
 }
 
 /** 1 at the point, falling smoothly to 0 at reach */
-function falloff(distance: number, reach: number): number {
+export function falloff(distance: number, reach: number): number {
   const t = 1 - (distance / reach) ** 2;
   return t > 0 ? t * t : 0;
 }
@@ -123,7 +125,7 @@ function kindFactors(roads: Road[], mode: Mode): { factors: Map<Road, number>; s
   const factors = new Map<Road, number>();
   let separate = 0;
   for (const road of roads) {
-    const walkway = NOT_FOR_VEHICLES.has(road.kind);
+    const walkway = WALKWAYS.has(road.kind);
     const access = mode === "walking" ? road.foot : road.bicycle;
     let factor = mode === "walking" ? (WALKING_FACTORS[road.kind] ?? 0) : (CYCLING_FACTORS[road.kind] ?? 0);
     const sidepath = mode === "cycling" && access === "use_sidepath" && !walkway;
@@ -144,7 +146,7 @@ function kindFactors(roads: Road[], mode: Mode): { factors: Map<Road, number>; s
         }
         return found;
       };
-      if (road.tunnel) {
+      if (inTunnel(road)) {
         factor = 0;
       } else if (mode === "cycling") {
         if (!sidepath && (road.sidewalks === "separate" || beside())) {
@@ -157,7 +159,7 @@ function kindFactors(roads: Road[], mode: Mode): { factors: Map<Road, number>; s
       } else if (WITHOUT_SIDEWALKS.has(road.kind) || beside()) {
         factor = 0;
       }
-    } else if (!walkway && mode === "walking" && road.sidewalks !== undefined && road.sidewalks !== "none" && road.sidewalks !== "separate" && !road.tunnel) {
+    } else if (!walkway && mode === "walking" && road.sidewalks !== undefined && road.sidewalks !== "none" && road.sidewalks !== "separate" && !inTunnel(road)) {
       // a road without sidewalks by its kind, with one tagged
       factor = TAGGED_SIDEWALK_FACTOR * (road.sidewalks === "both" ? 1 : 0.5);
     }
@@ -205,7 +207,7 @@ function drawField(buildings: Building[]): (p: Point) => number {
   const cells = new Map<string, typeof sources>();
   for (const source of sources) {
     const key = `${Math.floor(source.point[0] / cell)},${Math.floor(source.point[1] / cell)}`;
-    cells.set(key, [...(cells.get(key) ?? []), source]);
+    pushTo(cells, key, source);
   }
   return (p) => {
     const i0 = Math.floor(p[0] / cell);
@@ -241,7 +243,7 @@ class SegmentGrid {
         const key = this.#key([a[0] + ((b[0] - a[0]) * s) / steps, a[1] + ((b[1] - a[1]) * s) / steps]);
         if (!seen.has(key)) {
           seen.add(key);
-          this.#cells.set(key, [...(this.#cells.get(key) ?? []), { road, a, b }]);
+          pushTo(this.#cells, key, { road, a, b });
         }
       }
     }

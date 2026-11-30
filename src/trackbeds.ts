@@ -3,13 +3,13 @@
 // there, else the ground averaged around it. Tramways meeting end to end, two at a point, are one line for
 // this, their changes of grade are rounded to vertical curves, under a deck their bed leaves a tram its room, and
 // one branching off another's middle ends at that one's bed.
-import { densify } from "./tunnels.ts";
-import type { Point } from "./geometry.ts";
+import { densify, distancesAlong, pointAt, pushTo, type Point } from "./geometry.ts";
 import type { Rail } from "./osm.ts";
+import { profileOf } from "./profile.ts";
+import { TRAMWAYS } from "./ways.ts";
 
 /** railway=* kinds that get beds, trams too */
 const BED_KINDS = new Set(["rail", "narrow_gauge", "preserved", "subway", "tram", "light_rail"]);
-const TRAM_KINDS = new Set(["tram", "light_rail"]);
 /** The ground is averaged over this long a stretch, centred on each point (m) */
 const BED_WINDOW_M = 30;
 /** The ground along a line is sampled this often (m) */
@@ -70,12 +70,12 @@ export function setTrackBeds(
     return ends.get(key(p));
   };
 
-  const eligible = rails.filter((rail) => BED_KINDS.has(rail.kind) && !rail.bridge && !rail.tunnel && !rail.deck && !rail.floor && rail.line.length >= 2);
+  const eligible = rails.filter((rail) => BED_KINDS.has(rail.kind) && profileOf(rail).kind === "ground" && rail.line.length >= 2);
   const lines = new Map(eligible.map((rail) => [rail, rail.line]));
   // the tramways' points between their ends, where another may branch off
   const middles = new Map<string, Rail>();
   for (const rail of eligible) {
-    if (TRAM_KINDS.has(rail.kind)) {
+    if (TRAMWAYS.has(rail.kind)) {
       for (const p of rail.line.slice(1, -1)) {
         middles.set(key(p), rail);
       }
@@ -132,11 +132,11 @@ function bedAt(rail: Rail, p: Point): number | undefined {
 /** The lines in chains: tramways joined end to end where exactly two meet and no deck or floor ends, others alone */
 function chains(rails: Rail[], deckEnds: Set<string>): Member[][] {
   const key = (p: Point) => `${p[0]},${p[1]}`;
-  const trams = rails.filter((r) => TRAM_KINDS.has(r.kind));
+  const trams = rails.filter((r) => TRAMWAYS.has(r.kind));
   const byEnd = new Map<string, Rail[]>();
   for (const rail of trams) {
     for (const p of [rail.line[0], rail.line[rail.line.length - 1]]) {
-      byEnd.set(key(p), [...(byEnd.get(key(p)) ?? []), rail]);
+      pushTo(byEnd, key(p), rail);
     }
   }
   // the line going on from rail at its end p, or undefined
@@ -145,7 +145,7 @@ function chains(rails: Rail[], deckEnds: Set<string>): Member[][] {
     const other = there.find((r) => r !== rail);
     return there.length === 2 && other && !deckEnds.has(key(p)) ? other : undefined;
   };
-  const out: Member[][] = rails.filter((r) => !TRAM_KINDS.has(r.kind)).map((rail) => [{ rail, reversed: false }]);
+  const out: Member[][] = rails.filter((r) => !TRAMWAYS.has(r.kind)).map((rail) => [{ rail, reversed: false }]);
   const done = new Set<Rail>();
   for (const start of trams) {
     if (done.has(start)) {
@@ -198,10 +198,7 @@ function setChainBed(
     line.push(...(line.length > 0 ? points.slice(1) : points));
     spans.push([from, line.length - 1]);
   }
-  const along = [0];
-  for (let i = 1; i < line.length; i++) {
-    along.push(along[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));
-  }
+  const along = distancesAlong(line);
   const length = along[along.length - 1];
   // the ground every SAMPLE_M along the line
   const samples: { d: number; h: number }[] = [];
@@ -233,7 +230,7 @@ function setChainBed(
     const h = i === 0 ? first : i === line.length - 1 ? last : smooth + toStart + toEnd;
     return ground === undefined || i === 0 || i === line.length - 1 ? h : Math.max(h, ground - BURY_M);
   });
-  const tram = TRAM_KINDS.has(chain[0].rail.kind);
+  const tram = TRAMWAYS.has(chain[0].rail.kind);
   if (tram) {
     // under a deck, the lowest ceiling within a point's segments on either side, so the line between stays under it
     const layer = chain[0].rail.layer;
@@ -325,18 +322,6 @@ function averageAround(p: Point, heightAt: (e: number, n: number) => number | un
     }
   }
   return count > 0 ? sum / count : undefined;
-}
-
-/** The point d meters along a line whose points are along[i] meters from its start */
-function pointAt(line: Point[], along: number[], d: number): Point {
-  for (let i = 1; i < line.length; i++) {
-    if (d <= along[i] || i === line.length - 1) {
-      const span = along[i] - along[i - 1];
-      const t = span > 0 ? Math.min(Math.max((d - along[i - 1]) / span, 0), 1) : 0;
-      return [line[i - 1][0] + (line[i][0] - line[i - 1][0]) * t, line[i - 1][1] + (line[i][1] - line[i - 1][1]) * t];
-    }
-  }
-  return line[0];
 }
 
 /** Indices of points to keep so the line and its heights stay within tolerance of straight between them, and the

@@ -1,6 +1,6 @@
 // The height buildings stand at on sloping ground: at an OSM entrance, else at their highest ground, with
 // walls down to the lowest ground (a plinth or basement on the downhill side).
-import { pointInPolygon, ringCentroid, type Point, type Polygon, type Ring } from "./geometry.ts";
+import { inRect, pointInPolygon, rectsMeet, ringCentroid, type Point, type Polygon, type Ring } from "./geometry.ts";
 import { bounds, LEVEL_HEIGHT_M, type Area, type Building, type Entrance } from "./osm.ts";
 import { platformTopAt } from "./platforms.ts";
 
@@ -52,8 +52,8 @@ export function setBuildingBases(
   // an outline with parts: its entrances and those on its parts
   const outlines = buildings.filter((b) => b.hasParts).map((b) => ({ b, box: bounds(b.polygon.outer), entrances: [...(b.entrances ?? [])] }));
   const outlineOf = (part: Building) => {
-    const [x, y] = ringCentroid(part.polygon.outer);
-    return outlines.find(({ b: o, box }) => x >= box.minX && x <= box.maxX && y >= box.minY && y <= box.maxY && pointInPolygon([x, y], o.polygon));
+    const centre = ringCentroid(part.polygon.outer);
+    return outlines.find(({ b: o, box }) => inRect(centre, box) && pointInPolygon(centre, o.polygon));
   };
   const partOutline = new Map<Building, (typeof outlines)[number]>();
   for (const b of buildings) {
@@ -67,10 +67,10 @@ export function setBuildingBases(
   // what is drawn (not the outlines with parts), to see whether anything stands under a raised building
   const drawn = buildings.filter((b) => !b.hasParts).map((b) => ({ b, box: bounds(b.polygon.outer) }));
   const floating = (b: Building) => {
-    const [x, y] = ringCentroid(b.polygon.outer);
+    const centre = ringCentroid(b.polygon.outer);
     return !drawn.some(
       ({ b: o, box }) =>
-        o !== b && o.minHeight < b.minHeight && x >= box.minX && x <= box.maxX && y >= box.minY && y <= box.maxY && pointInPolygon([x, y], o.polygon),
+        o !== b && o.minHeight < b.minHeight && inRect(centre, box) && pointInPolygon(centre, o.polygon),
     );
   };
   let count = 0;
@@ -154,7 +154,7 @@ function platformUnder(b: Building, platforms: Area[]): number {
       continue;
     }
     const p = bounds(platform.polygon.outer);
-    if (p.maxX < box.minX || p.minX > box.maxX || p.maxY < box.minY || p.minY > box.maxY) {
+    if (!rectsMeet(p, box)) {
       continue;
     }
     const samples = [ringCentroid(b.polygon.outer), ...alongRing(b.polygon.outer)];
@@ -191,8 +191,7 @@ function lidUnder(b: Building, lids: { line: Point[]; lid: number[] }[]): number
       for (let k = 0; k <= steps; k++) {
         const t = k / steps;
         const p: Point = [a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t];
-        const inBox = p[0] >= box.minX && p[0] <= box.maxX && p[1] >= box.minY && p[1] <= box.maxY;
-        if (inBox && pointInPolygon(p, b.polygon)) {
+        if (inRect(p, box) && pointInPolygon(p, b.polygon)) {
           top = Math.max(top, lid[i] + (lid[i + 1] - lid[i]) * t);
         }
       }
@@ -211,15 +210,11 @@ function lowestGround(polygon: Polygon, heightAt: (e: number, n: number) => numb
 function groundRange(ring: Ring, heightAt: (e: number, n: number) => number | undefined): { low: number; high: number } | undefined {
   let low = Infinity;
   let high = -Infinity;
-  for (let i = 0; i < ring.length; i++) {
-    const [a, c] = [ring[i], ring[(i + 1) % ring.length]];
-    const steps = Math.max(1, Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1]) / SAMPLE_M));
-    for (let k = 0; k < steps; k++) {
-      const h = heightAt(a[0] + ((c[0] - a[0]) * k) / steps, a[1] + ((c[1] - a[1]) * k) / steps);
-      if (h !== undefined) {
-        low = Math.min(low, h);
-        high = Math.max(high, h);
-      }
+  for (const p of alongRing(ring)) {
+    const h = heightAt(...p);
+    if (h !== undefined) {
+      low = Math.min(low, h);
+      high = Math.max(high, h);
     }
   }
   return high >= low ? { low, high } : undefined;

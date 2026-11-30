@@ -3,13 +3,12 @@
 // platform is as high over the tramways passing it instead, over their lowest bed beside it, so that a tram's
 // floor clears it all along; where the tramway rises along it, as a street on a hill does, the platform rises with
 // it, level across.
-import { distanceToRing, orientedBox, pointInPolygon, ringCentroid, type Point, type Polygon } from "./geometry.ts";
+import { distanceToRing, orientedBox, pointInPolygon, rectsMeet, ringCentroid, type Point, type Polygon } from "./geometry.ts";
 import { bounds, type Area, type Rail } from "./osm.ts";
+import { TRAMWAYS } from "./ways.ts";
 
 /** The ground inside a platform, and a tramway beside one, is sampled this often (m) */
 const SAMPLE_M = 2;
-/** railway=* kinds trams run on */
-const TRAMS = new Set(["tram", "light_rail"]);
 /** A tramway passes a platform within this of its outline (m) */
 const TRAM_NEAR_M = 3;
 /** A tram stop's platform is this high over the bed: the rails' tops about 0.15 m over it, the platform 0.25 m over
@@ -23,7 +22,7 @@ const RISE_MIN_M = 0.1;
 
 /** Sets `top` (and `slope`) on the platform areas, after the tramways' beds (trackbeds.ts). Returns how many got one. */
 export function setPlatformTops(areas: Area[], heightAt: (e: number, n: number) => number | undefined, rails: Rail[] = []): number {
-  const trams = rails.filter((r) => TRAMS.has(r.kind) && r.bed);
+  const trams = rails.filter((r) => TRAMWAYS.has(r.kind) && r.bed);
   let count = 0;
   for (const area of areas) {
     if (area.kind !== "platform") {
@@ -87,7 +86,7 @@ function bedsBeside(area: Area, trams: Rail[], keep: (h: number) => boolean): { 
   for (const tram of trams) {
     const bed = tram.bed;
     const near = bounds(tram.line);
-    if (!bed || near.minX > box.maxX + TRAM_NEAR_M || near.maxX < box.minX - TRAM_NEAR_M || near.minY > box.maxY + TRAM_NEAR_M || near.maxY < box.minY - TRAM_NEAR_M) {
+    if (!bed || !rectsMeet(near, box, TRAM_NEAR_M)) {
       continue;
     }
     for (let i = 1; i < tram.line.length; i++) {

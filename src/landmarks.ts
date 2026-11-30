@@ -1,11 +1,13 @@
 // What stands in the landscape apart from buildings and ways, from a query of its own: lighthouses, lights, beacons
 // and buoys (seamarks.ts), masts, flagpoles, boulders, fountains, artworks and memorials, power lines with their
 // towers and poles, piers, dams and weirs, amusement rides (rides.ts) and ski and skating tracks.
-import { dedupe, distanceToSegment, nearestPlace, RectGrid, ringArea, ringCentroid, type Point, type Ring } from "./geometry.ts";
-import { bounds, meters, NOT_FOR_VEHICLES, type GeoBox, type OverpassResponse, type Rail, type Road } from "./osm.ts";
-import { LocalProjection, type GeoPoint } from "./projection.ts";
+import { dedupe, distanceToSegment, grownRect, halfwayAlong, nearestPlace, ringArea, ringCentroid, segmentGrid, type Point, type Ring } from "./geometry.ts";
+import { bounds, COMPASS, meters, truthy, unionQuery, type GeoBox, type OverpassResponse, type Rail, type Road } from "./osm.ts";
+import { latLonMeters, type GeoPoint } from "./projection.ts";
 import { COURSE_KINDS, RIDE_KINDS, setCourseHeights, type Ride } from "./rides.ts";
-import { parseSeamark, type Seamark } from "./seamarks.ts";
+import { outOfTunnelsAndSpans } from "./profile.ts";
+import { lower, parseSeamark, type Seamark } from "./seamarks.ts";
+import { RAIL_WIDTH_M, WALKWAYS } from "./ways.ts";
 
 export type LandmarkKind = "flagpole" | "mast" | "tower" | "stone" | "fountain" | "artwork" | "memorial" | "power_tower" | "power_pole";
 
@@ -106,9 +108,8 @@ export const PIER_WIDTH_M = 2;
 export const DAM_WIDTH_M = 3;
 /** Pistes that are no longer or not yet there */
 const NOT_PISTES = new Set(["construction", "proposed", "abandoned", "disused", "no"]);
-/** A landmark keeps this much room (m) round its point clear of the roads for vehicles and the railways (this wide, m) */
+/** A landmark keeps this much room (m) round its point clear of the roads for vehicles and the railways */
 const ROOM_M = 0.5;
-const RAIL_WIDTH_M = 3;
 /** A landmark on one moves at most this far (m) off it, to places looked at this far (m) apart */
 const OFF_WAY_M = 6;
 const OFF_WAY_STEP_M = 0.05;
@@ -131,14 +132,12 @@ export function landmarkQuery(box: GeoBox): string {
     "way[roller_coaster=track]",
     'nwr["piste:type"]',
   ];
-  const bbox = [box.south, box.west, box.north, box.east].join(",");
-  return `[out:json][timeout:120][bbox:${bbox}];\n(\n${selectors.map((s) => `  ${s};`).join("\n")}\n);\nout geom;`;
+  return unionQuery(box, 120, selectors);
 }
 
 /** The landmarks of an Overpass response ("out geom") in meters around origin; relations are left out */
 export function parseLandmarks(elements: OverpassResponse["elements"], origin: GeoPoint): Landmarks {
-  const projection = new LocalProjection(origin);
-  const toPoint = (p: { lat: number; lon: number }): Point => projection.toMeters({ latitude: p.lat, longitude: p.lon });
+  const toPoint = latLonMeters(origin);
   const result: Landmarks = { seamarks: [], landmarks: [], piers: [], dams: [], rides: [], powerLines: [], pistes: [] };
   for (const element of elements) {
     const tags = element.tags ?? {};
@@ -166,22 +165,15 @@ export function parseLandmarks(elements: OverpassResponse["elements"], origin: G
 export function moveLandmarksOffWays(landmarks: Landmark[], roads: Road[], rails: Rail[]): { moved: number; aside: number } {
   const free = new Set(landmarks.filter((l) => l.base === undefined && !l.outline && !ON_LINES.has(l.kind)));
   const ways = [
-    ...roads.filter((r) => !r.tunnel && !r.bridge && !NOT_FOR_VEHICLES.has(r.kind)).map((r) => ({ line: r.line, half: r.width / 2 })),
-    ...rails.filter((r) => !r.tunnel && !r.bridge).map((r) => ({ line: r.line, half: RAIL_WIDTH_M / 2 })),
+    ...roads.filter((r) => outOfTunnelsAndSpans(r) && !WALKWAYS.has(r.kind)).map((r) => ({ line: r.line, half: r.width / 2 })),
+    ...rails.filter(outOfTunnelsAndSpans).map((r) => ({ line: r.line, half: RAIL_WIDTH_M / 2 })),
   ];
   if (free.size === 0 || ways.length === 0) {
     return { moved: 0, aside: 0 };
   }
   const over = bounds([...free].map((l) => l.point));
   const reach = OFF_WAY_M + ROOM_M;
-  const grid = new RectGrid<{ a: Point; b: Point; half: number }>(25, { minX: over.minX - reach, minY: over.minY - reach, maxX: over.maxX + reach, maxY: over.maxY + reach });
-  for (const { line, half } of ways) {
-    for (let i = 0; i + 1 < line.length; i++) {
-      const [a, b] = [line[i], line[i + 1]];
-      const r = half + ROOM_M;
-      grid.add({ minX: Math.min(a[0], b[0]) - r, minY: Math.min(a[1], b[1]) - r, maxX: Math.max(a[0], b[0]) + r, maxY: Math.max(a[1], b[1]) + r }, { a, b, half });
-    }
-  }
+  const grid = segmentGrid(ways, 25, grownRect(over, reach), ROOM_M);
   const clear = (p: Point) => (grid.at(p).every((s) => distanceToSegment(p, s.a, s.b) >= s.half + ROOM_M) ? p : undefined);
   let [moved, aside] = [0, 0];
   const kept = landmarks.filter((landmark) => {
@@ -223,21 +215,7 @@ function wayShape(osm: string, raw: Point[], tags: Record<string, string>): Shap
   if (line.length < 2) {
     return undefined;
   }
-  return { osm, point: middleOf(line), line };
-}
-
-/** The point halfway along a line */
-function middleOf(line: Point[]): Point {
-  const lengths = line.slice(1).map((p, i) => Math.hypot(p[0] - line[i][0], p[1] - line[i][1]));
-  let left = lengths.reduce((sum, l) => sum + l, 0) / 2;
-  for (let i = 0; i < lengths.length; i++) {
-    if (left <= lengths[i] && lengths[i] > 0) {
-      const t = left / lengths[i];
-      return [line[i][0] + (line[i + 1][0] - line[i][0]) * t, line[i][1] + (line[i + 1][1] - line[i][1]) * t];
-    }
-    left -= lengths[i];
-  }
-  return line[0];
+  return { osm, point: halfwayAlong(line), line };
 }
 
 function addElement(result: Landmarks, tags: Record<string, string>, shape: Shape): void {
@@ -259,8 +237,7 @@ function addElement(result: Landmarks, tags: Record<string, string>, shape: Shap
       kind: attraction && RIDE_KINDS.has(attraction) ? attraction : "track",
       ...(name && { name }),
       point,
-      ...(outline && { outline }),
-      ...(line && { line }),
+      ...truthy({ outline, line }),
       ...(Number.isInteger(layer) && layer !== 0 && { layer }),
       ...(tags.tunnel === "yes" && { tunnel: true }),
       ...(height !== undefined && { height }),
@@ -290,8 +267,7 @@ function addElement(result: Landmarks, tags: Record<string, string>, shape: Shap
         kind: waterway,
         ...(name && { name }),
         ...(line && { line, width: width ?? DAM_WIDTH_M }),
-        ...(outline && { outline }),
-        ...(material && { material }),
+        ...truthy({ outline, material }),
       });
     }
     return;
@@ -317,8 +293,7 @@ function addElement(result: Landmarks, tags: Record<string, string>, shape: Shap
         kind: piste,
         ...(lower(tags["piste:grooming"]) && { grooming: lower(tags["piste:grooming"]) }),
         ...(pisteName && { name: pisteName }),
-        ...(line && { line }),
-        ...(outline && { outline }),
+        ...truthy({ line, outline }),
         ...(width !== undefined && { width }),
       });
     }
@@ -337,19 +312,14 @@ function addElement(result: Landmarks, tags: Record<string, string>, shape: Shap
       kind: landmark.kind,
       ...(landmark.type && { type: landmark.type }),
       point,
-      ...(outline && { outline }),
-      ...(name && { name }),
+      ...truthy({ outline, name }),
       ...(height !== undefined && { height }),
-      ...(material && { material }),
-      ...(construction && { construction }),
+      ...truthy({ material, construction }),
       ...(facing !== undefined && { facing }),
       ...(tags.support === "wall_mounted" && { wallMounted: true as const }),
     });
   }
 }
-
-/** The points of the compass direction=* may name, clockwise from north */
-const COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
 
 /** direction=* (degrees clockwise from north, or a point of the compass) as degrees counter-clockwise from east */
 export function degreesOf(direction: string | undefined): number | undefined {
@@ -387,11 +357,6 @@ function landmarkKind(tags: Record<string, string>): { kind: LandmarkKind; type?
     return { kind: "memorial", type: tags.historic === "monument" ? "monument" : lower(tags.memorial) };
   }
   return undefined;
-}
-
-function lower(value: string | undefined): string | undefined {
-  const trimmed = value?.trim().toLowerCase();
-  return trimmed || undefined;
 }
 
 function positive(value: number | undefined): number | undefined {

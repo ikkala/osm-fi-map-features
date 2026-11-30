@@ -2,6 +2,7 @@
 // y*size ... (y+1)*size meters from the map origin. Lines and areas are cut at tile edges; buildings,
 // points and bridge deck pieces belong whole to the tile of their centre.
 import { deckAt } from "./bridges.ts";
+import { profileOf } from "./profile.ts";
 import { clipPolygon, clipPolyline, ringCentroid, simplifyRing, type Point, type Polygon, type Rect, type Ring } from "./geometry.ts";
 import {
   bounds,
@@ -41,10 +42,11 @@ export interface Tile extends TileKey, MapFeatures {
   /** The waterways in the tile's water, where the elevation model was there to level it */
   waterways?: Waterway[];
   /**
-   * The stretches of buildings' walls, the tile's and those around it, where the ground steps down outside them
-   * (buildingSteps.ts): from a to b with the building on the left, its outside on the right
+   * The lines where the ground steps, which its heights smooth into a slope (retaining walls and buildings' walls,
+   * those of the tiles around within reach too), each with on its left the side a point on it takes (a retaining
+   * wall's top, a building's outside): read the ground by tileGroundAt
    */
-  buildingSteps?: { a: Point; b: Point }[];
+  groundSteps?: Point[][];
 }
 
 /** Areas are simplified to this many meters before cutting. */
@@ -52,6 +54,16 @@ const AREA_TOLERANCE_M = 0.25;
 
 export function tileName(tile: TileKey): string {
   return `${tile.x}_${tile.y}`;
+}
+
+/** The rectangle around the tiles */
+export function tilesRect(tiles: TileKey[], size: number): Rect {
+  return {
+    minX: Math.min(...tiles.map((key) => key.x)) * size,
+    minY: Math.min(...tiles.map((key) => key.y)) * size,
+    maxX: (Math.max(...tiles.map((key) => key.x)) + 1) * size,
+    maxY: (Math.max(...tiles.map((key) => key.y)) + 1) * size,
+  };
 }
 
 export function tileRect(tile: TileKey, size: number): Rect {
@@ -129,28 +141,17 @@ export function cutIntoTiles(features: MapFeatures, keys: TileKey[], size: numbe
   for (const key of keys) {
     tiles.set(tileName(key), { ...key, roads: [], rails: [], buildings: [], areas: [], trees: [], lamps: [], crossings: [], signals: [], gates: [], barriers: [], playEquipment: [], bridgeDecks: [] });
   }
-  const touched = (points: Point[]) => {
-    const range = tileRange(bounds(points), size);
-    const result: Tile[] = [];
-    for (let y = range.minY; y <= range.maxY; y++) {
-      for (let x = range.minX; x <= range.maxX; x++) {
-        const tile = tiles.get(tileName({ x, y }));
-        if (tile) {
-          result.push(tile);
-        }
-      }
-    }
-    return result;
-  };
+  const touched = (points: Point[]) => tilesCovering(bounds(points), size).flatMap((key) => tiles.get(tileName(key)) ?? []);
+  const tileAt = ([e, n]: Point) => tiles.get(tileName({ x: Math.floor(e / size), y: Math.floor(n / size) }));
 
   for (const road of features.roads) {
     for (const tile of touched(road.line)) {
       for (const line of clipPolyline(road.line, tileRect(tile, size))) {
         const { footfall, cycling } = road;
+        const piece = { ...road, line, ...clippedDeck(road, line) };
         tile.roads.push({
-          ...road,
-          line,
-          ...clippedDeck(road, line),
+          ...piece,
+          profile: profileOf(piece).kind,
           ...(footfall && { footfall: line.map((p) => Math.round(deckAt(road.line, footfall, p))) }),
           ...(cycling && { cycling: line.map((p) => Math.round(deckAt(road.line, cycling, p))) }),
         } satisfies Road);
@@ -160,13 +161,13 @@ export function cutIntoTiles(features: MapFeatures, keys: TileKey[], size: numbe
   for (const rail of features.rails) {
     for (const tile of touched(rail.line)) {
       for (const line of clipPolyline(rail.line, tileRect(tile, size))) {
-        tile.rails.push({ ...rail, line, ...clippedDeck(rail, line) } satisfies Rail);
+        const piece = { ...rail, line, ...clippedDeck(rail, line) };
+        tile.rails.push({ ...piece, profile: profileOf(piece).kind } satisfies Rail);
       }
     }
   }
   for (const building of features.buildings) {
-    const [cx, cy] = ringCentroid(building.polygon.outer);
-    tiles.get(tileName({ x: Math.floor(cx / size), y: Math.floor(cy / size) }))?.buildings.push(building satisfies Building);
+    tileAt(ringCentroid(building.polygon.outer))?.buildings.push(building satisfies Building);
   }
   for (const area of features.areas) {
     const simplified: Polygon = {
@@ -181,10 +182,8 @@ export function cutIntoTiles(features: MapFeatures, keys: TileKey[], size: numbe
     }
   }
   for (const tree of features.trees) {
-    const [e, n] = tree.point;
-    tiles.get(tileName({ x: Math.floor(e / size), y: Math.floor(n / size) }))?.trees.push(tree satisfies Tree);
+    tileAt(tree.point)?.trees.push(tree satisfies Tree);
   }
-  const tileAt = ([e, n]: Point) => tiles.get(tileName({ x: Math.floor(e / size), y: Math.floor(n / size) }));
   for (const lamp of features.lamps) {
     tileAt(lamp.point)?.lamps.push(lamp satisfies StreetLamp);
   }
@@ -218,18 +217,12 @@ export function cutIntoTiles(features: MapFeatures, keys: TileKey[], size: numbe
   // trees, lamps and the points on ways have no ids: south to north, then west to east
   const byPlace = (a: { point: Point }, b: { point: Point }) => a.point[1] - b.point[1] || a.point[0] - b.point[0];
   for (const tile of tiles.values()) {
-    tile.roads.sort(byOsmId);
-    tile.rails.sort(byOsmId);
-    tile.buildings.sort(byOsmId);
-    tile.areas.sort(byOsmId);
-    tile.trees.sort(byPlace);
-    tile.lamps.sort(byPlace);
-    tile.crossings.sort(byPlace);
-    tile.signals.sort(byPlace);
-    tile.gates.sort(byPlace);
-    tile.barriers.sort(byOsmId);
-    tile.playEquipment.sort(byOsmId);
-    tile.bridgeDecks.sort(byOsmId);
+    for (const key of ["roads", "rails", "buildings", "areas", "barriers", "playEquipment", "bridgeDecks"] as const) {
+      tile[key].sort(byOsmId);
+    }
+    for (const key of ["trees", "lamps", "crossings", "signals", "gates"] as const) {
+      tile[key].sort(byPlace);
+    }
     for (const key of LANDMARK_SECTIONS) {
       tile[key]?.sort(byOsmId);
     }

@@ -3,8 +3,9 @@
 // banks. A still water gets one level, the median of its surface; a flowing one falls along the
 // waterways in it, never rising downstream, and each point of it is as high as the waterway nearest it.
 import { deckAt } from "./bridges.ts";
-import { clipPolyline, distanceToSegment, pointKey, polygonTest, RectGrid, ringArea, type Point, type Polygon, type Rect } from "./geometry.ts";
+import { clipPolyline, distancesAlong, distanceToSegment, inRect, pointKey, polygonTest, pushTo, RectGrid, ringArea, type Point, type Polygon, type Rect } from "./geometry.ts";
 import { bounds, type Area, type GeoBox, type OverpassResponse } from "./osm.ts";
+import { inTunnel } from "./profile.ts";
 import { LocalProjection, type GeoPoint } from "./projection.ts";
 import { tileName, tileRect, type Tile } from "./tiles.ts";
 
@@ -125,7 +126,7 @@ export function setWaterLevels(areas: Area[], lines: WaterwayLine[], heightAt: (
   for (const water of waters) {
     grid.add(water.box, water);
   }
-  const watersAt = (p: Point) => grid.at(p).filter((w) => p[0] >= w.box.minX && p[0] <= w.box.maxX && p[1] >= w.box.minY && p[1] <= w.box.maxY && w.inside(p));
+  const watersAt = (p: Point) => grid.at(p).filter((w) => inRect(p, w.box) && w.inside(p));
 
   for (const water of waters) {
     const surface = surfaceOf(water, heightAt);
@@ -137,7 +138,7 @@ export function setWaterLevels(areas: Area[], lines: WaterwayLine[], heightAt: (
   // each line's points in the water, levelled to fall downstream
   const runs = new Map<WaterwayLine, { point: Point; along: Point; waters: Water[]; height: number }[]>();
   for (const line of lines) {
-    if (line.tunnel || line.dry) {
+    if (inTunnel(line) || line.dry) {
       continue;
     }
     const points = [];
@@ -241,7 +242,7 @@ function insideTest(polygon: Polygon): (point: Point) => boolean {
     holes.add(box, { box, inside: polygonTest({ outer: hole, holes: [] }) });
   }
   return (p) =>
-    outer(p) && !holes.at(p).some(({ box, inside }) => p[0] >= box.minX && p[0] <= box.maxX && p[1] >= box.minY && p[1] <= box.maxY && inside(p));
+    outer(p) && !holes.at(p).some(({ box, inside }) => inRect(p, box) && inside(p));
 }
 
 /** The median and spread (25th to 75th percentile) of heightAt inside a water area, or undefined off the elevation model */
@@ -315,7 +316,7 @@ function capAtJunctions(lines: WaterwayLine[], levels: Map<WaterwayLine, number[
   const endingAt = new Map<string, WaterwayLine[]>();
   for (const line of lines) {
     const key = pointKey(line.line[line.line.length - 1]);
-    endingAt.set(key, [...(endingAt.get(key) ?? []), line]);
+    pushTo(endingAt, key, line);
   }
   // the level a line leaves its end at: its last one, or what it was capped at when it has none
   const caps = new Map<WaterwayLine, number>();
@@ -425,10 +426,7 @@ function nearestSample(samples: RectGrid<Sample>, point: Point): Sample | undefi
 
 /** The points of a stretch to keep: each left out is within TOLERANCE of the straight line, level and width between those kept */
 function simplifyStretch(points: Point[], levels: number[], widths: number[]): number[] {
-  const along = [0];
-  for (let i = 1; i < points.length; i++) {
-    along.push(along[i - 1] + Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]));
-  }
+  const along = distancesAlong(points);
   const keep = new Set([0, points.length - 1]);
   const split = (a: number, b: number) => {
     let worst = -1;

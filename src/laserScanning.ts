@@ -5,12 +5,13 @@
 // Only the roofs and their fits are cached, a file per sheet, so maps of different places keep theirs and the choice
 // can change without fetching the sheets again.
 import type { CacheOptions } from "./cache.ts";
-import { distanceToRing, pointInPolygon, type Point, type Polygon } from "./geometry.ts";
-import { field, isObject, items, optionalNumber, optionalString } from "./json.ts";
+import { distanceToRing, pointInPolygon, pushTo, type Point, type Polygon } from "./geometry.ts";
+import { field, isObject, items, messageOf, optionalNumber, optionalString } from "./json.ts";
 import { fitGambrel, GAMBREL_REACH_M, type GambrelFit } from "./gambrelRoofs.ts";
 import { chooseRoofShape, fitRoofShapes, type LaserRoofShape, type RoofFit } from "./laserRoofShapes.ts";
 import type { RoofShape } from "./osm.ts";
-import { outlineKey } from "./ortho.ts";
+import { outlineKey, ringBox } from "./ortho.ts";
+import type { TmBox } from "./elevation.ts";
 
 export const LASER_ATTRIBUTION = "Laser scanning © Maanmittauslaitos (CC BY 4.0)";
 
@@ -246,7 +247,7 @@ export async function download(url: string, headers: Record<string, string>, wha
       }
       res = await againOnNetworkError(() => fetch(url, { headers: { ...headers, range: `bytes=${received}-` } }));
       if (res.status !== 206) {
-        throw new Error(`${what} was cut off at ${received} bytes and cannot go on (${res.status}): ${err instanceof Error ? err.message : String(err)}`);
+        throw new Error(`${what} was cut off at ${received} bytes and cannot go on (${res.status}): ${messageOf(err)}`);
       }
     }
   }
@@ -287,7 +288,7 @@ export async function fetchLaserRoofs(
   const groups = new Map<string, number[]>();
   boxes.forEach((box, index) => {
     const sheet = mapSheet((box.minE + box.maxE) / 2, (box.minN + box.maxN) / 2);
-    groups.set(sheet, [...(groups.get(sheet) ?? []), index]);
+    pushTo(groups, sheet, index);
   });
   const pending: { sheet: string; known: Map<string, Measured | null>; missing: number[]; needs: Set<string> }[] = [];
   for (const [sheet, indices] of groups) {
@@ -315,7 +316,7 @@ export async function fetchLaserRoofs(
   const near = new Map<number, [number, number, number][]>();
   const ground = new Map<number, number>();
   const cells = new Map<string, number[]>();
-  const reach = (box: { minE: number; minN: number; maxE: number; maxN: number }) => ({
+  const reach = (box: TmBox) => ({
     minE: box.minE - GAMBREL_REACH_M,
     minN: box.minN - GAMBREL_REACH_M,
     maxE: box.maxE + GAMBREL_REACH_M,
@@ -329,7 +330,7 @@ export async function fetchLaserRoofs(
       const box = reach(boxes[index]);
       for (let x = Math.floor(box.minE / CELL_M); x <= Math.floor(box.maxE / CELL_M); x++) {
         for (let y = Math.floor(box.minN / CELL_M); y <= Math.floor(box.maxN / CELL_M); y++) {
-          cells.set(`${x}_${y}`, [...(cells.get(`${x}_${y}`) ?? []), index]);
+          pushTo(cells, `${x}_${y}`, index);
         }
       }
     }
@@ -348,7 +349,7 @@ export async function fetchLaserRoofs(
       bytes = await fetchSheet(sheet, options.apiKey);
     } catch (err) {
       failed.add(sheet);
-      options.log?.(`the laser scanning of sheet ${sheet} failed, its roofs left out: ${err instanceof Error ? err.message : String(err)}`);
+      options.log?.(`the laser scanning of sheet ${sheet} failed, its roofs left out: ${messageOf(err)}`);
       for (const group of pending.filter(({ needs }) => needs.has(sheet))) {
         group.missing.forEach((index) => {
           above.delete(index);
@@ -400,7 +401,7 @@ export async function fetchLaserRoofs(
           gambrel = roof === undefined ? undefined : fitGambrel(near.get(index) ?? [], outlines[index]);
         } catch (err) {
           // one outline's shapes failing leaves out only its shape
-          options.log?.(`the roof shapes of an outline in sheet ${group.sheet} failed: ${err instanceof Error ? err.message : String(err)}`);
+          options.log?.(`the roof shapes of an outline in sheet ${group.sheet} failed: ${messageOf(err)}`);
         }
         const shape = chooseRoofShape(fits, gambrel);
         group.known.set(keys[index], roof === undefined ? null : { roof, fits, ...(gambrel && { gambrel }) });
@@ -525,12 +526,6 @@ async function readRoofs(key: string, options: CacheOptions): Promise<Map<string
 }
 
 /** The sheets a box's corners are in: all it reaches into, as a building is far smaller than a sheet */
-function cornerSheets(box: { minE: number; minN: number; maxE: number; maxN: number }): string[] {
+function cornerSheets(box: TmBox): string[] {
   return [...new Set([mapSheet(box.minE, box.minN), mapSheet(box.minE, box.maxN), mapSheet(box.maxE, box.minN), mapSheet(box.maxE, box.maxN)])];
-}
-
-function ringBox(ring: Point[]): { minE: number; minN: number; maxE: number; maxN: number } {
-  const es = ring.map(([e]) => e);
-  const ns = ring.map(([, n]) => n);
-  return { minE: Math.min(...es), minN: Math.min(...ns), maxE: Math.max(...es), maxN: Math.max(...ns) };
 }

@@ -2,9 +2,9 @@
 // the municipality and its places of a suburb's kind, each with its name and the kind it is mapped as, as cities
 // map them differently. A user's points matched to them (districtOf) are a Derivative Database under the ODbL (see
 // the README's Licences); the user's own data stays a database of its own.
-import { dedupe, pointInPolygon, ringArea, ringCentroid, stitchRings, type Point, type Polygon } from "./geometry.ts";
-import { fetchOverpass, type FetchOptions, type GeoBox, type OsmElement } from "./osm.ts";
-import { LocalProjection, type GeoPoint } from "./projection.ts";
+import { dedupe, orientRings, pointInPolygon, polygonArea, ringCentroid, type Point, type Polygon } from "./geometry.ts";
+import { fetchOverpass, isClosed, multipolygonRings, unionQuery, type FetchOptions, type GeoBox, type OsmElement } from "./osm.ts";
+import { latLonMeters, type GeoPoint } from "./projection.ts";
 
 /** The kinds a district can be mapped as, from the largest commonly: "admin_level=<n>" or "place=<value>" */
 export const DISTRICT_KINDS = ["admin_level=9", "admin_level=10", "place=suburb", "place=quarter", "place=neighbourhood"] as const;
@@ -25,7 +25,6 @@ export interface District {
 
 /** The Overpass query of the districts in the box, with their geometry */
 export function districtsQuery(box: GeoBox): string {
-  const bbox = [box.south, box.west, box.north, box.east].join(",");
   const levels = DISTRICT_KINDS.flatMap((kind) => (kind.startsWith("admin_level=") ? [kind.slice("admin_level=".length)] : []));
   const places = DISTRICT_KINDS.flatMap((kind) => (kind.startsWith("place=") ? [kind.slice("place=".length)] : []));
   const selectors = [
@@ -33,7 +32,7 @@ export function districtsQuery(box: GeoBox): string {
     `relation[place~"^(${places.join("|")})$"][name]`,
     `way[place~"^(${places.join("|")})$"][name]`,
   ];
-  return `[out:json][timeout:180][bbox:${bbox}];\n(\n${selectors.map((s) => `  ${s};`).join("\n")}\n);\nout geom;`;
+  return unionQuery(box, 180, selectors);
 }
 
 /** The kind a district's tags map it as, or undefined for any other element */
@@ -45,29 +44,12 @@ export function districtKind(tags: Record<string, string>): string | undefined {
   return tags.place !== undefined && kinds.includes(`place=${tags.place}`) ? `place=${tags.place}` : undefined;
 }
 
-type LatLon = { lat: number; lon: number };
-
-function sameLatLon(a: LatLon, b: LatLon): boolean {
-  return a.lat === b.lat && a.lon === b.lon;
-}
-
-/** Outer rings counter-clockwise, holes clockwise */
-function oriented(polygon: Polygon): Polygon {
-  const orient = (ring: Point[], ccw: boolean) => (ringArea(ring) > 0 === ccw ? ring : [...ring].reverse());
-  return { outer: orient(polygon.outer, true), holes: polygon.holes.map((hole) => orient(hole, false)) };
-}
-
-function polygonArea(polygon: Polygon): number {
-  return Math.abs(ringArea(polygon.outer)) - polygon.holes.reduce((sum, hole) => sum + Math.abs(ringArea(hole)), 0);
-}
-
 /**
  * The districts of an Overpass answer (districtsQuery's), in meters around `origin`: a relation's outer and inner
  * members stitched into rings, a closed way a ring of its own; with warnings of the rings that do not close.
  */
 export function parseDistricts(elements: OsmElement[], origin: GeoPoint): { districts: District[]; warnings: string[] } {
-  const projection = new LocalProjection(origin);
-  const toPoint = (p: LatLon): Point => projection.toMeters({ latitude: p.lat, longitude: p.lon });
+  const toPoint = latLonMeters(origin);
   const districts: District[] = [];
   const warnings: string[] = [];
   for (const element of elements) {
@@ -81,22 +63,16 @@ export function parseDistricts(elements: OsmElement[], origin: GeoPoint): { dist
     let label: Point | undefined;
     if (element.type === "way") {
       const ring = dedupe((element.geometry ?? []).map(toPoint));
-      const geometry = element.geometry ?? [];
-      const closed = geometry.length >= 4 && sameLatLon(geometry[0], geometry[geometry.length - 1]);
-      if (closed && ring.length >= 3) {
-        polygons = [oriented({ outer: ring, holes: [] })];
+      if (isClosed(element.geometry ?? []) && ring.length >= 3) {
+        polygons = [orientRings({ outer: ring, holes: [] })];
       }
     } else {
       const members = element.members ?? [];
-      const ways = members.flatMap((m) => (m.type === "way" && m.geometry && m.geometry.length >= 2 ? [{ role: m.role, geometry: m.geometry }] : []));
-      const outer = stitchRings(ways.filter((m) => m.role !== "inner").map((m) => m.geometry), sameLatLon);
-      const inner = stitchRings(ways.filter((m) => m.role === "inner").map((m) => m.geometry), sameLatLon);
-      if (outer.unclosed + inner.unclosed > 0) {
-        warnings.push(`r${element.id} (${name}): ${outer.unclosed + inner.unclosed} unclosed ring(s) dropped`);
+      const { outers, holes, unclosed } = multipolygonRings(members, toPoint);
+      if (unclosed > 0) {
+        warnings.push(`r${element.id} (${name}): ${unclosed} unclosed ring(s) dropped`);
       }
-      const outers = outer.rings.map((ring) => dedupe(ring.map(toPoint))).filter((ring) => ring.length >= 3);
-      const holes = inner.rings.map((ring) => dedupe(ring.map(toPoint))).filter((ring) => ring.length >= 3);
-      polygons = outers.map((ring) => oriented({ outer: ring, holes: holes.filter((hole) => pointInPolygon(hole[0], { outer: ring, holes: [] })) }));
+      polygons = outers.map((ring) => orientRings({ outer: ring, holes: holes.filter((hole) => pointInPolygon(hole[0], { outer: ring, holes: [] })) }));
       const labelNode = members.find((m) => m.type === "node" && m.role === "label");
       if (labelNode && labelNode.lat !== undefined && labelNode.lon !== undefined) {
         label = toPoint({ lat: labelNode.lat, lon: labelNode.lon });
