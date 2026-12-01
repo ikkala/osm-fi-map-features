@@ -53,7 +53,7 @@ test("applyRegister replaces estimated heights and sets materials from the point
   const at = (e: number, n: number, floors?: number, facade?: string, use?: BuildingUse, year?: number): RegisterBuilding => ({ longitude: e, latitude: n, floors, facade, use, year });
   const register = [at(2, 2, 2, "wood", "house", 1950), at(8, 8, 5, "brick", "apartments", 1912), at(9, 1, 1, "brick", "apartments"), at(25, 5, 4, "concrete", undefined, 1980), at(100, 100, 3)];
   const match = applyRegister([estimated, tagged, empty], register, (r) => [r.longitude, r.latitude]);
-  assert.deepEqual(match, { matched: 2, heights: 1, materials: 1, frames: 0, unmatched: 1, elsewhere: 0, attics: 0, uncounted: 0, wings: 0 });
+  assert.deepEqual(match, { matched: 2, heights: 1, materials: 1, frames: 0, unmatched: 1, elsewhere: 0, attics: 0, uncounted: 0, wings: 0, adjoined: 0 });
   // the most storeys and the most common facade win
   assert.equal(estimated.height, 15);
   assert.equal(estimated.heightEstimated, undefined);
@@ -153,6 +153,32 @@ test("applyRegister takes no storeys from a register building mostly elsewhere, 
   // the same building in the first house alone is mostly elsewhere
   const alone = square(20, 10);
   assert.equal(applyRegister([alone], [{ longitude: 25, latitude: 5, floors: 2, area: 1700 }], (r) => [r.longitude, r.latitude]).elsewhere, 1);
+});
+
+test("applyRegister gives a generic outline without a register building the use and materials of the one it shares the longest wall with", () => {
+  const outline = (outer: Point[], extra: Partial<Building> = {}): Building => ({ ...square(0, 0, extra), osm: `w${outer[0].join("_")}`, polygon: { outer, holes: [] } });
+  // two wings with register buildings, and between them a stairwell sharing a longer wall with the left one
+  const left = square(0, 10);
+  const stairwell = outline([[10, 0], [20, 0], [20, 5], [20, 10], [10, 10]]);
+  const right = outline([[20, 0], [30, 0], [30, 5], [20, 5]]);
+  // OSM's material is kept
+  const tagged = outline([[20, 5], [30, 5], [30, 10], [20, 10]], { material: "plaster" });
+  // no generic kind, special, or only a corner shared
+  const house = outline([[0, 10], [10, 10], [10, 20], [0, 20]], { kind: "house" });
+  const chimney = outline([[-5, 0], [0, 0], [0, 10], [-5, 10]], { special: true, material: "brick", materialEstimated: true });
+  const corner = outline([[30, 5], [40, 5], [40, 15], [30, 15]]);
+  // a bin store takes the materials alone
+  const shed = outline([[0, -3], [10, -3], [10, 0], [0, 0]]);
+  const register: RegisterBuilding[] = [
+    { longitude: 5, latitude: 5, use: "public", facade: "concrete", frame: "brick" },
+    { longitude: 25, latitude: 2, use: "apartments", facade: "wood", frame: "wood" },
+  ];
+  const match = applyRegister([left, stairwell, right, tagged, house, chimney, corner, shed], register, (r) => [r.longitude, r.latitude]);
+  assert.equal(match.adjoined, 3);
+  assert.deepEqual([stairwell.use, stairwell.material, stairwell.frameMaterial], ["public", "concrete", "brick"]);
+  assert.deepEqual([shed.use, shed.material, shed.frameMaterial], [undefined, "concrete", "brick"]);
+  assert.deepEqual([tagged.use, tagged.material, tagged.frameMaterial], ["apartments", "plaster", "wood"]);
+  assert.deepEqual([house.use, house.material, chimney.use, chimney.material, corner.use, corner.material], [undefined, undefined, undefined, "brick", undefined, undefined]);
 });
 
 test("applyRegister gives the storeys its count leaves out to a guessed roof, or as storeys", () => {

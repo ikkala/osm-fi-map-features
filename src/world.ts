@@ -316,7 +316,8 @@ export async function registerStage(world: OsmWorld, sources: Sources, logger: L
       `building register: ${register.length} buildings (${asked.cached ? "cached" : "fetched"}), ` +
         `${match.heights} heights, ${match.materials} wall materials and ${match.frames} frame materials set, ${match.unmatched} inside no OSM building, ` +
         `${match.elsewhere} mostly elsewhere (their storeys not taken), storeys left out of the count in ${match.attics} roofs and ` +
-        `${match.uncounted} buildings, another wing's materials not taken in ${match.wings}`,
+        `${match.uncounted} buildings, another wing's materials not taken in ${match.wings}, ` +
+        `${match.adjoined} outlines without one took after one sharing a wall`,
     );
     if (match.matched > 0) {
       attributions.push(BUILDING_REGISTER_ATTRIBUTION);
