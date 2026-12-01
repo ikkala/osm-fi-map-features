@@ -604,7 +604,7 @@ export function openBuildings(parsed: ParseResult): ThroughBuildings {
     }
   }
   features.buildings.push(...fillUnderFloatingParts(features));
-  groundFloatingBuildings(features);
+  groundFloatingBuildings(features, (road) => through.has(road));
   passages.push(...passagesOnToWalls(tagged, features.roads, features.buildings));
   openPassages(features.buildings, passages);
   raiseRoofsOverRoads(features);

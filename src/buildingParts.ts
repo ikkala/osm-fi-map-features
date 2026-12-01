@@ -1,7 +1,7 @@
 // Buildings and their parts: the outlines drawn by their parts, what a part takes from its outline, the filling under
 // parts raised off the ground, buildings floating over nothing, and open roofs over roads.
-import { indexBoxes, inRect, pointInPolygon, pushTo, rectsMeet, ringArea, ringCentroid, type Point, type Polygon } from "./geometry.ts";
-import { bounds, LEVEL_HEIGHT_M, type Building, type MapFeatures } from "./osm.ts";
+import { distanceToRing, indexBoxes, inRect, pointInPolygon, pushTo, rectsMeet, ringArea, ringCentroid, type Point, type Polygon } from "./geometry.ts";
+import { bounds, LEVEL_HEIGHT_M, type Building, type MapFeatures, type Road } from "./osm.ts";
 import { inTunnel } from "./profile.ts";
 import { WALKWAYS } from "./ways.ts";
 
@@ -153,13 +153,17 @@ function shareCovered(polygon: Polygon, buildings: { b: Building; box: ReturnTyp
 
 /**
  * Fillers from the outline's bottom up to parts that start higher with nothing under them, as mappers often
- * give parts only to what stands out. Overhanging parts and parts over a way are left floating.
+ * give parts only to what stands out. Overhanging parts and parts over a way (a building passage under a gateway's
+ * mouth too) are left floating, but not over a tunnel or covered way found to run through buildings (a ramp into a
+ * garage): its room is opened through the filler (openPassages).
  */
 export function fillUnderFloatingParts(features: MapFeatures): Building[] {
   const buildings = features.buildings;
   const outlines = buildings.filter((b) => b.hasParts).map((b) => ({ b, box: bounds(b.polygon.outer) }));
   const parts = buildings.filter((b) => b.part);
-  const ways = [...features.roads, ...features.rails].filter((w) => !inTunnel(w)).map((w) => ({ line: w.line, box: bounds(w.line) }));
+  const ways = [...features.roads.filter((road) => !road.passage), ...features.rails]
+    .filter((w) => !inTunnel(w))
+    .map((w) => ({ line: w.line, box: bounds(w.line) }));
   const fillers: Building[] = [];
   for (const part of parts) {
     if (part.minHeight <= 0 || OVERHANGING_PARTS.has(part.kind)) {
@@ -204,11 +208,14 @@ const MIN_OVER_BUILDINGS = 0.5;
 /**
  * Brings buildings without parts that start higher with nothing under them down to the ground, their storeys with
  * them, as mappers sometimes leave out a ground floor (building:min_level=1 over shops on the street). Overhanging
- * kinds, buildings over a way (an arcade, a skyway) and buildings over lower ones are left raised.
+ * kinds, buildings over a way (an arcade, a skyway) and buildings over lower ones are left raised. A passage through
+ * buildings does not hold one up: its room is opened through the building on the ground (openPassages).
  */
-export function groundFloatingBuildings(features: MapFeatures): void {
+export function groundFloatingBuildings(features: MapFeatures, throughBuildings: (road: Road) => boolean = () => false): void {
   const all = features.buildings.map((b) => ({ b, box: bounds(b.polygon.outer) }));
-  const ways = [...features.roads, ...features.rails].filter((w) => !inTunnel(w)).map((w) => ({ line: w.line, box: bounds(w.line) }));
+  const ways = [...features.roads.filter((road) => !throughBuildings(road)), ...features.rails]
+    .filter((w) => !inTunnel(w))
+    .map((w) => ({ line: w.line, box: bounds(w.line) }));
   for (const { b, box } of all) {
     if (b.part || b.hasParts || b.shelter !== undefined || b.minHeight <= 0 || OVERHANGING_PARTS.has(b.kind)) {
       continue;
@@ -230,13 +237,25 @@ export function groundFloatingBuildings(features: MapFeatures): void {
 /** building:part=* values that stick out of a building with nothing under them */
 const OVERHANGING_PARTS = new Set(["balcony", "roof", "canopy", "antenna", "bridge", "corridor", "porch"]);
 
-/** Whether a line has a point, or a point every meter along it, inside a polygon */
+/** A way this near a building's outline (m) is on its wall, as one drawn to its corner, not under it */
+const ON_WALL_M = 0.1;
+
+/**
+ * Whether a line has a point, or a point every ON_WALL_M along it, inside a polygon and not on its walls (ON_WALL_M):
+ * a way across a narrow part (a gateway's mouth) is under it.
+ */
 function lineEntersPolygon(line: Point[], polygon: Polygon): boolean {
+  const rings = [polygon.outer, ...polygon.holes];
+  const box = bounds(polygon.outer);
   for (let i = 0; i < line.length; i++) {
     const [p, next] = [line[i], line[i + 1] ?? line[i]];
-    const steps = Math.max(1, Math.ceil(Math.hypot(next[0] - p[0], next[1] - p[1])));
+    if (!rectsMeet(bounds([p, next]), box)) {
+      continue;
+    }
+    const steps = Math.max(1, Math.ceil(Math.hypot(next[0] - p[0], next[1] - p[1]) / ON_WALL_M));
     for (let k = 0; k < steps; k++) {
-      if (pointInPolygon([p[0] + ((next[0] - p[0]) * k) / steps, p[1] + ((next[1] - p[1]) * k) / steps], polygon)) {
+      const q: Point = [p[0] + ((next[0] - p[0]) * k) / steps, p[1] + ((next[1] - p[1]) * k) / steps];
+      if (inRect(q, box) && pointInPolygon(q, polygon) && rings.every((ring) => distanceToRing(q, ring) > ON_WALL_M)) {
         return true;
       }
     }

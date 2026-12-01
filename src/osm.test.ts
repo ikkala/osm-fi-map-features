@@ -1323,6 +1323,67 @@ test("a building without parts that starts above the ground with nothing under i
   ]);
 });
 
+test("ways ending at a raised building's walls do not hold it up, nor does a building passage through it; one across a narrow part does", () => {
+  const { features } = parseWorld(
+    [
+      // a service road ending at a corner, a footway at the west wall
+      { type: "way", id: 70, tags: { building: "yes", "building:levels": "3", "building:min_level": "1" }, geometry: square(0, 0, 20) },
+      { type: "way", id: 71, tags: { highway: "service" }, geometry: [at(-10, 0), at(0, 0)] },
+      { type: "way", id: 72, tags: { highway: "footway" }, geometry: [at(-10, 10), at(0, 10)] },
+      // a passage across a corner
+      { type: "way", id: 73, tags: { building: "yes", "building:levels": "3", "building:min_level": "1" }, geometry: square(40, 0, 30) },
+      { type: "way", id: 74, tags: { highway: "service", tunnel: "building_passage", maxheight: "3.3" }, geometry: [at(60, -5), at(75, 10)] },
+      // a part over the whole of its outline, a service road ending at its corner
+      { type: "way", id: 75, tags: { building: "commercial", "building:levels": "3" }, geometry: square(100, 0, 20) },
+      { type: "way", id: 76, tags: { "building:part": "yes", "building:levels": "3", "building:min_level": "1" }, geometry: square(100, 0, 20) },
+      { type: "way", id: 77, tags: { highway: "service" }, geometry: [at(90, 0), at(100, 0)] },
+      // a gateway's mouth along the south wall, a footway across it
+      { type: "way", id: 78, tags: { building: "commercial", "building:levels": "3" }, geometry: square(150, 0, 20) },
+      { type: "way", id: 79, tags: { "building:part": "yes", "building:levels": "3" }, geometry: rectangle(150, 1.1, 20, 18.9) },
+      { type: "way", id: 80, tags: { "building:part": "yes", "building:levels": "3", "building:min_level": "1" }, geometry: rectangle(150, 0, 20, 1.1) },
+      { type: "way", id: 81, tags: { highway: "footway" }, geometry: [at(160, -10), at(160, 1.1)] },
+    ],
+    origin,
+  );
+  const building = (osm: string, part = false) => defined(features.buildings.find((b) => b.osm === osm && b.part === part));
+  assert.deepEqual(
+    ["w70", "w73"].map((osm) => [building(osm).minHeight, building(osm).height, building(osm).levels]),
+    [
+      [0, 9, 3],
+      [0, 9, 3],
+    ],
+  );
+  assert.ok(defined(building("w73").passages).length > 0);
+  const fillers = features.buildings.filter((b) => b.osm === "w75" && b.part);
+  assert.deepEqual(
+    fillers.map((b) => [b.minHeight, b.height]),
+    [[0, 3]],
+  );
+  assert.deepEqual(
+    features.buildings.filter((b) => b.osm === "w78" && b.part),
+    [],
+  );
+});
+
+test("a tunnel found to run through buildings does not hold up a part over it, and its room goes through the filler", () => {
+  const { features } = parseWorld(
+    [
+      // upper floors of a building with no parts under them, a garage beside it, a ramp through both
+      { type: "way", id: 90, tags: { building: "commercial", "building:levels": "3" }, geometry: square(0, 0, 10) },
+      { type: "way", id: 91, tags: { "building:part": "yes", "building:levels": "3", "building:min_level": "1" }, geometry: square(0, 0, 10) },
+      { type: "way", id: 92, tags: { building: "yes", amenity: "parking", "building:levels": "2" }, geometry: rectangle(10, 0, 30, 10) },
+      { type: "way", id: 93, tags: { highway: "service", tunnel: "yes", layer: "-1" }, geometry: [at(-2, 5), at(42, 5)] },
+    ],
+    origin,
+  );
+  assert.equal(defined(features.roads.find((r) => r.osm === "w93")).passage, true);
+  const fillers = features.buildings.filter((b) => b.osm === "w90" && b.part);
+  assert.deepEqual(
+    fillers.map((b) => [b.minHeight, b.height, (b.passages ?? []).length > 0]),
+    [[0, 3, true]],
+  );
+});
+
 test("an outline whose parts cover under half of it is drawn as well", () => {
   const { features } = parseWorld(
     [
