@@ -19,10 +19,14 @@ test("a paved area's ground is smoothed to its shape, the bumps gone and the slo
   assert.ok(Math.abs((ground(0.01, 40.5) ?? 0) - bumpy(0.01, 40.5)) < 0.01);
 });
 
-test("near a flight of steps the ground stays as it is, for the steps' layer to step it", () => {
+test("near a flight of steps, a tunnel or a bridge the ground stays as it is, for the layers over it to step it", () => {
   const steps: Road = { osm: "w2", kind: "steps", line: [[40, 30], [40, 50]], width: 3, layer: 0, bridge: false, tunnel: false };
-  const ground = smoothPaved([square], [], [steps], bumpy);
+  const tunnel: Road = { osm: "w3", kind: "footway", line: [[20, 60], [30, 60]], width: 3, layer: -1, bridge: false, tunnel: true };
+  const street: Road = { osm: "w4", kind: "residential", line: [[60, 10], [60, 20]], width: 6, layer: 0, bridge: false, tunnel: false };
+  const ground = smoothPaved([square], [], [steps, tunnel, street], bumpy);
   assert.equal(ground(41.5, 40), bumpy(41.5, 40));
+  assert.equal(ground(25, 61.5), bumpy(25, 61.5));
+  assert.ok(Math.abs((ground(61.5, 15) ?? 0) - slope(61.5)) < 0.05);
   assert.ok(Math.abs((ground(60, 60) ?? 0) - slope(60)) < 0.05);
 });
 

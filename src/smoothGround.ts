@@ -2,8 +2,10 @@
 // area is laid even, where the elevation model has its small bumps and dips. Over each paved area the ground is the
 // mean of the ground below within SMOOTH_RADIUS_M, so that what is left is its shape, a slope or a gentle curve;
 // towards the area's edge it eases back to the ground below over EDGE_M, so that it meets the ground around it, and
-// near a retaining wall or a flight of steps (KEEP_M) it is the ground below, which the layers over it step there.
-import { bounds, type Area, type Barrier, type Road } from "./osm.ts";
+// near a retaining wall, a flight of steps, a tunnel or a bridge (KEEP_M) it is the ground below, which the layers
+// over it step, raise to a portal or span there.
+import { bounds, type Area, type Barrier, type Rail, type Road } from "./osm.ts";
+import { inTunnel, isBridge } from "./profile.ts";
 import { distanceToRing, distanceToSegment, grownRect, indexBoxes, pointInPolygon, type Point, type Rect } from "./geometry.ts";
 import type { HeightAt } from "./ground.ts";
 
@@ -11,20 +13,21 @@ import type { HeightAt } from "./ground.ts";
 export const SMOOTH_RADIUS_M = 10;
 /** Meters in from a paved area's edge over which the smoothed ground eases back to the ground below */
 const EDGE_M = 4;
-/** Meters from a retaining wall or a flight of steps within which the ground stays as it is below */
+/** Meters from a retaining wall, a flight of steps, a tunnel or a bridge within which the ground stays as it is below */
 const KEEP_M = 6;
 /** Meters between the points the ground is smoothed on */
 const SPACING_M = 2;
 
 /** The ground smoothed over the paved areas, as a layer over `below` */
-export function smoothPaved(areas: readonly Area[], barriers: readonly Barrier[], roads: readonly Road[], below: HeightAt): HeightAt {
+export function smoothPaved(areas: readonly Area[], barriers: readonly Barrier[], ways: readonly (Road | Rail)[], below: HeightAt): HeightAt {
   const paved = areas.filter((a) => a.kind === "paved" && a.polygon.outer.length >= 3);
   if (paved.length === 0) {
     return below;
   }
   const boxes = paved.map((a) => bounds(a.polygon.outer));
   const near = indexBoxes(boxes, mergeRects(boxes));
-  const keep = [...barriers.filter((b) => b.kind === "retaining_wall").map((b) => b.line), ...roads.filter((r) => r.kind === "steps").map((r) => r.line)]
+  const kept = (w: Road | Rail) => w.kind === "steps" || inTunnel(w) || isBridge(w);
+  const keep = [...barriers.filter((b) => b.kind === "retaining_wall").map((b) => b.line), ...ways.filter(kept).map((w) => w.line)]
     .flatMap((line) => line.slice(1).map((b, i): [Point, Point] => [line[i], b]));
   const keepBoxes = keep.map(([a, b]) => grownRect(bounds([a, b]), KEEP_M));
   const nearKeep = keep.length > 0 ? indexBoxes(keepBoxes, mergeRects(keepBoxes)) : () => [];

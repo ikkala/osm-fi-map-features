@@ -113,8 +113,8 @@ export function osmWorld(elements: OsmElement[], origin: GeoPoint, logger: Logge
 
 /** The ground smoothed over the paved areas (the ground's smoothed layer) */
 export function smoothStage(world: OsmWorld, ground: Ground, logger: Logger): void {
-  const { areas, barriers, roads } = world.features;
-  ground.lay("smoothed", (below) => smoothPaved(areas, barriers, roads, below));
+  const { areas, barriers, roads, rails } = world.features;
+  ground.lay("smoothed", (below) => smoothPaved(areas, barriers, [...roads, ...rails], below));
   logger.log(`${areas.filter((a) => a.kind === "paved").length} paved areas get their ground smoothed`);
 }
 
