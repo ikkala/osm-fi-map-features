@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type Area, type Building, type MapFeatures, type OverpassResponse } from "./osm.ts";
-import { pitchBoxes, setLevelTops, type Pitch } from "./pitches.ts";
+import { pitchBoxes, setLevelTops, setPlanes, type Pitch } from "./pitches.ts";
 import { cutIntoTiles } from "./tiles.ts";
 import { LocalProjection } from "./projection.ts";
 import { defined, parseWorld } from "./testing.ts";
@@ -101,6 +101,34 @@ test("a pitch or a paved area whose ground is level but for a little gets its me
   assert.equal(slope.top, undefined);
   assert.equal(defined(ditched.top).toFixed(1), "98.1");
   assert.equal(grass.top, undefined);
+});
+
+test("a paved area on an even slope gets the plane its ground lies on; one too steep, in terraces or level does not", () => {
+  const rectangle = (osm: string, e: number): Area => ({ osm, kind: "paved", polygon: { outer: [[e, 0], [e + 60, 0], [e + 60, 40], [e, 40]], holes: [] } });
+  const even = rectangle("w1", 0);
+  const steep = rectangle("w2", 100);
+  const terraced = rectangle("w3", 200);
+  const level: Area = { ...rectangle("w4", 300), top: 90 };
+  const grass: Area = { ...rectangle("w5", 400), kind: "grass" };
+  const heightAt = (e: number, n: number) => {
+    if (e < 60) {
+      // 3 % up east, 1 % up north, a little rough
+      return 90 + 0.03 * e + 0.01 * n + (Math.round(e + n) % 3) * 0.05;
+    }
+    if (e < 160) {
+      return 90 + 0.12 * (e - 100);
+    }
+    // two terraces 2 m apart
+    return e < 230 ? 90 : 92;
+  };
+  assert.equal(setPlanes([even, steep, terraced, level, grass], heightAt), 1);
+  const plane = defined(even.plane);
+  assert.ok(Math.abs(plane.grade[0] - 0.03) < 0.005 && Math.abs(plane.grade[1] - 0.01) < 0.005);
+  assert.ok(Math.abs(plane.top + plane.grade[0] * (0 - plane.at[0]) + plane.grade[1] * (0 - plane.at[1]) - 90.05) < 0.1);
+  assert.equal(steep.plane, undefined);
+  assert.equal(terraced.plane, undefined);
+  assert.equal(level.plane, undefined);
+  assert.equal(grass.plane, undefined);
 });
 
 test("a pitch goes whole to the tile its box's middle is in, while its area is cut at the tiles' edges", () => {

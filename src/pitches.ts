@@ -5,7 +5,7 @@
 // with its sports and the box it fills.
 import { bounds, type Area, type AreaKind, type Building } from "./osm.ts";
 import { boxCentre, distanceToRing, grownRect, inRect, orientedBox, pointInPolygon, RectGrid, ringArea, ringCentroid, type Point, type Polygon } from "./geometry.ts";
-import { groundInside } from "./platforms.ts";
+import { groundInside, groundSamples } from "./platforms.ts";
 
 export interface Pitch {
   osm: string;
@@ -50,6 +50,9 @@ const MIN_LENGTH_M = 4;
 /** A floodlit outline (a stadium's stands) lights the pitches whose middle is this near it (m) */
 const FLOODLIT_REACH_M = 60;
 
+/** A paved area on a slope is a plane no steeper than this (rise over run) */
+const MAX_PLANE_GRADE = 0.08;
+
 /** Sets `top` on the pitches and paved areas that are level. Returns how many got one. */
 export function setLevelTops(areas: Area[], heightAt: (e: number, n: number) => number | undefined): number {
   let count = 0;
@@ -68,6 +71,60 @@ export function setLevelTops(areas: Area[], heightAt: (e: number, n: number) => 
     }
   }
   return count;
+}
+
+/**
+ * Gives the paved areas on a slope, not level (setLevelTops first), the plane fitted to their ground, where the ground
+ * lies near it as a level one's lies near its top (but for OUTLIER_SHARE of it within LEVEL_WITHIN_M) and it is no
+ * steeper than MAX_PLANE_GRADE: a square sloping evenly, not one in terraces or on a hill. Returns how many got one.
+ */
+export function setPlanes(areas: Area[], heightAt: (e: number, n: number) => number | undefined): number {
+  let count = 0;
+  for (const area of areas) {
+    if (area.kind !== "paved" || area.top !== undefined) {
+      continue;
+    }
+    const plane = fittedPlane(groundSamples(area.polygon, heightAt));
+    if (!plane || Math.hypot(...plane.grade) > MAX_PLANE_GRADE) {
+      continue;
+    }
+    const off = plane.offsets.sort((a, b) => a - b);
+    const cut = Math.floor(off.length * OUTLIER_SHARE);
+    if (off[off.length - 1 - cut] - off[cut] <= LEVEL_WITHIN_M) {
+      // through the median of the ground's offsets from it, as a level area's top is the ground's median
+      area.plane = { at: plane.at, top: plane.top + off[Math.floor(off.length / 2)], grade: plane.grade };
+      count++;
+    }
+  }
+  return count;
+}
+
+/** The least squares plane through points with heights, and each one's height over it; undefined for too few */
+function fittedPlane(samples: [Point, number][]): { at: Point; top: number; grade: Point; offsets: number[] } | undefined {
+  if (samples.length < 3) {
+    return undefined;
+  }
+  const [me, mn, mh] = [0, 1, 2].map((k) => samples.reduce((sum, [p, h]) => sum + (k < 2 ? p[k] : h), 0) / samples.length);
+  let ee = 0;
+  let nn = 0;
+  let en = 0;
+  let eh = 0;
+  let nh = 0;
+  for (const [[e, n], h] of samples) {
+    const [de, dn, dh] = [e - me, n - mn, h - mh];
+    ee += de * de;
+    nn += dn * dn;
+    en += de * dn;
+    eh += de * dh;
+    nh += dn * dh;
+  }
+  const det = ee * nn - en * en;
+  if (Math.abs(det) < 1e-9) {
+    return undefined;
+  }
+  const grade: Point = [(eh * nn - nh * en) / det, (nh * ee - eh * en) / det];
+  const offsets = samples.map(([[e, n], h]) => h - mh - grade[0] * (e - me) - grade[1] * (n - mn));
+  return { at: [me, mn], top: mh, grade, offsets };
 }
 
 /**

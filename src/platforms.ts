@@ -51,18 +51,25 @@ export function setPlatformTops(areas: Area[], heightAt: (e: number, n: number) 
 
 /** The ground's heights inside a polygon, sampled every SAMPLE_M, lowest first */
 export function groundInside(polygon: Polygon, heightAt: (e: number, n: number) => number | undefined): number[] {
+  return groundSamples(polygon, heightAt)
+    .map(([, h]) => h)
+    .sort((a, b) => a - b);
+}
+
+/** The ground inside a polygon, every SAMPLE_M: each point and its height */
+export function groundSamples(polygon: Polygon, heightAt: (e: number, n: number) => number | undefined): [Point, number][] {
   const box = bounds(polygon.outer);
-  const heights: number[] = [];
+  const samples: [Point, number][] = [];
   for (let e = box.minX + SAMPLE_M / 2; e < box.maxX; e += SAMPLE_M) {
     for (let n = box.minY + SAMPLE_M / 2; n < box.maxY; n += SAMPLE_M) {
       const p: Point = [e, n];
       const h = pointInPolygon(p, polygon) ? heightAt(e, n) : undefined;
       if (h !== undefined) {
-        heights.push(h);
+        samples.push([p, h]);
       }
     }
   }
-  return heights.sort((a, b) => a - b);
+  return samples;
 }
 
 /** A platform's top at p: a rising one's along its slope, as far as p is along the line between its ends */

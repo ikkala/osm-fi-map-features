@@ -323,6 +323,9 @@ export interface Area {
   /** A tram stop's platform rising with the tramway beside it: its top (m above sea level) at the two ends of its long
    * side's middle line, and along that line between them, level across; top is the lower one (see platforms.ts) */
   slope?: { ends: [Point, Point]; tops: [number, number] };
+  /** A paved area on a slope as a plane (see pitches.ts): its ground's height (m above sea level) at a point, and how
+   * much it rises a meter east and a meter north */
+  plane?: { at: Point; top: number; grade: Point };
   /** surface=* (artificial_turf, sand, asphalt, paving_stones, ...), when OSM tells */
   surface?: string;
   /** Water that flows: a river, canal or stream mapped as an area, not a lake or pond */
