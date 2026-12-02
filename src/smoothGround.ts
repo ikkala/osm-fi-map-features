@@ -2,8 +2,9 @@
 // area is laid even, where the elevation model has its small bumps and dips. Over each paved area the ground is the
 // mean of the ground below within SMOOTH_RADIUS_M, so that what is left is its shape, a slope or a gentle curve;
 // towards the area's edge it eases back to the ground below over EDGE_M, so that it meets the ground around it, and
-// near a retaining wall, a flight of steps, a tunnel or a bridge (KEEP_M) it is the ground below, which the layers
-// over it step, raise to a portal or span there.
+// near a retaining wall or a flight of steps (KEEP_M) it is the ground below, which the layers over it step there. A
+// paved area a tunnel or a bridge runs through or by (byTunnelsOrBridges) is left as it is: the layers over it shape
+// its ground, an underpass's cut, a bridge's end.
 import { bounds, type Area, type Barrier, type Rail, type Road } from "./osm.ts";
 import { inTunnel, isBridge } from "./profile.ts";
 import { distanceToRing, distanceToSegment, grownRect, indexBoxes, pointInPolygon, type Point, type Rect } from "./geometry.ts";
@@ -13,21 +14,22 @@ import type { HeightAt } from "./ground.ts";
 export const SMOOTH_RADIUS_M = 10;
 /** Meters in from a paved area's edge over which the smoothed ground eases back to the ground below */
 const EDGE_M = 4;
-/** Meters from a retaining wall, a flight of steps, a tunnel or a bridge within which the ground stays as it is below */
+/** Meters from a retaining wall or a flight of steps within which the ground stays as it is below, and from a tunnel or a
+ * bridge within which a paved area is left as it is */
 const KEEP_M = 6;
 /** Meters between the points the ground is smoothed on */
 const SPACING_M = 2;
 
 /** The ground smoothed over the paved areas, as a layer over `below` */
 export function smoothPaved(areas: readonly Area[], barriers: readonly Barrier[], ways: readonly (Road | Rail)[], below: HeightAt): HeightAt {
-  const paved = areas.filter((a) => a.kind === "paved" && a.polygon.outer.length >= 3);
+  const left = byTunnelsOrBridges(areas, ways);
+  const paved = areas.filter((a) => a.kind === "paved" && a.polygon.outer.length >= 3 && !left.has(a));
   if (paved.length === 0) {
     return below;
   }
   const boxes = paved.map((a) => bounds(a.polygon.outer));
   const near = indexBoxes(boxes, mergeRects(boxes));
-  const kept = (w: Road | Rail) => w.kind === "steps" || inTunnel(w) || isBridge(w);
-  const keep = [...barriers.filter((b) => b.kind === "retaining_wall").map((b) => b.line), ...ways.filter(kept).map((w) => w.line)]
+  const keep = [...barriers.filter((b) => b.kind === "retaining_wall").map((b) => b.line), ...ways.filter((w) => w.kind === "steps").map((w) => w.line)]
     .flatMap((line) => line.slice(1).map((b, i): [Point, Point] => [line[i], b]));
   const keepBoxes = keep.map(([a, b]) => grownRect(bounds([a, b]), KEEP_M));
   const nearKeep = keep.length > 0 ? indexBoxes(keepBoxes, mergeRects(keepBoxes)) : () => [];
@@ -57,6 +59,40 @@ export function smoothPaved(areas: readonly Area[], barriers: readonly Barrier[]
     const smooth = grid.at(e, n);
     return smooth === undefined ? height : height + (smooth - height) * weight;
   };
+}
+
+/** The paved areas a tunnel or a bridge runs through or by, within KEEP_M of them */
+export function byTunnelsOrBridges(areas: readonly Area[], ways: readonly (Road | Rail)[]): Set<Area> {
+  const segments = ways
+    .filter((w) => inTunnel(w) || isBridge(w))
+    .flatMap((w) => w.line.slice(1).map((b, i): [Point, Point] => [w.line[i], b]));
+  const left = new Set<Area>();
+  if (segments.length === 0) {
+    return left;
+  }
+  const boxes = segments.map(([a, b]) => grownRect(bounds([a, b]), KEEP_M));
+  const near = indexBoxes(boxes, mergeRects(boxes));
+  for (const area of areas) {
+    if (area.kind !== "paved") {
+      continue;
+    }
+    const rings = [area.polygon.outer, ...area.polygon.holes];
+    const by = near(bounds(area.polygon.outer)).some((k) => {
+      const [a, b] = segments[k];
+      return pointInPolygon(a, area.polygon) || pointInPolygon(b, area.polygon) || rings.some((ring) => ring.some((p, j) => segmentsWithin(a, b, p, ring[(j + 1) % ring.length], KEEP_M)));
+    });
+    if (by) {
+      left.add(area);
+    }
+  }
+  return left;
+}
+
+/** Whether two segments come within `reach` of each other */
+function segmentsWithin(a: Point, b: Point, c: Point, d: Point, reach: number): boolean {
+  const side = (p: Point, q: Point, r: Point) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  const crossing = side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
+  return crossing || Math.min(distanceToSegment(a, c, d), distanceToSegment(b, c, d), distanceToSegment(c, a, b), distanceToSegment(d, a, b)) <= reach;
 }
 
 interface Smoothed {

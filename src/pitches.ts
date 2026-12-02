@@ -76,12 +76,13 @@ export function setLevelTops(areas: Area[], heightAt: (e: number, n: number) => 
 /**
  * Gives the paved areas on a slope, not level (setLevelTops first), the plane fitted to their ground, where the ground
  * lies near it as a level one's lies near its top (but for OUTLIER_SHARE of it within LEVEL_WITHIN_M) and it is no
- * steeper than MAX_PLANE_GRADE: a square sloping evenly, not one in terraces or on a hill. Returns how many got one.
+ * steeper than MAX_PLANE_GRADE: a square sloping evenly, not one in terraces or on a hill; but those `left` as they are
+ * (byTunnelsOrBridges). Returns how many got one.
  */
-export function setPlanes(areas: Area[], heightAt: (e: number, n: number) => number | undefined): number {
+export function setPlanes(areas: Area[], heightAt: (e: number, n: number) => number | undefined, left: ReadonlySet<Area> = new Set()): number {
   let count = 0;
   for (const area of areas) {
-    if (area.kind !== "paved" || area.top !== undefined) {
+    if (area.kind !== "paved" || area.top !== undefined || left.has(area)) {
       continue;
     }
     const plane = fittedPlane(groundSamples(area.polygon, heightAt));

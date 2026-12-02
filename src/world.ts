@@ -37,7 +37,7 @@ import { splitByMeasuredParts } from "./measuredParts.ts";
 import { fetchRoofColours, ORTHO_ATTRIBUTION } from "./ortho.ts";
 import { bounds, LEVEL_HEIGHT_M, parseOsm, type Building, type GeoBox, type OsmElement, type OverpassResponse } from "./osm.ts";
 import { openBuildings, openDoorways, openRailHalls, type ThroughBuildings } from "./passages.ts";
-import { smoothPaved } from "./smoothGround.ts";
+import { byTunnelsOrBridges, smoothPaved } from "./smoothGround.ts";
 import { pitchBoxes, setLevelTops, setPlanes } from "./pitches.ts";
 import { setPlatformTops } from "./platforms.ts";
 import { parsePlayEquipment, placePlayEquipment, playgroundQuery } from "./playgrounds.ts";
@@ -300,7 +300,8 @@ export function bedStage(world: OsmWorld, tunnelled: Tunnelled, decked: Decked, 
   logger.log(`${beds} railway lines get smoothed track beds`);
   logger.log(`${setPlatformTops(features.areas, heightAt, features.rails)} railway platforms get their top`);
   logger.log(`${setLevelTops(features.areas, heightAt)} pitches and paved areas are level and get their top`);
-  logger.log(`${setPlanes(features.areas, heightAt)} paved areas on a slope get the plane their ground lies on`);
+  const left = byTunnelsOrBridges(features.areas, [...features.roads, ...features.rails]);
+  logger.log(`${setPlanes(features.areas, heightAt, left)} paved areas on a slope get the plane their ground lies on`);
 }
 
 export function pitchStage(world: OsmWorld, logger: Logger): void {
