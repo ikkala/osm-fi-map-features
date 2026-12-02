@@ -18,12 +18,12 @@ export type HeightAt = (e: number, n: number) => number | undefined;
 
 /**
  * The layers, in the order they are laid: the elevation model; the ground levelled and corrected where it has changed
- * since the scanning; the bare ground under bridges, where the model has none (bareGround.ts); the steps at retaining
+ * since the scanning; the ground smoothed over the paved areas (smoothGround.ts); the bare ground under bridges, where the model has none (bareGround.ts); the steps at retaining
  * walls and flights of steps, which the model smooths (retainingWalls.ts, flights.ts); the ground raised over the
  * tunnels' ends to their portals (tunnels.ts); the steps at buildings' walls, where the model has a heap against them
  * (buildingSteps.ts); and the water's levelled surface (waterways.ts).
  */
-export const GROUND_LAYERS = ["model", "levelled", "bare", "walls", "flights", "portals", "buildings", "water"] as const;
+export const GROUND_LAYERS = ["model", "levelled", "smoothed", "bare", "walls", "flights", "portals", "buildings", "water"] as const;
 export type GroundLayer = (typeof GROUND_LAYERS)[number];
 
 export class Ground {

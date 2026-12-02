@@ -14,6 +14,7 @@ import { applyOsmEdits, type OsmEdit } from "./edits.ts";
 import { cutWaterways } from "./waterways.ts";
 import {
   bareStage,
+  smoothStage,
   bedStage,
   coverStage,
   buildingGroundStage,
@@ -358,6 +359,7 @@ export class MapBuilder {
     let shaped: { stepped: SteppedGround; tunnelled: Tunnelled; decked: Decked } | undefined;
     if (ground) {
       attributions.push(ELEVATION_ATTRIBUTION);
+      smoothStage(world, ground, logger);
       bareStage(world, ground, logger);
       const stepped = steppedGround(world, ground, logger);
       const knownFloors = (this.#options.tunnelFloors ?? []).map(({ at, floor, name }) => ({ p: this.#projection.toMeters(at), floor, name }));

@@ -121,7 +121,7 @@ Where to look:
   (an outline split into the measured parts' heights), `src/ortho.ts` (roof
   colours), `src/windows.ts`, `src/entrances.ts` and `src/businesses.ts` (the businesses in a building and where
   each shows), `src/raisedPassages.ts` (passages on a bridge's deck).
-- The ground, one model of it in layers each stage asks for: `src/ground.ts`; under bridges `src/bareGround.ts`.
+- The ground, one model of it in layers each stage asks for: `src/ground.ts`; under bridges `src/bareGround.ts`; smoothed over paved areas `src/smoothGround.ts`.
   Where the elevation model's 2 m grid smooths a step: `src/retainingWalls.ts`, `src/flights.ts` (steps up an edge)
   and `src/buildingSteps.ts` (a building cut into a slope).
 - A way's vertical profile in the tiles (`profile`: what its surface lies on, its heights the field it names), and

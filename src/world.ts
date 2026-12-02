@@ -37,6 +37,7 @@ import { splitByMeasuredParts } from "./measuredParts.ts";
 import { fetchRoofColours, ORTHO_ATTRIBUTION } from "./ortho.ts";
 import { bounds, LEVEL_HEIGHT_M, parseOsm, type Building, type GeoBox, type OsmElement, type OverpassResponse } from "./osm.ts";
 import { openBuildings, openDoorways, openRailHalls, type ThroughBuildings } from "./passages.ts";
+import { smoothPaved } from "./smoothGround.ts";
 import { pitchBoxes, setLevelTops, setPlanes } from "./pitches.ts";
 import { setPlatformTops } from "./platforms.ts";
 import { parsePlayEquipment, placePlayEquipment, playgroundQuery } from "./playgrounds.ts";
@@ -108,6 +109,13 @@ export function osmWorld(elements: OsmElement[], origin: GeoPoint, logger: Logge
     barrier.line = simplifyLine(barrier.line, LINE_TOLERANCE_M);
   }
   return world;
+}
+
+/** The ground smoothed over the paved areas (the ground's smoothed layer) */
+export function smoothStage(world: OsmWorld, ground: Ground, logger: Logger): void {
+  const { areas, barriers, roads } = world.features;
+  ground.lay("smoothed", (below) => smoothPaved(areas, barriers, roads, below));
+  logger.log(`${areas.filter((a) => a.kind === "paved").length} paved areas get their ground smoothed`);
 }
 
 /** The bare ground under the bridges, where the elevation model has none (the ground's bare layer) */
