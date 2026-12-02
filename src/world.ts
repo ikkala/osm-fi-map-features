@@ -114,8 +114,10 @@ export function osmWorld(elements: OsmElement[], origin: GeoPoint, logger: Logge
 /** The ground smoothed over the paved areas (the ground's smoothed layer) */
 export function smoothStage(world: OsmWorld, ground: Ground, logger: Logger): void {
   const { areas, barriers, roads, rails } = world.features;
-  ground.lay("smoothed", (below) => smoothPaved(areas, barriers, [...roads, ...rails], below));
-  logger.log(`${areas.filter((a) => a.kind === "paved").length} paved areas get their ground smoothed`);
+  const ways = [...roads, ...rails];
+  ground.lay("smoothed", (below) => smoothPaved(areas, barriers, ways, below));
+  const left = byTunnelsOrBridges(areas, ways).size;
+  logger.log(`${areas.filter((a) => a.kind === "paved").length - left} paved areas get their ground smoothed, ${left} by tunnels and bridges left as they are`);
 }
 
 /** The bare ground under the bridges, where the elevation model has none (the ground's bare layer) */
