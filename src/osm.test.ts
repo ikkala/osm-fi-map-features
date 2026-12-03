@@ -784,6 +784,27 @@ test("a tunnel through a building is taken for a passage, a ramp into it or a de
   assert.deepEqual(defined(features.buildings[0].passages).map((o) => Math.round(o.from[0])).sort((a, b) => a - b), [0, 20]);
 });
 
+test("a tunnel through a building ending at its far wall with no way on opens only the wall it comes in at", () => {
+  const { features } = parseWorld(
+    [
+      { type: "way", id: 64, tags: { building: "yes" }, geometry: rectangle(0, 0, 10, 20) },
+      { type: "way", id: 65, tags: { highway: "service" }, geometry: [at(5, 30), at(5, 20)] },
+      // a ramp down into a garage under the building's south end, which OSM does not draw
+      { type: "way", id: 66, tags: { highway: "service", tunnel: "yes", layer: "-1" }, geometry: [at(5, 20), at(5, 0)] },
+    ],
+    origin,
+  );
+  const ramp = defined(features.roads.find((r) => r.osm === "w66"));
+  assert.equal(ramp.passage, true);
+  const building = features.buildings[0];
+  // the north wall opens, the south one not
+  assert.deepEqual(defined(building.passages).map((o) => Math.round(o.from[1])), [20]);
+  // its room is walled across short of the south wall
+  const rooms = defined(building.passageRooms);
+  const norths = rooms.flatMap((r) => r.sections.flatMap(([a, b]) => [a[1], b[1]]));
+  assert.ok(Math.min(...norths) > 0.5, `the room's south end: ${Math.min(...norths)}`);
+});
+
 test("an arcade along a building's front is a passage however long, as are covered steps up to it ending inside", () => {
   const { features, throughBuildings } = parseWorld(
     [
