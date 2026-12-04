@@ -472,6 +472,7 @@ test("areaKind prefers the first matching rule", () => {
   assert.equal(areaKind({ leisure: "park", natural: "water" }), "water");
   assert.equal(areaKind({ "area:highway": "footway" }), "paved");
   assert.equal(areaKind({ landuse: "residential" }), undefined);
+  assert.equal(areaKind({ leisure: "outdoor_seating", surface: "paving_stones" }), "paved");
 });
 
 test("areaKind makes farmland a field, and wetlands, golf courses and orchards grass", () => {

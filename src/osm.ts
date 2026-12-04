@@ -544,6 +544,8 @@ const AREA_RULES: [key: string, values: Record<string, AreaKind>][] = [
   ["amenity", { parking: "paved" }],
   ["place", { square: "paved" }],
   ["area:highway", { "*": "paved" }],
+  // a terrace outdoors, mostly paved; its surface=* may say otherwise
+  ["leisure", { outdoor_seating: "paved" }],
   ["leisure", { pitch: "pitch", playground: "sand", park: "grass", garden: "grass", golf_course: "grass" }],
   ["natural", { sand: "sand", beach: "sand", shingle: "rock", bare_rock: "rock", scree: "rock" }],
   ["natural", { wood: "forest", scrub: "forest", grassland: "grass", heath: "grass", wetland: "grass" }],
