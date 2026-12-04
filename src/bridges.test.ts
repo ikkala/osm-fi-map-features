@@ -129,6 +129,19 @@ test("steps drawn up to a bridge count the same, and a height under the line thr
   assert.deepEqual(bridge.deck, [100, 105, 110]);
 });
 
+test("steps up to a bridge's end lead on from the deck's height they tell, not the ground's there", () => {
+  // the street rising away from the bridge's west end, up which the steps' lower part is raised as an approach
+  const ground = (e: number) => 100 + Math.max(0, -e) * 0.15;
+  const steps: BridgeLine = { bridge: false, line: [[-8, 0], [0, 0]], stepCount: 6, incline: "up" };
+  const bridge: BridgeLine = { bridge: true, line: [[0, 0], [60, 0]] };
+  const lines = [steps, bridge];
+  setBridgeDecks(lines, ground);
+  const told = bridge.deck?.[0];
+  assert.ok(told !== undefined && told > ground(-8));
+  const top = lines.filter((l) => l.stepCount !== undefined && l.deck !== undefined).map((l) => l.deck?.[l.line.findIndex((p) => p[0] === 0)]);
+  assert.deepEqual(top, [told]);
+});
+
 test("steps without a count or a way they climb give no height", () => {
   const bridge: BridgeLine = { bridge: true, line: [[0, 0], [50, 0], [100, 0]] };
   const counted: BridgeLine = { bridge: false, line: [[50, 0], [50, 20]], incline: "down" };
