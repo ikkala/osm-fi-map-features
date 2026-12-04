@@ -71,7 +71,7 @@ function woodenHouse(b: Building): boolean {
 }
 
 /** Kinds that say nothing of what a building is: its use in the register, or the outline around a part, decides */
-const GENERIC_KINDS = new Set(["yes", "building"]);
+export const GENERIC_KINDS: ReadonlySet<string> = new Set(["yes", "building"]);
 
 /** A building (or part) this many times taller than its longest side is a tower, a chimney or a mast: no windows */
 const SLENDER = 5;

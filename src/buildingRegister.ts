@@ -1,5 +1,6 @@
 // Storeys, facade and frame materials, uses and completion years from SYKE's Ryhti building register (OGC API
-// Features, one point per building, CC BY 4.0), applied to the OSM outlines the points fall in.
+// Features, one point per building, CC BY 4.0), applied to the OSM outlines the points fall in, and the uses and
+// materials to generic outlines adjoining them without points of their own.
 import { requestKey, type CacheOptions } from "./cache.ts";
 import { partOutlines } from "./buildingParts.ts";
 import { bounds, LEVEL_HEIGHT_M, truthy, type Building, type BuildingUse, type GeoBox } from "./osm.ts";
@@ -7,6 +8,7 @@ import { indexBoxes, inRect, pointInPolygon, pointKey, pushTo, ringArea, type Po
 import { field, items, optionalNumber, optionalString, pointFeatures } from "./json.ts";
 import { inGeoBox } from "./projection.ts";
 import { allows } from "./startDates.ts";
+import { GENERIC_KINDS } from "./windows.ts";
 
 export const BUILDING_REGISTER_ATTRIBUTION = "Building register © Finnish Environment Institute SYKE, Ryhti (CC BY 4.0)";
 
@@ -167,6 +169,8 @@ export interface RegisterMatch {
   elsewhere: number;
   /** OSM buildings whose register building is another wing's (see WING_YEAR_SLACK), its materials not taken */
   wings: number;
+  /** Generic outlines without a register building that took after one they share a wall with (takeAfterAdjoining) */
+  adjoined: number;
 }
 
 /**
@@ -197,7 +201,8 @@ const MAX_ATTIC_LEVELS = 1;
  * Gives OSM buildings the storeys, facades, frames, uses and years of the register buildings inside them (most
  * storeys, most common facade, frame and use, earliest year); a part in an outline gets nothing, its outline does.
  * OSM values and heights guessed by type are kept, and storeys of register buildings mostly elsewhere (see
- * ELSEWHERE_SHARE) are not taken; toPoint maps a register building to map meters.
+ * ELSEWHERE_SHARE) are not taken; generic outlines with none take after one adjoining them (takeAfterAdjoining).
+ * toPoint maps a register building to map meters.
  */
 export function applyRegister(buildings: Building[], register: RegisterBuilding[], toPoint: (r: RegisterBuilding) => Point): RegisterMatch {
   const inside = new Map<Building, RegisterBuilding[]>();
@@ -220,8 +225,11 @@ export function applyRegister(buildings: Building[], register: RegisterBuilding[
       unmatched++;
     }
   }
-  const result: RegisterMatch = { matched: inside.size, heights: 0, materials: 0, frames: 0, unmatched, elsewhere: 0, attics: 0, uncounted: 0, wings: 0 };
-  const groundArea = adjoiningArea(boxes.map(({ b }) => b), (b) => inside.has(b));
+  const result: RegisterMatch = { matched: inside.size, heights: 0, materials: 0, frames: 0, unmatched, elsewhere: 0, attics: 0, uncounted: 0, wings: 0, adjoined: 0 };
+  const outlines = boxes.map(({ b }) => b);
+  const byPoint = outlinesByPoint(outlines);
+  const hasOwn = (b: Building) => inside.has(b);
+  const groundArea = adjoiningArea(byPoint, hasOwn);
   for (const [b, rs] of inside) {
     const area = rs.reduce((sum, r) => sum + (r.area ?? 0), 0);
     const most = Math.max(0, ...rs.map((r) => r.floors ?? 0));
@@ -287,20 +295,26 @@ export function applyRegister(buildings: Building[], register: RegisterBuilding[
       result.frames++;
     }
   }
+  result.adjoined = takeAfterAdjoining(outlines, byPoint, hasOwn);
   return result;
 }
 
-/**
- * The floor area of an outline and of those adjoining it (sharing a point), and so on, that have no register
- * building of their own (hasOwn): one register building may stand for several outlines, such as a row of houses.
- */
-function adjoiningArea(outlines: Building[], hasOwn: (b: Building) => boolean): (b: Building) => number {
+/** The outlines at each point of theirs */
+function outlinesByPoint(outlines: Building[]): Map<string, Building[]> {
   const byPoint = new Map<string, Building[]>();
   for (const b of outlines) {
     for (const p of b.polygon.outer) {
       pushTo(byPoint, pointKey(p), b);
     }
   }
+  return byPoint;
+}
+
+/**
+ * The floor area of an outline and of those adjoining it (sharing a point), and so on, that have no register
+ * building of their own (hasOwn): one register building may stand for several outlines, such as a row of houses.
+ */
+function adjoiningArea(byPoint: Map<string, Building[]>, hasOwn: (b: Building) => boolean): (b: Building) => number {
   return (start) => {
     const group = new Set([start]);
     const todo = [start];
@@ -316,6 +330,70 @@ function adjoiningArea(outlines: Building[], hasOwn: (b: Building) => boolean): 
     }
     return [...group].reduce((sum, b) => sum + floorArea(b), 0);
   };
+}
+
+/** An adjoining outline smaller than this (m²) is a porch, a shed or a bin store rather than rooms of the building */
+const MIN_ROOMS_M2 = 40;
+
+/**
+ * An outline of a generic kind without a register building of its own (hasOwn) takes the use, facade and frame of
+ * the one with a register building it shares the longest wall with, as one register building may stand for several
+ * outlines (adjoiningArea), such as a stairwell between two wings; one smaller than MIN_ROOMS_M2 takes no use.
+ * Special buildings and open structures take nothing. Returns how many took something.
+ */
+function takeAfterAdjoining(outlines: Building[], byPoint: Map<string, Building[]>, hasOwn: (b: Building) => boolean): number {
+  let count = 0;
+  for (const b of outlines) {
+    if (hasOwn(b) || !GENERIC_KINDS.has(b.kind) || b.special || b.shelter !== undefined || b.lattice) {
+      continue;
+    }
+    const lender = longestSharedWall(b, byPoint, hasOwn);
+    if (lender === undefined) {
+      continue;
+    }
+    let took = false;
+    if (lender.use !== undefined && floorArea(b) >= MIN_ROOMS_M2) {
+      b.use = lender.use;
+      took = true;
+    }
+    if (lender.material !== undefined && !lender.materialEstimated && (b.material === undefined || b.materialEstimated)) {
+      b.material = lender.material;
+      delete b.materialEstimated;
+      took = true;
+    }
+    if (lender.frameMaterial !== undefined && b.frameMaterial === undefined) {
+      b.frameMaterial = lender.frameMaterial;
+      took = true;
+    }
+    if (took) {
+      count++;
+    }
+  }
+  return count;
+}
+
+/** Of the outlines that may lend (lends), the one b shares the longest wall with: b's edges between points of both */
+function longestSharedWall(b: Building, byPoint: Map<string, Building[]>, lends: (other: Building) => boolean): Building | undefined {
+  const ring = b.polygon.outer;
+  const walls = new Map<Building, number>();
+  for (const [i, p] of ring.entries()) {
+    const q = ring[(i + 1) % ring.length];
+    const atQ = byPoint.get(pointKey(q)) ?? [];
+    for (const other of byPoint.get(pointKey(p)) ?? []) {
+      if (other !== b && lends(other) && atQ.includes(other)) {
+        walls.set(other, (walls.get(other) ?? 0) + Math.hypot(q[0] - p[0], q[1] - p[1]));
+      }
+    }
+  }
+  let longest: Building | undefined;
+  let length = 0;
+  for (const [other, wall] of walls) {
+    if (wall > length) {
+      longest = other;
+      length = wall;
+    }
+  }
+  return longest;
 }
 
 /** An outline's area without its holes */

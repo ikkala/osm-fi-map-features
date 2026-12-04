@@ -4,7 +4,7 @@
 import type { MapFeatures } from "./osm.ts";
 import { openPassages } from "./passages.ts";
 import { deckAt } from "./bridges.ts";
-import { crossing, distancesAlong, pointAt, type Point } from "./geometry.ts";
+import { crossing, distancesAlong, lineStretch, type Point } from "./geometry.ts";
 import { inTunnel, isBridge, profileOf } from "./profile.ts";
 import { LEAST_CLEARANCE_M, LID_EDGE_M, LID_THICKNESS_M, MIN_CLEARANCE_M, userOf, widthOf, type Way } from "./ways.ts";
 
@@ -281,7 +281,7 @@ function bridgeOverLids<T extends Way>(ways: T[], tunnels: { way: Way; width: nu
     const cuts = [0, ...merged.flat(), along[along.length - 1]];
     const pieces: { line: Point[]; bridge: boolean }[] = [];
     for (let j = 0; j + 1 < cuts.length; j++) {
-      const piece = slice(way.line, along, cuts[j], cuts[j + 1]);
+      const piece = lineStretch(way.line, along, cuts[j], cuts[j + 1]);
       if (piece.length >= 2) {
         pieces.push({ line: piece, bridge: j % 2 === 1 });
       }
@@ -305,16 +305,4 @@ function bridgeOverLids<T extends Way>(ways: T[], tunnels: { way: Way; width: nu
   }
   ways.push(...added);
   return count;
-}
-
-/** The part of a line from `from` to `to` meters along it; along is each point's distance */
-function slice(line: Point[], along: number[], from: number, to: number): Point[] {
-  const points: Point[] = [pointAt(line, along, from)];
-  for (let i = 0; i < line.length; i++) {
-    if (along[i] > from && along[i] < to) {
-      points.push(line[i]);
-    }
-  }
-  points.push(pointAt(line, along, to));
-  return points.filter((p, i) => i === 0 || Math.hypot(p[0] - points[i - 1][0], p[1] - points[i - 1][1]) > 1e-6);
 }

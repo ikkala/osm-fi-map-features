@@ -53,6 +53,18 @@ export function pointAt(line: Point[], along: number[], d: number): Point {
   return line[0];
 }
 
+/** The part of a line from `from` to `to` meters along it; along is each point's distance */
+export function lineStretch(line: Point[], along: number[], from: number, to: number): Point[] {
+  const points: Point[] = [pointAt(line, along, from)];
+  for (let i = 0; i < line.length; i++) {
+    if (along[i] > from && along[i] < to) {
+      points.push(line[i]);
+    }
+  }
+  points.push(pointAt(line, along, to));
+  return points.filter((p, i) => i === 0 || Math.hypot(p[0] - points[i - 1][0], p[1] - points[i - 1][1]) > 1e-6);
+}
+
 /** A line's length */
 export function lineLength(line: Point[]): number {
   let length = 0;

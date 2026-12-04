@@ -440,6 +440,50 @@ function runsThroughBuildings(line: Point[], buildings: Building[], arcade = fal
   return inside >= total / 2;
 }
 
+/** A passage that ends at its building's wall with no way going on from it is ended this far (m) inside the wall */
+const DEAD_END_M = 1;
+
+/**
+ * A passage found to run through buildings, its ends that are at a building's wall (or inside it) with no other way
+ * going on from them (a ramp down into a garage under the building's end, which OSM does not draw) moved
+ * DEAD_END_M back along it, so that they open no wall and its room is walled across there.
+ */
+function endedShort(passage: Passage, buildings: Building[], goesOn: (p: Point) => boolean): Passage {
+  const atWall = (p: Point) =>
+    buildings.some(
+      (b) => !b.hasParts && b.shelter === undefined && (pointInPolygon(p, b.polygon) || distanceToRing(p, b.polygon.outer) <= AT_WALL_M),
+    );
+  let line = passage.line;
+  const dead = (p: Point) => !goesOn(p) && atWall(p);
+  if (dead(line[line.length - 1])) {
+    line = shortened(line, DEAD_END_M);
+  }
+  if (dead(line[0])) {
+    line = shortened([...line].reverse(), DEAD_END_M).reverse();
+  }
+  return line === passage.line ? passage : { ...passage, line };
+}
+
+/** A line with its last `by` meters cut off, or as it is if not that long */
+function shortened(line: Point[], by: number): Point[] {
+  let left = by;
+  const out = [...line];
+  while (out.length >= 2) {
+    const [p, q] = [out[out.length - 2], out[out.length - 1]];
+    const length = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    if (length > left) {
+      out[out.length - 1] = [q[0] + ((p[0] - q[0]) * left) / length, q[1] + ((p[1] - q[1]) * left) / length];
+      return out;
+    }
+    if (out.length === 2) {
+      return line;
+    }
+    left -= length;
+    out.pop();
+  }
+  return line;
+}
+
 /** A way's end this close to a building's edge is not inside it (meters) */
 const THROUGH_END_SLACK_M = 1;
 /** A tunnel or covered way longer than this is not taken for a passage through buildings (meters) */
@@ -596,7 +640,7 @@ export function openBuildings(parsed: ParseResult): ThroughBuildings {
     const goesOn = (p: Point) => groundFloor && (ways.get(pointKey(p)) ?? 0) > 1;
     if (runsThroughBuildings(passage.line, features.buildings, arcade, goesOn)) {
       road.passage = true;
-      passages.push(passage);
+      passages.push(endedShort(passage, features.buildings, (p) => (ways.get(pointKey(p)) ?? 0) > 1));
       found.add(road);
       through.add(road);
       // carried on through the wall it ends at, as a tagged one
@@ -604,7 +648,7 @@ export function openBuildings(parsed: ParseResult): ThroughBuildings {
     }
   }
   features.buildings.push(...fillUnderFloatingParts(features));
-  groundFloatingBuildings(features);
+  groundFloatingBuildings(features, (road) => through.has(road));
   passages.push(...passagesOnToWalls(tagged, features.roads, features.buildings));
   openPassages(features.buildings, passages);
   raiseRoofsOverRoads(features);

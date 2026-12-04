@@ -3,7 +3,7 @@
 // outline is triangulated in short pieces with the deck's heights so the area between the ways, and trees and
 // lamps on it, have a deck.
 import { crests, deckAt, pointAlong, rounded, upperHull } from "./bridges.ts";
-import { crossing, dedupe, distanceToSegment, nearestOnLine, nearestOnSegment, nearestPlace, orientedBox, pointInPolygon, pointInRing, ringArea, triangulate, type Point, type Polygon, type Rect, type Ring } from "./geometry.ts";
+import { dedupe, distancesAlong, distanceToSegment, lineCrossings, nearestOnLine, nearestOnSegment, nearestPlace, orientedBox, pointInPolygon, pointInRing, ringArea, triangulate, type Point, type Polygon, type Rect, type Ring } from "./geometry.ts";
 import { DeckIndex } from "./deckIndex.ts";
 import { bounds, type BridgeDeck, type BridgeOutline } from "./osm.ts";
 import { isBridge } from "./profile.ts";
@@ -274,27 +274,7 @@ function crossesAway(a: Point[], b: Point[]): boolean {
     return false;
   }
   const ends = [a[0], a[a.length - 1], b[0], b[b.length - 1]];
-  for (let i = 0; i + 1 < a.length; i++) {
-    for (let j = 0; j + 1 < b.length; j++) {
-      const hit = crossing(a[i], a[i + 1], b[j], b[j + 1], 0);
-      if (hit) {
-        const x: Point = [a[i][0] + (a[i + 1][0] - a[i][0]) * hit.at, a[i][1] + (a[i + 1][1] - a[i][1]) * hit.at];
-        if (!ends.some((p) => Math.hypot(p[0] - x[0], p[1] - x[1]) <= TOUCH_M)) {
-          return true;
-        }
-      }
-    }
-  }
-  return false;
-}
-
-/** Each point's distance along a line */
-function distances(line: Point[]): number[] {
-  const along = [0];
-  for (let i = 1; i < line.length; i++) {
-    along.push(along[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));
-  }
-  return along;
+  return lineCrossings(a, b).some((x) => !ends.some((p) => Math.hypot(p[0] - x[0], p[1] - x[1]) <= TOUCH_M));
 }
 
 /**
@@ -303,7 +283,7 @@ function distances(line: Point[]): number[] {
  * (own) at its end
  */
 function straightened(line: Point[], own: number[], inside: boolean[], profile: (p: Point) => number): number[] {
-  const along = distances(line);
+  const along = distancesAlong(line);
   const deck = line.map(profile);
   const first = inside.indexOf(true);
   const last = inside.lastIndexOf(true);
@@ -347,7 +327,7 @@ function meet<T extends DeckLine>(
   grade: number,
   crosses: (ramp: Point[]) => boolean,
 ): { line: Point[]; heights: number[] }[] {
-  const along = distances(l.line);
+  const along = distancesAlong(l.line);
   const length = along[along.length - 1];
   const deck = l.deck;
   if (deck) {
@@ -398,7 +378,7 @@ function meet<T extends DeckLine>(
     const ground = line.map((p) => heightAt(...p) ?? target);
     // from the deck at the way's end to the ground at the ramp's other end
     const [h0, h1] = atStart ? [target, ground[ground.length - 1]] : [ground[0], target];
-    const pieceAlong = distances(line);
+    const pieceAlong = distancesAlong(line);
     const total = pieceAlong[pieceAlong.length - 1] || 1;
     const straight = pieceAlong.map((d) => h0 + ((h1 - h0) * d) / total);
     const raised = target > (atStart ? ground[0] : ground[ground.length - 1]);
