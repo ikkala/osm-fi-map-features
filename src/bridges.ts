@@ -420,11 +420,16 @@ export function setBridgeDecks<T extends BridgeLine>(
     now.forEach(deckSpan);
     pending = pending.filter((s) => !now.has(s));
   }
+  // the deck at an end, which steps up to it may have told higher than the ground there
+  const deckEnd = (k: string) => {
+    const heights = (byEnd.get(k) ?? []).flatMap((b) => (b.deck ? [key(b.line[0]) === k ? b.deck[0] : b.deck[b.deck.length - 1]] : []));
+    return heights.length > 0 ? Math.max(...heights) : undefined;
+  };
   for (const [k, end] of ends) {
     const landing = raised.get(k);
     for (const a of end.approaches) {
       const ramp = landing === undefined ? a : embankment(a, landing, room.grade(a.line), heightAt);
-      const height = landing ?? end.height;
+      const height = landing ?? deckEnd(k) ?? end.height;
       if (height !== undefined && ramp.length > 0) {
         raiseApproach(lines, ramp, height, heightAt);
       }
