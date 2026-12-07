@@ -180,6 +180,23 @@ test("leaveOutOnDecks takes a railing on a layer along a deck as on it, however 
   assert.ok(map.barriers.length > 0 && map.barriers.every((b) => b.onDeck));
 });
 
+test("leaveOutOnDecks takes a railing on a layer a little past a deck's edge as on it, and leaves it out off the decks", () => {
+  // a bridge's deck reaching 4.5 m out of its line, and a railing on a layer far from it
+  const bridge = road("w1", "motorway", [[20, 0], [60, 0]], { bridge: true, deck: [108, 108] });
+  const railing = (osm: string, line: Point[]): Barrier => ({ ...fence(osm, line), material: "railing", layer: 1 });
+  // 2 m past the deck's edge, more than other barriers reach
+  const beside = railing("w2", [[20, 6.5], [60, 6.5]]);
+  const farther = fence("w3", [[20, 6.5], [60, 6.5]]);
+  const away = railing("w4", [[80, -20], [80, 20]]);
+  const map = features([bridge], [beside, farther, away]);
+  assert.equal(leaveOutOnDecks(map, () => 100), 2);
+  assert.deepEqual(
+    map.barriers.map((b) => [b.osm, b.onDeck]),
+    [["w2", true], ["w3", undefined]],
+  );
+  assert.deepEqual(map.barriers[0].line, [[20, 6.5], [60, 6.5]]);
+});
+
 test("leaveOutOnDecks keeps a barrier passing under a bridge high over it", () => {
   // a bridge 8 m over the ground, a fence crossing under it and one along its side
   const bridge = road("w1", "primary", [[20, 0], [60, 0]], { width: 8, bridge: true, deck: [108, 108] });

@@ -1,7 +1,9 @@
 // Fences, walls and hedges are cut open where ways cross them at grade and at their gates: in OSM a fence
 // often runs on over a path with no opening of its own. A wall is cut open at a tunnel's portal in it too. A parapet
 // stands on a bridge's deck, over the ways passing under it, and so does a railing on a layer over the ground: they
-// open at their gates alone.
+// open at their gates alone. Such a railing stands on a deck a little farther out of its edge than other barriers,
+// where OSM's width of the bridge falls short of the real one, and nowhere else: off the decks it is left out, never
+// on the ground across what passes under it.
 import { crossing, distancesAlong, distanceToSegment, pointKey, rectsMeet, type Point } from "./geometry.ts";
 import { deckAt } from "./bridges.ts";
 import { DeckIndex } from "./deckIndex.ts";
@@ -18,6 +20,8 @@ const GATE_ALONG_COS = Math.cos(Math.PI / 4);
 /** A barrier is on a deck or lid this far (m) out of its edge, which is at least this much over the ground (m) */
 const ON_DECK_M = 1.5;
 const OVER_GROUND_M = 1;
+/** A railing on a layer is on a deck this far (m) out of its edge, beside a bridge wider than OSM's width */
+const RAILING_ON_DECK_M = 2.5;
 /** A barrier crossing a bridge's way at this sine or more passes under it, at less runs along it */
 const CROSSING_SINE = 0.5;
 /** A barrier passing under a deck that is less than this (m) over its top is left out there */
@@ -101,13 +105,13 @@ function bridgeRailing(barrier: Barrier): boolean {
   return barrier.kind === "fence" && barrier.material === "railing" && (barrier.layer ?? 0) > 0;
 }
 
-/** Meters along the line to each of its points */
 /**
  * Leaves out the stretches of barriers on bridges' decks and tunnels' lids (a railing along a bridge): a barrier
  * stands on the ground, which is under the deck there. One crossing a bridge's way passes under it, left out only
  * where the deck is too low for it, as where the bridge lands. A retaining wall stays under a bridge: it holds up
  * the ground there. A parapet stays too: it stands on the deck. A railing's stretches on a deck stay as onDeck,
- * not on the ground, the look of the bridge's railing there. Returns how many stretches were left out.
+ * not on the ground, the look of the bridge's railing there; a railing on a layer has none on the ground. Returns how
+ * many stretches were left out.
  */
 export function leaveOutOnDecks(features: MapFeatures, heightAt: (e: number, n: number) => number | undefined): number {
   const decks = new DeckIndex([...features.roads, ...features.rails]);
@@ -118,6 +122,8 @@ export function leaveOutOnDecks(features: MapFeatures, heightAt: (e: number, n: 
       pieces.push(barrier);
       continue;
     }
+    const raised = bridgeRailing(barrier);
+    const out = raised ? RAILING_ON_DECK_M : ON_DECK_M;
     const lengths = distancesAlong(barrier.line);
     const total = lengths[lengths.length - 1];
     const cuts: [number, number][] = [];
@@ -127,12 +133,11 @@ export function leaveOutOnDecks(features: MapFeatures, heightAt: (e: number, n: 
       const [from] = between(barrier.line, lengths, Math.max(0, d - SAMPLE_M / 2), Math.max(0, d - SAMPLE_M / 2));
       const [to] = between(barrier.line, lengths, Math.min(total, d + SAMPLE_M / 2), Math.min(total, d + SAMPLE_M / 2));
       const ground = heightAt(...p);
-      const on = decks.coversNear(p, ON_DECK_M).some(({ kind, line, heights, half, edge, segment: nearest, distance }) => {
-        const reach = half + edge + ON_DECK_M;
+      const on = decks.coversNear(p, out).some(({ kind, line, heights, half, edge, segment: nearest, distance }) => {
         const across = half + edge;
-        const high = ground !== undefined && (deckAt(line, heights, p) - ground >= OVER_GROUND_M || bridgeRailing(barrier));
+        const high = ground !== undefined && (deckAt(line, heights, p) - ground >= OVER_GROUND_M || raised);
         if (kind === "lid") {
-          return distance <= reach && high;
+          return distance <= across + ON_DECK_M && high;
         }
         if (barrier.kind === "retaining_wall") {
           return false;
@@ -141,7 +146,7 @@ export function leaveOutOnDecks(features: MapFeatures, heightAt: (e: number, n: 
           // across the bridge's way it passes under the deck, unless the deck is too low for it
           return distance <= across && ground !== undefined && deckAt(line, heights, p) - ground < barrier.height + UNDER_DECK_M;
         }
-        return distance <= reach && high;
+        return distance <= across + out && high;
       });
       if (on) {
         const last = cuts[cuts.length - 1];
@@ -152,14 +157,16 @@ export function leaveOutOnDecks(features: MapFeatures, heightAt: (e: number, n: 
         }
       }
     }
-    if (cuts.length === 0) {
+    const off = cutOut(barrier.line, lengths, cuts);
+    if (raised) {
+      count += off.length;
+    } else if (cuts.length === 0) {
       pieces.push(barrier);
       continue;
+    } else {
+      pieces.push(...off.map((line) => ({ ...barrier, line })));
     }
     count += cuts.length;
-    for (const line of cutOut(barrier.line, lengths, cuts)) {
-      pieces.push({ ...barrier, line });
-    }
     if (barrier.kind === "fence" && barrier.material === "railing") {
       for (const [from, to] of cuts) {
         const line = between(barrier.line, lengths, from, to);

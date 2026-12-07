@@ -733,6 +733,8 @@ export type OsmElement =
 
 export interface RelationMember {
   type: string;
+  /** The member's id, where the response tells it */
+  ref?: number;
   role: string;
   geometry?: LatLon[];
   lat?: number;
@@ -772,8 +774,10 @@ export function parseOverpassResponse(value: unknown): OverpassResponse {
       const members = items(field(item, "members")).map((member) => {
         // a node member's point, with "out geom"
         const point = parseLatLon(member);
+        const ref = optionalNumber(field(member, "ref"));
         return {
           type: String(field(member, "type")),
+          ...(ref !== undefined && { ref }),
           role: String(field(member, "role") ?? ""),
           geometry: parseGeometry(field(member, "geometry")),
           ...(point && { lat: point.lat, lon: point.lon }),

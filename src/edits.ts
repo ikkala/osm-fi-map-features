@@ -1,7 +1,7 @@
 // Local edits of OpenStreetMap's data not uploaded (yet), in OSM XML as an editor such as JOSM saves them: the
 // elements changed have action="modify" or action="delete", new ones a negative id. Applied to the data fetched from
 // Overpass before anything is built from it, they show in the map before they are in OpenStreetMap.
-import type { OsmElement } from "./osm.ts";
+import type { OsmElement, RelationMember } from "./osm.ts";
 import { readText, type TextSource } from "./text.ts";
 
 export type EditAction = "modify" | "delete" | "create";
@@ -75,8 +75,8 @@ function actionOf(element: XmlElement, id: number): EditAction | undefined {
 
 /**
  * The edits in an OSM XML file: its elements with an action and its new ones (negative ids), but untagged nodes,
- * which are vertices of ways: a way whose node was moved is edited, as its geometry changes. A relation's edit changes
- * its tags or leaves it out; a new relation is an error, and so is a new way without all its nodes.
+ * which are vertices of ways: a way whose node was moved is edited, as its geometry changes, in the relations it is a
+ * member of too. A relation's edit changes its tags or leaves it out; a new relation is an error, and so is a new way without all its nodes.
  */
 export function parseOsmEdits(xml: string): OsmEdit[] {
   const edits: OsmEdit[] = [];
@@ -152,7 +152,7 @@ export function applyOsmEdits(elements: OsmElement[], edits: OsmEdit[], addNew: 
   for (const element of elements) {
     const edit = changes.get(key(element));
     if (!edit) {
-      result.push(element);
+      result.push(element.type === "relation" && element.members ? { ...element, members: movedMembers(element.members, changes) } : element);
       continue;
     }
     found.add(key(element));
@@ -163,7 +163,7 @@ export function applyOsmEdits(elements: OsmElement[], edits: OsmEdit[], addNew: 
     if (element.type === "node" && changed.type === "node") {
       result.push({ ...element, tags: changed.tags, lat: changed.lat ?? element.lat, lon: changed.lon ?? element.lon });
     } else if (element.type === "relation" && changed.type === "relation") {
-      result.push({ ...element, tags: changed.tags });
+      result.push({ ...element, tags: changed.tags, ...(element.members && { members: movedMembers(element.members, changes) }) });
     } else if (element.type === "way" && changed.type === "way") {
       const geometry = changed.geometry && (element.geometry || !element.center) ? changed.geometry : element.geometry;
       const moved = changed.geometry && element.center ? centre(changed.geometry) : element.center;
@@ -183,6 +183,15 @@ export function applyOsmEdits(elements: OsmElement[], edits: OsmEdit[], addNew: 
     }
   }
   return { elements: result, missing: changes.size - found.size };
+}
+
+/** A relation's members, the ways among them that the edits move with their geometries */
+function movedMembers(members: RelationMember[], changes: Map<string, OsmEdit>): RelationMember[] {
+  return members.map((member) => {
+    const edit = member.type === "way" && member.ref !== undefined ? changes.get(`way/${member.ref}`) : undefined;
+    const way = edit?.action === "modify" ? edit.element : undefined;
+    return way?.type === "way" && way.geometry && member.geometry ? { ...member, geometry: way.geometry } : member;
+  });
 }
 
 /** Each file numbers its new elements from -1: in readOsmEdits, the files' are kept apart by this much */
