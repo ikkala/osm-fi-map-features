@@ -1,15 +1,17 @@
 // Ground that the elevation model has as it was while it was built on (a heap, a berm or a pit of a building site),
 // no longer there: an OSM XML file (as an editor such as JOSM saves it, never uploaded: this is no OSM data) of areas
 // tagged ground=levelled whose outlines' nodes have the ground's height there (ele, in the elevation model's system).
-// Inside an area the model's heights give way to a surface between the heights along its outline; given to
-// MapBuilder as its groundCorrection, everything that takes heights from the model takes the levelled ones.
+// Inside an area the model's heights give way to a surface between the heights along its outline, eased in from the
+// outline over EASE_M or over the area's own ease (m; 0 where the ground steps at the outline, as at a wall or a
+// gate); given to MapBuilder as its groundCorrection, everything that takes heights from the model takes the
+// levelled ones.
 import { LocalProjection, type GeoPoint } from "./projection.ts";
 import type { Point } from "./geometry.ts";
 import { readText, type TextSource } from "./text.ts";
 
 /** Points along an outline about this far apart (m) weigh the surface */
 const SPACING_M = 2;
-/** The surface is eased in over this many meters inside an outline */
+/** The surface is eased in over this many meters inside an outline, unless the area says otherwise (ease) */
 const EASE_M = 4;
 
 export interface LevelledArea {
@@ -17,6 +19,8 @@ export interface LevelledArea {
   /** e, n and height (m) along the outline */
   points: [number, number, number][];
   box: { minE: number; minN: number; maxE: number; maxN: number };
+  /** m the surface is eased in over from the outline */
+  ease: number;
 }
 
 /** An XML element's attributes, as JOSM writes them (single or double quotes) */
@@ -57,10 +61,15 @@ export function parseLevelledGround(xml: string, origin: GeoPoint): LevelledArea
   const areas: LevelledArea[] = [];
   for (const match of xml.matchAll(/<way\s([^>]*?)>([\s\S]*?)<\/way>/g)) {
     const body = match[2];
-    if (tagsOf(body).get("ground") !== "levelled") {
+    const tags = tagsOf(body);
+    if (tags.get("ground") !== "levelled") {
       continue;
     }
     const way = attributes(match[1]).get("id");
+    const ease = Number(tags.get("ease") ?? EASE_M);
+    if (!Number.isFinite(ease) || ease < 0) {
+      throw new Error(`levelled area ${way}: its ease is not a length`);
+    }
     const refs = [...body.matchAll(/<nd\s([^>]*?)\/?>/g)].map((nd) => attributes(nd[1]).get("ref"));
     if (refs.length < 4 || refs[0] !== refs[refs.length - 1]) {
       throw new Error(`levelled area ${way}: its outline is not closed`);
@@ -85,7 +94,7 @@ export function parseLevelledGround(xml: string, origin: GeoPoint): LevelledArea
     const outline = ring.map((r) => r.point);
     const es = outline.map(([e]) => e);
     const ns = outline.map(([, n]) => n);
-    areas.push({ outline, points, box: { minE: Math.min(...es), minN: Math.min(...ns), maxE: Math.max(...es), maxN: Math.max(...ns) } });
+    areas.push({ outline, points, box: { minE: Math.min(...es), minN: Math.min(...ns), maxE: Math.max(...es), maxN: Math.max(...ns) }, ease });
   }
   return areas;
 }
@@ -116,12 +125,12 @@ function fromEdge(outline: readonly Point[], [e, n]: Point): number {
 
 /**
  * The ground's height at a point with the areas levelled: inside one, a surface between the heights along its
- * outline (weighted by the inverse square of the distance to points along it), eased in from the outline.
+ * outline (weighted by the inverse square of the distance to points along it), eased in from the outline over its ease.
  */
 export function levelGround(areas: readonly LevelledArea[]): (point: Point, height: number) => number {
   return (point, height) => {
     const [e, n] = point;
-    for (const { outline, points, box } of areas) {
+    for (const { outline, points, box, ease } of areas) {
       if (e < box.minE || e > box.maxE || n < box.minN || n > box.maxN || !inside(outline, point)) {
         continue;
       }
@@ -132,7 +141,7 @@ export function levelGround(areas: readonly LevelledArea[]): (point: Point, heig
         sum += w * h;
         weights += w;
       }
-      const share = Math.min(1, fromEdge(outline, point) / EASE_M);
+      const share = ease > 0 ? Math.min(1, fromEdge(outline, point) / ease) : 1;
       return height + (sum / weights - height) * share;
     }
     return height;
