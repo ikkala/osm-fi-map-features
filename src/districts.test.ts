@@ -119,7 +119,7 @@ test("a relation's node members keep their point", () => {
   assert.equal(relation.type, "relation");
   if (relation.type === "relation") {
     assert.deepEqual(relation.members, [
-      { type: "node", role: "label", geometry: undefined, lat: 61.5, lon: 23.7 },
+      { type: "node", ref: 9, role: "label", geometry: undefined, lat: 61.5, lon: 23.7 },
       { type: "way", role: "outer", geometry: undefined },
     ]);
   }

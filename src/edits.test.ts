@@ -163,3 +163,20 @@ test("several files' edits, each file's new elements apart from the others', tex
   assert.deepEqual([-1000001, -1999999, -1, -2000001, 7].map((id) => isEditOfFile(id, 1)), [true, true, false, false, false]);
   assert.deepEqual(await readOsmEdits([]), []);
 });
+
+test("applyOsmEdits moves a relation's member ways with their nodes", () => {
+  const ring = [{ lat: 0, lon: 0 }, { lat: 1, lon: 0 }, { lat: 1, lon: 1 }, { lat: 0, lon: 0 }];
+  const fetched: OsmElement[] = [
+    { type: "relation", id: 30, tags: { natural: "water" }, members: [{ type: "way", ref: 20, role: "outer", geometry: ring }, { type: "way", ref: 21, role: "inner", geometry: ring }] },
+  ];
+  const edits = parseOsmEdits(`<osm>
+    <node id='1' version='1' lat='0' lon='0' />
+    <node id='2' action='modify' version='1' lat='2' lon='0' />
+    <node id='3' version='1' lat='1' lon='1' />
+    <way id='20' version='1'><nd ref='1' /><nd ref='2' /><nd ref='3' /><nd ref='1' /></way>
+  </osm>`);
+  const [water] = applyOsmEdits(fetched, edits, false).elements;
+  const members = water.type === "relation" ? water.members : undefined;
+  assert.deepEqual(members?.[0].geometry?.[1], { lat: 2, lon: 0 });
+  assert.deepEqual(members?.[1].geometry, ring);
+});

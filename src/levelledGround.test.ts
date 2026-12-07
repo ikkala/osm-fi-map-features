@@ -39,7 +39,15 @@ test("a levelled area's ground is a surface between its outline's heights, eased
   assert.equal(level([20, 50], 110), 110);
 });
 
+test("a levelled area of no ease steps at its outline", () => {
+  const level = levelGround(parseLevelledGround(SQUARE.replace("<tag k='ground' v='levelled' />", "<tag k='ground' v='levelled' /><tag k='ease' v='0' />"), ORIGIN));
+  near(level([0.2, 20], 110), 100, 0.1);
+  assert.equal(level([-0.2, 20], 110), 110);
+  near(level([20, 20], 110), 102, 0.1);
+});
+
 test("a levelled area must be closed and have its heights", () => {
+  assert.throws(() => parseLevelledGround(SQUARE.replace("<tag k='ground' v='levelled' />", "<tag k='ground' v='levelled' /><tag k='ease' v='-1' />"), ORIGIN), /ease is not a length/);
   assert.throws(() => parseLevelledGround(SQUARE.replace("<nd ref='-4' /><nd ref='-1' />", "<nd ref='-4' />"), ORIGIN), /not closed/);
   assert.throws(() => parseLevelledGround(SQUARE.replace(`<tag k="ele" v="104" />`, ""), ORIGIN), /node -3 has no ele/);
   assert.deepEqual(parseLevelledGround("<osm/>", ORIGIN), []);
