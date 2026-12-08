@@ -105,6 +105,17 @@ test("a waterway flowing from a still water starts at its level, and one joining
   assert.equal(levels.levelAt([-50, 40]), 100);
 });
 
+test("a waterway out of a tunnel begins at the level of its water past the tunnel's mouth, not of the walls over it", () => {
+  const river = water("w1", rect(0, -10, 300, 10), true);
+  const lines = [line("w20", [[100, 0], [150, 0]], { tunnel: true }), line("w40", [[150, 0], [300, 0]]), line("w30", [[0, 5], [100, 5]])];
+  // the elevation model a metre and a half higher at the mouth, and at the other line's start
+  const heightAt = (e: number) => (e < 154 && (e >= 150 || e < 4) ? 101.5 : 100);
+  const levels = setWaterLevels([river], lines, heightAt);
+  const at = (osm: string) => levels.waterways.find((w) => w.osm === osm);
+  assert.deepEqual(at("w40")?.levels, [100, 100]);
+  assert.equal(at("w30")?.levels[0], 101.5);
+});
+
 test("waterways joined at a point share a network, the lowest id; streams have their own", () => {
   const river = water("w1", rect(0, -10, 300, 10), true);
   const lines = [
