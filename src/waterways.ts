@@ -50,6 +50,11 @@ export interface WaterLevels {
 
 /** Waterways are followed in steps of this many meters */
 const STEP_M = 2;
+/**
+ * A line coming out of a tunnel takes its level this far from the tunnel's mouth (m): nearer, the elevation model has
+ * the walls and the building or embankment over the mouth rather than the water
+ */
+const TUNNEL_MOUTH_M = 6;
 /** A still water whose surface spreads more than this over its middle half (m, 25th to 75th percentile) is left as it is: a slope, not banks */
 const MAX_STILL_SPREAD_M = 0.5;
 /** A still water's surface is taken from at most about this many points */
@@ -136,12 +141,15 @@ export function setWaterLevels(areas: Area[], lines: WaterwayLine[], heightAt: (
   }
 
   // each line's points in the water, levelled to fall downstream
+  const tunnelEnds = new Set(lines.filter(inTunnel).map((line) => pointKey(line.line[line.line.length - 1])));
   const runs = new Map<WaterwayLine, { point: Point; along: Point; waters: Water[]; height: number }[]>();
   for (const line of lines) {
     if (inTunnel(line) || line.dry) {
       continue;
     }
     const points = [];
+    const mouth = tunnelEnds.has(pointKey(line.line[0])) ? line.line[0] : undefined;
+    let atMouth = 0;
     for (const { point, along } of resample(line.line, STEP_M)) {
       const at = watersAt(point);
       // in a still water the surface is its level; elsewhere the elevation model's
@@ -149,7 +157,15 @@ export function setWaterLevels(areas: Area[], lines: WaterwayLine[], heightAt: (
       const height = still.length > 0 ? Math.min(...still) : heightAt(point[0], point[1]);
       if (at.length > 0 && height !== undefined) {
         points.push({ point, along, waters: at.filter((w) => w.area.flowing), height });
+        if (mouth && Math.hypot(point[0] - mouth[0], point[1] - mouth[1]) < TUNNEL_MOUTH_M) {
+          atMouth = points.length;
+        }
       }
+    }
+    // the points at a tunnel's mouth as high as the first past it
+    const past = points[atMouth]?.height;
+    for (let i = 0; i < atMouth && past !== undefined; i++) {
+      points[i].height = past;
     }
     runs.set(line, points);
   }
