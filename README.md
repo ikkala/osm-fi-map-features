@@ -95,7 +95,9 @@ The sources are asked for a box around all the map's tiles, unless `fetchPieceTi
 map that many tiles a side, so that no request grows with the map; the map comes out as from one request.
 
 The Overpass server is `https://overpass-api.de/api/interpreter` unless `overpassUrl` is given; mind its
-[usage policy](https://wiki.openstreetmap.org/wiki/Overpass_API#Public_Overpass_API_instances).
+[usage policy](https://wiki.openstreetmap.org/wiki/Overpass_API#Public_Overpass_API_instances). With `osmData`
+(`readOsmPbf` of an `.osm.pbf` extract, its multipolygons complete, as `osmium extract -s smart` cuts them) the
+queries are answered from it instead, as Overpass would (`src/pbf.ts`, `src/localOverpass.ts`).
 
 The first tile asked for builds the whole area and the rest come from memory (`src/builder.ts`). The API is a tile
 at a time so that this can change without changing its users.
