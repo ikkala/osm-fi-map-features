@@ -352,7 +352,7 @@ export class MapBuilder {
     const { sources, pieces, built, builtRect, roofTopSources, treeSources, tellFetched } = this.#sources();
     const { response, cached } = await sources.overpass("OSM elements", overpassQuery, true);
     const osmTimestamp = response.osm3s?.timestamp_osm_base;
-    logger.log(`${response.elements.length} OSM elements (${cached ? "cached, refresh to fetch again" : "fetched"}), data from ${osmTimestamp ?? "?"}`);
+    logger.log(`${response.elements.length} OSM elements (${this.#options.osmData ? "from the OSM data given" : cached ? "cached, refresh to fetch again" : "fetched"}), data from ${osmTimestamp ?? "?"}`);
 
     const world = osmWorld(response.elements, origin, logger);
     const attributions = [OSM_ATTRIBUTION];
