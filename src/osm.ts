@@ -873,13 +873,26 @@ function parseLatLon(value: unknown): LatLon | undefined {
   return lat !== undefined && lon !== undefined ? { lat, lon } : undefined;
 }
 
-/** Runs an Overpass query, caching the response by query text. */
+/**
+ * Why an answer of Overpass is no answer to the query, if it is not: a refusal sent as JSON with a 200 status (an
+ * "error", such as a ban of the client), or no elements at all
+ */
+export function overpassRefusal(value: unknown): string | undefined {
+  const error = field(value, "error");
+  if (error !== undefined) {
+    return `Overpass refused the query: ${String(error)}`;
+  }
+  return Array.isArray(field(value, "elements")) ? undefined : "Overpass answered with no elements";
+}
+
+/** Runs an Overpass query, caching the response by query text; a refusal is neither taken nor cached. */
 export async function fetchOverpass(query: string, options: FetchOptions): Promise<{ response: OverpassResponse; cached: boolean }> {
   const hash = createHash("sha256").update(options.url).update("\n").update(query).digest("hex").slice(0, 16);
   const cacheKey = `overpass-${hash}.json`;
   const cachedText = options.refresh ? undefined : await options.cache.get(cacheKey);
-  if (cachedText !== undefined) {
-    return { response: parseOverpassResponse(JSON.parse(cachedText)), cached: true };
+  const cachedValue: unknown = cachedText === undefined ? undefined : JSON.parse(cachedText);
+  if (cachedText !== undefined && overpassRefusal(cachedValue) === undefined) {
+    return { response: parseOverpassResponse(cachedValue), cached: true };
   }
   const res = await fetch(options.url, {
     method: "POST",
@@ -890,7 +903,12 @@ export async function fetchOverpass(query: string, options: FetchOptions): Promi
   if (!res.ok) {
     throw new Error(`Overpass answered ${res.status}: ${text.slice(0, 500)}`);
   }
-  const response = parseOverpassResponse(JSON.parse(text));
+  const value: unknown = JSON.parse(text);
+  const refusal = overpassRefusal(value);
+  if (refusal) {
+    throw new Error(`${refusal.slice(0, 500)}`);
+  }
+  const response = parseOverpassResponse(value);
   // Overpass reports timeouts and memory errors in "remark" with a 200 status and partial data
   if (response.remark && /error/i.test(response.remark)) {
     throw new Error(`Overpass query failed: ${response.remark}`);
