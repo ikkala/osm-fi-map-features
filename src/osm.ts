@@ -9,6 +9,8 @@ import { inTunnel, type AsBuilt, type ProfileKind } from "./profile.ts";
 import type { Ride } from "./rides.ts";
 import type { Seamark } from "./seamarks.ts";
 import { field, isObject, items, optionalNumber, optionalString } from "./json.ts";
+import { answerLocally } from "./localOverpass.ts";
+import type { OsmData } from "./pbf.ts";
 import { latLonMeters, type GeoPoint } from "./projection.ts";
 import { exactYear } from "./startDates.ts";
 import type { RoofFaces } from "./roofRidges.ts";
@@ -752,6 +754,8 @@ export function multipolygonRings(members: RelationMember[], toPoint: (p: LatLon
 
 export interface FetchOptions extends CacheOptions {
   url: string;
+  /** OSM data read from a file (readOsmPbf), which answers the queries in place of Overpass at `url` */
+  local?: OsmData;
 }
 
 /** Reads an Overpass JSON response; elements it cannot use are left out. */
@@ -885,8 +889,11 @@ export function overpassRefusal(value: unknown): string | undefined {
   return Array.isArray(field(value, "elements")) ? undefined : "Overpass answered with no elements";
 }
 
-/** Runs an Overpass query, caching the response by query text; a refusal is neither taken nor cached. */
+/** Runs an Overpass query, caching the response by query text; a refusal is neither taken nor cached. Local data answers it instead, where given. */
 export async function fetchOverpass(query: string, options: FetchOptions): Promise<{ response: OverpassResponse; cached: boolean }> {
+  if (options.local) {
+    return { response: answerLocally(options.local, query), cached: true };
+  }
   const hash = createHash("sha256").update(options.url).update("\n").update(query).digest("hex").slice(0, 16);
   const cacheKey = `overpass-${hash}.json`;
   const cachedText = options.refresh ? undefined : await options.cache.get(cacheKey);

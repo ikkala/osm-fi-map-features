@@ -61,6 +61,8 @@ export {
   type PowerLine,
 } from "./landmarks.ts";
 export { ORTHO_ATTRIBUTION } from "./ortho.ts";
+export { readOsmPbf, type OsmData } from "./pbf.ts";
+export { answerLocally } from "./localOverpass.ts";
 export { inheritFromOutlines } from "./buildingParts.ts";
 export { parseOsm, parseOverpassResponse, type OsmElement, type OverpassResponse, type ParseResult } from "./osm.ts";
 export { openBuildings, type ThroughBuildings } from "./passages.ts";
