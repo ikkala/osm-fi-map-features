@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { inheritFromOutlines } from "./buildingParts.ts";
 import { openDoorways, openPassages, openRailHalls, passagesOnToWalls } from "./passages.ts";
-import { areaKind, compassDegrees, elementsWithin, meters, mergeOverpass, overpassQuery, type Building, type OverpassResponse, type Rail, type Road, type Tree } from "./osm.ts";
+import { areaKind, compassDegrees, elementsWithin, fetchOverpass, meters, mergeOverpass, overpassQuery, overpassRefusal, type Building, type OverpassResponse, type Rail, type Road, type Tree } from "./osm.ts";
 import type { Point } from "./geometry.ts";
 import { inTunnel } from "./profile.ts";
 import { LocalProjection } from "./projection.ts";
@@ -1531,4 +1531,33 @@ test("a boardwalk (bridge=boardwalk) is a bridge that says so, another bridge or
     origin,
   );
   assert.deepEqual(features.roads.map((r) => [r.osm, r.bridge, r.boardwalk]), [["w1", true, true], ["w2", true, undefined], ["w3", true, undefined]]);
+});
+
+test("an answer of Overpass with an error or with no elements is a refusal, not an answer with none", () => {
+  assert.match(overpassRefusal({ error: "Your queries are banned" }) ?? "", /refused the query: Your queries are banned/);
+  assert.equal(overpassRefusal({ remark: "runtime error" }), "Overpass answered with no elements");
+  assert.equal(overpassRefusal({ elements: [] }), undefined);
+});
+
+test("a refusal is not cached, and one in the cache is asked again", async () => {
+  const kept = new Map<string, string>();
+  const cache = { get: async (key: string) => kept.get(key), put: async (key: string, text: string) => void kept.set(key, text) };
+  const real = globalThis.fetch;
+  let answer = JSON.stringify({ error: "banned" });
+  globalThis.fetch = async () => new Response(answer, { status: 200 });
+  try {
+    await assert.rejects(fetchOverpass("node(1);out;", { url: "https://overpass.example/api", cache, refresh: false }), /refused/);
+    assert.equal(kept.size, 0);
+    const key = "overpass-x.json";
+    answer = JSON.stringify({ elements: [{ type: "node", id: 1, lat: 61, lon: 23 }] });
+    const { response, cached } = await fetchOverpass("node(1);out;", { url: "https://overpass.example/api", cache, refresh: false });
+    assert.equal(response.elements.length, 1);
+    assert.equal(cached, false);
+    // a refusal kept by an older version is asked again
+    const [stored] = [...kept.keys()];
+    kept.set(stored ?? key, JSON.stringify({ error: "banned" }));
+    assert.equal((await fetchOverpass("node(1);out;", { url: "https://overpass.example/api", cache, refresh: false })).cached, false);
+  } finally {
+    globalThis.fetch = real;
+  }
 });

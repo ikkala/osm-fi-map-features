@@ -27,6 +27,7 @@ import { estimateCycling, estimateFootfall } from "./footfall.ts";
 import { mergeTrees, moveTreesOffWays, plantForests } from "./forests.ts";
 import type { Ground, HeightAt } from "./ground.ts";
 import { taggedGambrels } from "./gambrelRoofs.ts";
+import { taggedRounds } from "./roundRoofs.ts";
 import { pointKey, simplifyLine, type Point, type Polygon, type Rect } from "./geometry.ts";
 import { placeLamps } from "./lamps.ts";
 import { fillLitWays } from "./litLamps.ts";
@@ -558,11 +559,12 @@ export async function buildingHeightStage(
   return attributions;
 }
 
-/** The roofs tagged gambrel, once the buildings' heights are known */
+/** The roofs tagged gambrel and round, once the buildings' heights are known */
 export function gambrelStage(world: OsmWorld, logger: Logger): void {
   const gambrels = taggedGambrels(world.features.buildings);
-  if (gambrels > 0) {
-    logger.log(`${gambrels} roofs tagged gambrel drawn so`);
+  const rounds = taggedRounds(world.features.buildings);
+  if (gambrels + rounds > 0) {
+    logger.log(`${gambrels} roofs tagged gambrel and ${rounds} tagged round drawn so`);
   }
 }
 

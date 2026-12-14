@@ -4,6 +4,7 @@ import type { SourceCache } from "./cache.ts";
 import { elevationAt, ELEVATION_ATTRIBUTION, fetchElevation, toTm35fin, type ElevationGrid } from "./elevation.ts";
 import { grownRect, pushTo, type Point, type Rect } from "./geometry.ts";
 import { bounds, elementsWithin, fetchOverpass, mergeOverpass, overpassQuery, type GeoBox, type OsmElement } from "./osm.ts";
+import type { OsmData } from "./pbf.ts";
 import { inGeoBox, LocalProjection, type GeoPoint } from "./projection.ts";
 import { cutGroundSteps, Ground, latticed, stepLines } from "./ground.ts";
 import { loadLp } from "./lp.ts";
@@ -75,6 +76,8 @@ export interface MapOptions {
   /** Fetch the sources again instead of using the cache */
   refresh?: boolean;
   overpassUrl?: string;
+  /** OSM data read from a file (readOsmPbf), which answers the Overpass queries in place of overpassUrl */
+  osmData?: OsmData;
   /** Maanmittauslaitos open interfaces: ground heights, bridge decks, roof colours and laser-scanned roofs when set */
   mmlApiKey?: string;
   /** The tree registers to take street and park trees from, of those that cover the area; TREE_REGISTERS by default */
@@ -314,7 +317,7 @@ export class MapBuilder {
       return { cached: fetched.every((f) => f.cached), pieces: fetched };
     };
     const overpass = async (what: string, query: (box: GeoBox) => string, addNew = false, report = addNew) => {
-      const asked = await inPieces(what, (box) => fetchOverpass(query(box), { url: overpassUrl, cache, refresh }));
+      const asked = await inPieces(what, (box) => fetchOverpass(query(box), { url: overpassUrl, cache, refresh, local: this.#options.osmData }));
       const fetched = { cached: asked.cached, response: mergeOverpass(asked.pieces.map((p) => p.response)) };
       const kept = (elements: OsmElement[]) => ({ ...fetched, response: { ...fetched.response, elements: within ? elementsWithin(elements, within) : elements } });
       if (edits.length === 0) {
@@ -349,7 +352,7 @@ export class MapBuilder {
     const { sources, pieces, built, builtRect, roofTopSources, treeSources, tellFetched } = this.#sources();
     const { response, cached } = await sources.overpass("OSM elements", overpassQuery, true);
     const osmTimestamp = response.osm3s?.timestamp_osm_base;
-    logger.log(`${response.elements.length} OSM elements (${cached ? "cached, refresh to fetch again" : "fetched"}), data from ${osmTimestamp ?? "?"}`);
+    logger.log(`${response.elements.length} OSM elements (${this.#options.osmData ? "from the OSM data given" : cached ? "cached, refresh to fetch again" : "fetched"}), data from ${osmTimestamp ?? "?"}`);
 
     const world = osmWorld(response.elements, origin, logger);
     const attributions = [OSM_ATTRIBUTION];

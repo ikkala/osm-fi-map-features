@@ -9,6 +9,8 @@ import { inTunnel, type AsBuilt, type ProfileKind } from "./profile.ts";
 import type { Ride } from "./rides.ts";
 import type { Seamark } from "./seamarks.ts";
 import { field, isObject, items, optionalNumber, optionalString } from "./json.ts";
+import { answerLocally } from "./localOverpass.ts";
+import type { OsmData } from "./pbf.ts";
 import { latLonMeters, type GeoPoint } from "./projection.ts";
 import { exactYear } from "./startDates.ts";
 import type { RoofFaces } from "./roofRidges.ts";
@@ -171,6 +173,8 @@ export interface Building {
   roofShapeEstimated?: boolean;
   /** roof:shape=gambrel: gabled until its height is known, then drawn by its faces (taggedGambrels, gambrelRoofs.ts) */
   roofGambrel?: boolean;
+  /** roof:shape=round: gabled until its height is known, then drawn by its faces (taggedRounds, roundRoofs.ts) */
+  roofRound?: boolean;
   /** Meters from the eaves to the top of the roof (included in height) */
   roofHeight?: number;
   /** A pitched roof's height is a guess (no roof:height or roof:levels) */
@@ -752,6 +756,8 @@ export function multipolygonRings(members: RelationMember[], toPoint: (p: LatLon
 
 export interface FetchOptions extends CacheOptions {
   url: string;
+  /** OSM data read from a file (readOsmPbf), which answers the queries in place of Overpass at `url` */
+  local?: OsmData;
 }
 
 /** Reads an Overpass JSON response; elements it cannot use are left out. */
@@ -873,13 +879,29 @@ function parseLatLon(value: unknown): LatLon | undefined {
   return lat !== undefined && lon !== undefined ? { lat, lon } : undefined;
 }
 
-/** Runs an Overpass query, caching the response by query text. */
+/**
+ * Why an answer of Overpass is no answer to the query, if it is not: a refusal sent as JSON with a 200 status (an
+ * "error", such as a ban of the client), or no elements at all
+ */
+export function overpassRefusal(value: unknown): string | undefined {
+  const error = field(value, "error");
+  if (error !== undefined) {
+    return `Overpass refused the query: ${String(error)}`;
+  }
+  return Array.isArray(field(value, "elements")) ? undefined : "Overpass answered with no elements";
+}
+
+/** Runs an Overpass query, caching the response by query text; a refusal is neither taken nor cached. Local data answers it instead, where given. */
 export async function fetchOverpass(query: string, options: FetchOptions): Promise<{ response: OverpassResponse; cached: boolean }> {
+  if (options.local) {
+    return { response: answerLocally(options.local, query), cached: true };
+  }
   const hash = createHash("sha256").update(options.url).update("\n").update(query).digest("hex").slice(0, 16);
   const cacheKey = `overpass-${hash}.json`;
   const cachedText = options.refresh ? undefined : await options.cache.get(cacheKey);
-  if (cachedText !== undefined) {
-    return { response: parseOverpassResponse(JSON.parse(cachedText)), cached: true };
+  const cachedValue: unknown = cachedText === undefined ? undefined : JSON.parse(cachedText);
+  if (cachedText !== undefined && overpassRefusal(cachedValue) === undefined) {
+    return { response: parseOverpassResponse(cachedValue), cached: true };
   }
   const res = await fetch(options.url, {
     method: "POST",
@@ -890,7 +912,12 @@ export async function fetchOverpass(query: string, options: FetchOptions): Promi
   if (!res.ok) {
     throw new Error(`Overpass answered ${res.status}: ${text.slice(0, 500)}`);
   }
-  const response = parseOverpassResponse(JSON.parse(text));
+  const value: unknown = JSON.parse(text);
+  const refusal = overpassRefusal(value);
+  if (refusal) {
+    throw new Error(`${refusal.slice(0, 500)}`);
+  }
+  const response = parseOverpassResponse(value);
   // Overpass reports timeouts and memory errors in "remark" with a 200 status and partial data
   if (response.remark && /error/i.test(response.remark)) {
     throw new Error(`Overpass query failed: ${response.remark}`);
@@ -1490,6 +1517,7 @@ function building(osm: string, tags: Tags, kind: string, part: boolean, polygon:
     ...(roofLevels !== undefined && roofLevels >= 1 && { roofLevels: Math.round(roofLevels) }),
     ...(roof && { roofShape: roof.shape, roofAngle: roof.angle }),
     ...(roof && tags["roof:shape"] === "gambrel" && { roofGambrel: true }),
+    ...(roof && tags["roof:shape"] === "round" && { roofRound: true }),
     ...(tags["roof:shape"] === undefined && { roofShapeEstimated: true }),
     ...(roofHeight !== undefined && { roofHeight }),
     ...(roofHeightEstimated && { roofHeightEstimated }),
