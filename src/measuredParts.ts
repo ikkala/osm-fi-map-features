@@ -4,12 +4,13 @@
 // NARROW_M lies beside a lower one goes to that one, rather than stand over it as a thin wall; what of the outline no
 // part covers goes, along a part within SLIVER_M of it, to that part, the lowest first, and the rest to the part
 // nearest it, and so do its entrances. An outline a way crosses (into a garage, through a passage, in a tunnel under
-// or beside it) is left as it is: its parts would stand in the way's room or block it.
+// or beside it) is left as it is: its parts would stand in the way's room or block it. So is one whose storeys next to
+// none of it reaches: the parts are of what stood there before it.
 import clipping from "polygon-clipping";
 import { storeyHeight } from "./ages.ts";
 import { distanceToRing, distanceToSegment, grownRect, lineLength, pointInPolygon, polygonArea, RectGrid, rectsMeet, ringCentroid, type Point, type Polygon, type Rect, type Ring } from "./geometry.ts";
 import { bounds, type Building, type Road } from "./osm.ts";
-import { measurable, partGrid, type MeasuredPart } from "./roofTops.ts";
+import { measurable, MIN_SHARE, partGrid, type MeasuredPart } from "./roofTops.ts";
 import { inTunnel } from "./profile.ts";
 
 /** A piece of a measured part within an outline smaller than this (m²) is left out, and a part made smaller too */
@@ -23,6 +24,8 @@ const SPLIT_M = 4;
 const SAME_M = 1.5;
 /** A top lower than this (m) is no building's */
 const MIN_TOP_M = 2;
+/** A top lower than this (m) a storey is far from the building's: lower than storeys are, as mapped ones may count an attic's */
+const FAR_STOREY_M = 2;
 /** A tunnel this near (m) beside its width is under the outline: its room reaches out so far */
 const TUNNEL_ROOM_M = 1;
 /** The parts are indexed in square cells this big (m) */
@@ -287,6 +290,10 @@ function split(b: Building, base: number, parts: MeasuredPart[], slivers: boolea
   }
   const tops = pieces.map((p) => p.top);
   if (Math.max(...tops) - Math.min(...tops) <= SPLIT_M) {
+    return undefined;
+  }
+  const reaching = pieces.filter((p) => p.top >= (b.levels ?? 0) * FAR_STOREY_M);
+  if (reaching.reduce((sum, p) => sum + p.area, 0) < MIN_SHARE * outlineArea) {
     return undefined;
   }
   // the pieces in groups of one height, from the lowest
