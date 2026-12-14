@@ -173,6 +173,8 @@ export interface Building {
   roofShapeEstimated?: boolean;
   /** roof:shape=gambrel: gabled until its height is known, then drawn by its faces (taggedGambrels, gambrelRoofs.ts) */
   roofGambrel?: boolean;
+  /** roof:shape=round: gabled until its height is known, then drawn by its faces (taggedRounds, roundRoofs.ts) */
+  roofRound?: boolean;
   /** Meters from the eaves to the top of the roof (included in height) */
   roofHeight?: number;
   /** A pitched roof's height is a guess (no roof:height or roof:levels) */
@@ -1515,6 +1517,7 @@ function building(osm: string, tags: Tags, kind: string, part: boolean, polygon:
     ...(roofLevels !== undefined && roofLevels >= 1 && { roofLevels: Math.round(roofLevels) }),
     ...(roof && { roofShape: roof.shape, roofAngle: roof.angle }),
     ...(roof && tags["roof:shape"] === "gambrel" && { roofGambrel: true }),
+    ...(roof && tags["roof:shape"] === "round" && { roofRound: true }),
     ...(tags["roof:shape"] === undefined && { roofShapeEstimated: true }),
     ...(roofHeight !== undefined && { roofHeight }),
     ...(roofHeightEstimated && { roofHeightEstimated }),
