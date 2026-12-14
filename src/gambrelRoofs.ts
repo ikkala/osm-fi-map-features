@@ -279,10 +279,24 @@ function clipBetween(ring: Point[], t: (p: Point) => number, lo: number, hi: num
 
 /**
  * A gambrel roof's faces over an outline (map metres), its ridge at angle (radians counter-clockwise from east)
- * through the middle of the outline's extent across it: the outline cut into the four slopes, each triangulated, every
- * point with its share of the roof's height, kneeShare at the knee, a share knee of the way from the ridge to the eaves
+ * through the middle of the outline's extent across it, kneeHeight of the roof's height at the knee, a share knee of
+ * the way from the ridge to the eaves (profileFaces)
  */
 export function gambrelFaces(outer: Point[], angle: number, knee: number, kneeHeight: number): RoofFaces {
+  return profileFaces(outer, angle, [
+    [0, 1],
+    [knee, kneeHeight],
+    [1, 0],
+  ]);
+}
+
+/**
+ * A roof's faces over an outline (map metres), its ridge at angle (radians counter-clockwise from east) through the
+ * middle of the outline's extent across it, by its profile: [distance, share] from the ridge ([0, 1]) out to the
+ * eaves ([1, 0]), the distance a share of the way to the eaves and the share of the roof's height there, straight
+ * between them. The outline is cut into slopes between the profile's distances on either side, each triangulated.
+ */
+export function profileFaces(outer: Point[], angle: number, profile: [number, number][]): RoofFaces {
   const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
   const across = (p: Point) => -p[0] * sin + p[1] * cos;
   const ts = outer.map(across);
@@ -292,16 +306,26 @@ export function gambrelFaces(outer: Point[], angle: number, knee: number, kneeHe
   const t = (p: Point) => across(p) - middle;
   const share = (p: Point) => {
     const d = Math.min(1, Math.abs(t(p)) / run);
-    return d <= knee ? 1 - ((1 - kneeHeight) * d) / knee : (kneeHeight * (1 - d)) / (1 - knee);
+    for (let i = 1; i < profile.length; i++) {
+      const [[d0, s0], [d1, s1]] = [profile[i - 1], profile[i]];
+      if (d >= d1 || d1 <= d0) {
+        continue;
+      }
+      return s0 + ((s1 - s0) * (d - d0)) / (d1 - d0);
+    }
+    return profile[profile.length - 1][1];
   };
+  // the cuts across the outline, out past the eaves at either end
+  const cuts = profile.map(([d], i) => (i === profile.length - 1 ? run + 1 : d * run));
+  const bands: [number, number][] = [];
+  for (let i = cuts.length - 1; i > 0; i--) {
+    bands.push([-cuts[i], -cuts[i - 1]]);
+  }
+  for (let i = 1; i < cuts.length; i++) {
+    bands.push([cuts[i - 1], cuts[i]]);
+  }
   const faces: RoofFaces = { points: [], triangles: [] };
-  const k = knee * run;
-  for (const [lo, hi] of [
-    [-run - 1, -k],
-    [-k, 0],
-    [0, k],
-    [k, run + 1],
-  ]) {
+  for (const [lo, hi] of bands) {
     const piece = clipBetween(outer, t, lo, hi);
     if (piece.length < 3) {
       continue;
@@ -331,16 +355,7 @@ const TAGGED_KNEE_HEIGHT = 0.7;
 export function taggedGambrels(buildings: Building[]): number {
   let count = 0;
   for (const b of buildings) {
-    const box = orientedBox(b.polygon.outer);
-    if (
-      !b.roofGambrel ||
-      b.roofShape !== "gabled" ||
-      b.roofAngle === undefined ||
-      !b.roofHeight ||
-      b.roofFaces ||
-      b.polygon.holes.length > 0 ||
-      Math.abs(ringArea(b.polygon.outer)) < GUESS_MIN_FILL * box.length * box.width
-    ) {
+    if (!b.roofGambrel || b.roofAngle === undefined || !drawableByFaces(b)) {
       continue;
     }
     b.roofFaces = gambrelFaces(b.polygon.outer, (b.roofAngle * Math.PI) / 180, TAGGED_KNEE, TAGGED_KNEE_HEIGHT);
@@ -349,4 +364,20 @@ export function taggedGambrels(buildings: Building[]): number {
     count++;
   }
   return count;
+}
+
+/**
+ * Whether a building's gabled roof may be drawn by faces of another profile instead: its ridge and height known, no
+ * faces yet, its outline without holes and near its box
+ */
+export function drawableByFaces(b: Building): boolean {
+  const box = orientedBox(b.polygon.outer);
+  return (
+    b.roofShape === "gabled" &&
+    b.roofAngle !== undefined &&
+    !!b.roofHeight &&
+    !b.roofFaces &&
+    b.polygon.holes.length === 0 &&
+    Math.abs(ringArea(b.polygon.outer)) >= GUESS_MIN_FILL * box.length * box.width
+  );
 }
