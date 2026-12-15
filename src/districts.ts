@@ -3,7 +3,7 @@
 // map them differently. A user's points matched to them (districtOf) are a Derivative Database under the ODbL (see
 // the README's Licences); the user's own data stays a database of its own.
 import { dedupe, orientRings, pointInPolygon, polygonArea, ringCentroid, type Point, type Polygon } from "./geometry.ts";
-import { fetchOverpass, isClosed, multipolygonRings, unionQuery, type FetchOptions, type GeoBox, type OsmElement } from "./osm.ts";
+import { fetchOverpass, isClosed, multipolygons, unionQuery, type FetchOptions, type GeoBox, type OsmElement } from "./osm.ts";
 import { latLonMeters, type GeoPoint } from "./projection.ts";
 
 /** The kinds a district can be mapped as, from the largest commonly: "admin_level=<n>" or "place=<value>" */
@@ -68,11 +68,11 @@ export function parseDistricts(elements: OsmElement[], origin: GeoPoint): { dist
       }
     } else {
       const members = element.members ?? [];
-      const { outers, holes, unclosed } = multipolygonRings(members, toPoint);
-      if (unclosed > 0) {
-        warnings.push(`r${element.id} (${name}): ${unclosed} unclosed ring(s) dropped`);
+      const multi = multipolygons(members, toPoint);
+      if (multi.unclosed > 0) {
+        warnings.push(`r${element.id} (${name}): ${multi.unclosed} unclosed ring(s) dropped`);
       }
-      polygons = outers.map((ring) => orientRings({ outer: ring, holes: holes.filter((hole) => pointInPolygon(hole[0], { outer: ring, holes: [] })) }));
+      polygons = multi.polygons;
       const labelNode = members.find((m) => m.type === "node" && m.role === "label");
       if (labelNode && labelNode.lat !== undefined && labelNode.lon !== undefined) {
         label = toPoint({ lat: labelNode.lat, lon: labelNode.lon });

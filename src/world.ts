@@ -430,7 +430,7 @@ export async function detailStage(world: OsmWorld, sources: Sources, after: Wind
       `landmarks (${cached ? "cached" : "fetched"}): ${found.seamarks.length} seamarks (${lit} lit), ${found.landmarks.length} masts, ` +
         `flagpoles, stones, fountains, artworks and memorials, ${found.piers.length} piers, ${found.dams.length} dams and weirs, ` +
         `${found.rides.length} rides and tracks (${areas - features.areas.length} water areas along flumes left to them), ` +
-        `${found.powerLines.length} power lines, ${found.pistes.length} pistes`,
+        `${found.powerLines.length} power lines, ${found.pistes.length} pistes, ${found.moorings.length} moorings`,
     );
   } catch (err) {
     logger.warn(`warning: no landmarks: ${messageOf(err)}`);

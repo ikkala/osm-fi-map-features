@@ -51,11 +51,14 @@ export { RESOLUTION_M, triangulate, type Point, type Polygon, type Rect, type Ri
 export { allows, builtBefore, eraOf, exactYear, type Built } from "./startDates.ts";
 export {
   DAM_WIDTH_M,
+  HARBOUR_REACH_M,
   PIER_WIDTH_M,
   type Dam,
+  type Harbour,
   type Landmark,
   type LandmarkKind,
   type Landmarks,
+  type Mooring,
   type Pier,
   type Piste,
   type PowerLine,
