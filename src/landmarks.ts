@@ -1,7 +1,8 @@
 // What stands in the landscape apart from buildings and ways, from a query of its own: lighthouses, lights, beacons
 // and buoys (seamarks.ts), masts, flagpoles, boulders, fountains, artworks and memorials, power lines with their
 // towers and poles, piers (ways, and multipolygons with their holes) with the harbours they are in, moorings, boat
-// storages' areas, dams and weirs, amusement rides (rides.ts) and ski and skating tracks.
+// storages (areas, and lines along which boats are stored), dams and weirs, amusement rides (rides.ts) and ski and
+// skating tracks.
 import {
   dedupe,
   distanceToSegment,
@@ -93,11 +94,13 @@ export interface Mooring {
   material?: string;
 }
 
-/** An area ashore where boats are stored (amenity=boat_storage), not a building */
+/** Where boats are stored ashore (amenity=boat_storage), not a building: an area, or an open way's line */
 export interface BoatStorage {
   osm: string;
   /** A closed way's or a multipolygon's outer ring, counter-clockwise */
-  outline: Ring;
+  outline?: Ring;
+  /** An open way's line, the boats along it */
+  line?: Point[];
   /** A multipolygon's inner rings inside its outline, clockwise */
   holes?: Ring[];
   name?: string;
@@ -397,10 +400,10 @@ function addElement(result: Landmarks, tags: Record<string, string>, shape: Shap
     return;
   }
   if (tags.amenity === "boat_storage") {
-    if (outline && !(tags.building && tags.building !== "no")) {
+    if ((outline || line) && !(tags.building && tags.building !== "no")) {
       const [access, type] = [lower(tags.access), lower(tags.boat_storage)];
       const description = tags.description?.trim();
-      result.boatStorages.push({ osm, outline, ...truthy({ holes, name, access, type, description }) });
+      result.boatStorages.push({ osm, ...truthy({ outline, line, holes, name, access, type, description }) });
     }
     return;
   }

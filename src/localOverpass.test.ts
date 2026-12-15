@@ -52,7 +52,7 @@ test("reads the package's queries", () => {
   assert.equal(parseLocalQuery(unionQuery(BOX, 60, ["node[shop]"], "tags center")).out, "center");
 });
 
-test("answers the landmark query's boat storages: areas, closed ways and multipolygons", () => {
+test("answers the landmark query's boat storages: closed ways, multipolygons and lines", () => {
   const square = (first: number, south: number, west: number, side: number): [number, number, number][] => [
     [first, south, west],
     [first + 1, south, west + side],
@@ -66,17 +66,19 @@ test("answers the landmark query's boat storages: areas, closed ways and multipo
       [31, [5, 6, 7, 8, 5]],
       [32, [9, 10, 11, 12, 9]],
       [33, [13, 14, 15, 16, 13], { amenity: "boat_storage", building: "warehouse" }],
+      [34, [1, 2, 3], { amenity: "boat_storage" }],
     ],
     [[40, [{ type: "way", ref: 31, role: "outer" }, { type: "way", ref: 32, role: "inner" }], { amenity: "boat_storage", type: "multipolygon" }]],
   );
   const answer = answerLocally(data, landmarkQuery(BOX));
-  assert.deepEqual(answer.elements.map((e) => `${e.type[0]}${e.id}`), ["w30", "w33", "r40"]);
+  assert.deepEqual(answer.elements.map((e) => `${e.type[0]}${e.id}`), ["w30", "w33", "w34", "r40"]);
   const found = parseLandmarks(answer.elements, { latitude: 61.5, longitude: 23.7 });
   assert.deepEqual(
-    found.boatStorages.map((b) => [b.osm, b.outline.length, b.holes?.length, b.access]),
+    found.boatStorages.map((b) => [b.osm, b.outline?.length, b.line?.length, b.holes?.length, b.access]),
     [
-      ["w30", 4, undefined, "permit"],
-      ["r40", 4, 1, undefined],
+      ["w30", 4, undefined, undefined, "permit"],
+      ["w34", undefined, 3, undefined, undefined],
+      ["r40", 4, undefined, 1, undefined],
     ],
   );
 });

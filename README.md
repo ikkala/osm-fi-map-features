@@ -72,7 +72,7 @@ Coordinates are meters east (first) and north (second) of the origin, kept in a 
 (x + 1) * size` and north `y * size .. (y + 1) * size`. Roads, rails and areas are cut at tile edges; a
 building belongs whole to the tile its centroid is in, a tree to the tile of its trunk, a lamp to the tile of
 its foot and a piece of playground equipment, a bicycle parking, a landmark or a pitch's box to the tile of its middle; landmarks drawn as lines
-(piers, moorings, dams, rides' courses, power lines, pistes) are cut at tile edges. The types are in
+(piers, moorings, boat storages, dams, rides' courses, power lines, pistes) are cut at tile edges. The types are in
 `src/osm.ts` (`MapFeatures`, `Building`, ...), `src/landmarks.ts`, `src/seamarks.ts`, `src/rides.ts`, `src/pitches.ts` and
 `src/tiles.ts` (`Tile`, `Heights`).
 
