@@ -3,7 +3,7 @@ import type { BicycleParking } from "./bicycleParking.ts";
 import { FINNISH_DEFAULTS_MEASURED_IN_TAMPERE } from "./measuredDefaults.ts";
 import { createHash } from "node:crypto";
 import type { CacheOptions } from "./cache.ts";
-import type { Dam, Landmark, Mooring, Pier, Piste, PowerLine } from "./landmarks.ts";
+import type { BoatStorage, Dam, Landmark, Mooring, Pier, Piste, PowerLine } from "./landmarks.ts";
 import type { Pitch, PitchOutline } from "./pitches.ts";
 import { inTunnel, type AsBuilt, type ProfileKind } from "./profile.ts";
 import type { Ride } from "./rides.ts";
@@ -531,6 +531,7 @@ export interface MapFeatures {
   powerLines?: PowerLine[];
   pistes?: Piste[];
   moorings?: Mooring[];
+  boatStorages?: BoatStorage[];
   /** Bicycle parking, of a query of its own (bicycleParking.ts), when it was had */
   bicycleParkings?: BicycleParking[];
   /** Pitches outdoors mapped as rectangles (pitches.ts) */

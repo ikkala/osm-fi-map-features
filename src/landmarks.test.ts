@@ -33,7 +33,7 @@ const multipolygon = (id: number, rings: [role: string, ring: Point[]][], tags: 
 test("the query asks for each kind of landmark in the box", () => {
   const query = landmarkQuery({ south: 61.4, west: 23.6, north: 61.6, east: 23.9 });
   assert.match(query, /\[bbox:61\.4,23\.6,61\.6,23\.9\]/);
-  for (const part of ["lighthouse", "seamark:type", "flagpole", "natural=stone", "amenity=fountain", "tourism=artwork", "historic", "power", "waterway", "attraction", "roller_coaster=track", "piste:type", "barrier=mooring", "leisure=marina", "seamark:type\"=harbour", "out geom"]) {
+  for (const part of ["lighthouse", "seamark:type", "flagpole", "natural=stone", "amenity=fountain", "tourism=artwork", "historic", "power", "waterway", "attraction", "roller_coaster=track", "piste:type", "barrier=mooring", "leisure=marina", "seamark:type\"=harbour", "amenity=boat_storage", "out geom"]) {
     assert.ok(query.includes(part), part);
   }
 });
@@ -223,6 +223,32 @@ test("where boats moor: a pier's mooring and longest boat, and mooring booms", (
   assert.deepEqual(found.landmarks, []);
 });
 
+test("boat storages: areas that are not buildings, with their holes, access and kind", () => {
+  const found = parseLandmarks(
+    [
+      way(1, [...square(0, 0, 30)].reverse(), { amenity: "boat_storage", access: "Private", name: "Talvisäilytys" }),
+      way(2, square(50, 0, 20), { amenity: "boat_storage", access: "permit", description: " Section to store small rowing boats or canoes. " }),
+      multipolygon(3, [["outer", square(100, 0, 40)], ["inner", square(110, 10, 10)]], { amenity: "boat_storage", boat_storage: "Rowing_boats" }),
+      // a building, a point and a line are left out
+      way(4, square(200, 0, 20), { amenity: "boat_storage", building: "warehouse" }),
+      node(5, [250, 0], { amenity: "boat_storage" }),
+      way(6, [[300, 0], [320, 0]], { amenity: "boat_storage" }),
+    ],
+    ORIGIN,
+  );
+  assert.deepEqual(
+    found.boatStorages.map((b) => [b.osm, b.outline.length, b.holes?.length, b.name, b.access, b.type, b.description]),
+    [
+      ["w1", 4, undefined, "Talvisäilytys", "private", undefined, undefined],
+      ["w2", 4, undefined, undefined, "permit", undefined, "Section to store small rowing boats or canoes."],
+      ["r3", 4, 1, undefined, undefined, "rowing_boats", undefined],
+    ],
+  );
+  assert.ok(found.boatStorages.every((b) => ringArea(b.outline) > 0));
+  assert.ok(ringArea(defined(found.boatStorages[2].holes?.[0])) < 0);
+  assert.deepEqual(found.landmarks, []);
+});
+
 test("power lines, pistes and rides; a ride's course stays a line when closed, other rides are outlines", () => {
   const found = parseLandmarks(
     [
@@ -365,6 +391,7 @@ test("landmarks into the tiles: points to their tile, lines cut with their heigh
       way(6, [[0, 30], [200, 30]], { power: "line" }),
       multipolygon(7, [["outer", square(120, 60, 20)], ["inner", square(125, 65, 5)]], { man_made: "pier" }),
       way(8, [[90, 40], [110, 40]], { barrier: "mooring" }),
+      way(9, square(92, 0, 20), { amenity: "boat_storage" }),
     ],
     ORIGIN,
   );
@@ -379,6 +406,8 @@ test("landmarks into the tiles: points to their tile, lines cut with their heigh
     [west, east].map((tile) => tile.moorings?.map((m) => Math.round(m.line[0][0]))),
     [[90], [100]],
   );
+  // the outline's middle is at 102, 10
+  assert.deepEqual([west, east].map((tile) => tile.boatStorages?.map((b) => b.osm)), [[], ["w9"]]);
   const ride = defined(east.rides?.[0]);
   assert.equal(Math.round(defined(ride.line)[0][0]), 100);
   assert.deepEqual(ride.heights, [6, 6]);

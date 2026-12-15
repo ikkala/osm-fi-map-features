@@ -1,7 +1,7 @@
 // What stands in the landscape apart from buildings and ways, from a query of its own: lighthouses, lights, beacons
 // and buoys (seamarks.ts), masts, flagpoles, boulders, fountains, artworks and memorials, power lines with their
-// towers and poles, piers (ways, and multipolygons with their holes) with the harbours they are in, moorings, dams
-// and weirs, amusement rides (rides.ts) and ski and skating tracks.
+// towers and poles, piers (ways, and multipolygons with their holes) with the harbours they are in, moorings, boat
+// storages' areas, dams and weirs, amusement rides (rides.ts) and ski and skating tracks.
 import {
   dedupe,
   distanceToSegment,
@@ -93,6 +93,22 @@ export interface Mooring {
   material?: string;
 }
 
+/** An area ashore where boats are stored (amenity=boat_storage), not a building */
+export interface BoatStorage {
+  osm: string;
+  /** A closed way's or a multipolygon's outer ring, counter-clockwise */
+  outline: Ring;
+  /** A multipolygon's inner rings inside its outline, clockwise */
+  holes?: Ring[];
+  name?: string;
+  /** access=* in lower case (private, permit, ...), when OSM tells */
+  access?: string;
+  /** boat_storage=* in lower case, the kind of boats or of storage, when OSM tells */
+  type?: string;
+  /** description=*, when OSM tells */
+  description?: string;
+}
+
 export interface Dam {
   osm: string;
   /** waterway=*: dam | weir | lock_gate */
@@ -140,6 +156,7 @@ export interface Landmarks {
   powerLines: PowerLine[];
   pistes: Piste[];
   moorings: Mooring[];
+  boatStorages: BoatStorage[];
 }
 
 /** A pier drawn as a line is this wide when OSM does not tell (m) */
@@ -175,18 +192,19 @@ export function landmarkQuery(box: GeoBox): string {
     'nwr["piste:type"]',
     "way[barrier=mooring]",
     "nwr[leisure=marina]",
+    "nwr[amenity=boat_storage]",
     'nwr["seamark:type"=harbour]',
   ];
   return unionQuery(box, 120, selectors);
 }
 
 /**
- * The landmarks of an Overpass response ("out geom") in meters around origin, of relations piers' multipolygons, and
- * the piers with the harbours they are in
+ * The landmarks of an Overpass response ("out geom") in meters around origin, of relations piers' and boat storages'
+ * multipolygons, and the piers with the harbours they are in
  */
 export function parseLandmarks(elements: OverpassResponse["elements"], origin: GeoPoint): Landmarks {
   const toPoint = latLonMeters(origin);
-  const result: Landmarks = { seamarks: [], landmarks: [], piers: [], dams: [], rides: [], powerLines: [], pistes: [], moorings: [] };
+  const result: Landmarks = { seamarks: [], landmarks: [], piers: [], dams: [], rides: [], powerLines: [], pistes: [], moorings: [], boatStorages: [] };
   const harbours: HarbourShape[] = [];
   for (const element of elements) {
     const tags = element.tags ?? {};
@@ -197,7 +215,7 @@ export function parseLandmarks(elements: OverpassResponse["elements"], origin: G
       if (tags.leisure === "marina" || lower(tags["seamark:type"]) === "harbour") {
         harbours.push(harbourShape(tags, shape));
       }
-      if (element.type !== "relation" || tags.man_made === "pier") {
+      if (element.type !== "relation" || tags.man_made === "pier" || tags.amenity === "boat_storage") {
         addElement(result, tags, shape);
       }
     }
@@ -375,6 +393,14 @@ function addElement(result: Landmarks, tags: Record<string, string>, shape: Shap
     if (line) {
       const first = lower(tags.material?.split(/;| \/ /)[0]);
       result.moorings.push({ osm, line, ...(first && { material: first }) });
+    }
+    return;
+  }
+  if (tags.amenity === "boat_storage") {
+    if (outline && !(tags.building && tags.building !== "no")) {
+      const [access, type] = [lower(tags.access), lower(tags.boat_storage)];
+      const description = tags.description?.trim();
+      result.boatStorages.push({ osm, outline, ...truthy({ holes, name, access, type, description }) });
     }
     return;
   }

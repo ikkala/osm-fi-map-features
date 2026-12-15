@@ -3,7 +3,7 @@
 Map features for a 3D map of a Finnish city, in meters around an origin point and a square tile at a time:
 roads, rails, buildings (with 3D parts, roofs, windows, entrances and the businesses in them), trees, street
 lamps, crossings, traffic signals, gates, fences and walls, playground equipment, bicycle parking, landmarks (lighthouses and other
-seamarks with their lights, masts, flagpoles, boulders, fountains, artworks, memorials, piers with harbours, moorings, dams, amusement
+seamarks with their lights, masts, flagpoles, boulders, fountains, artworks, memorials, piers with harbours, moorings, boat storages, dams, amusement
 rides, power lines and ski tracks), and ground areas from
 [OpenStreetMap](https://www.openstreetmap.org/), combined with Finnish open data:
 
@@ -61,7 +61,7 @@ const builder = new MapBuilder({
 const info = await builder.info(); // tiles, OSM timestamp, attributions
 for (const key of info.tiles) {
   const tile = await builder.tile(key); // roads, rails, buildings, areas, trees, lamps, crossings, signals, gates, barriers, playEquipment, bridgeDecks,
-  // seamarks, landmarks, piers, dams, rides, powerLines, pistes, moorings, bicycleParkings, pitches, waterways, heights,
+  // seamarks, landmarks, piers, dams, rides, powerLines, pistes, moorings, boatStorages, bicycleParkings, pitches, waterways, heights,
   // groundSteps (the ground read from heights and groundSteps by tileGroundAt)
 
 }

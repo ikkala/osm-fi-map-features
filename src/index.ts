@@ -53,6 +53,7 @@ export {
   DAM_WIDTH_M,
   HARBOUR_REACH_M,
   PIER_WIDTH_M,
+  type BoatStorage,
   type Dam,
   type Harbour,
   type Landmark,
