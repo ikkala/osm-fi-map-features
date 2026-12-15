@@ -146,6 +146,8 @@ Where to look:
 - People walking and cycling along each way (`footfall`, `cycling`): `src/footfall.ts`, with its constants in
   [Measured in Tampere](#measured-in-tampere).
 - Water areas still or flowing, their level, and the tiles' `waterways`: `src/waterways.ts`.
+- Routes for boats over the whole map's water, along the fairways, between the harbours (`MapBuilder.waterRoutes()`):
+  `src/waterRoutes.ts`.
 
 ### Flows
 

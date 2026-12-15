@@ -115,4 +115,5 @@ export { stepReach, tileGroundAt } from "./ground.ts";
 export { inTunnel, isBridge, onGround, profileOf, type AsBuilt, type Profile, type ProfileKind } from "./profile.ts";
 export { parseTunnelFloors, readTunnelFloors, type TunnelFloor } from "./tunnelFloors.ts";
 export type { Waterway, WaterwayKind } from "./waterways.ts";
+export { parseFairways, waterRoutes, type Fairway, type WaterObstacles, type WaterRouteEdge, type WaterRoutes } from "./waterRoutes.ts";
 export { WAY_DIMENSIONS, type WayUser } from "./ways.ts";

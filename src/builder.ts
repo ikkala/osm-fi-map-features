@@ -13,6 +13,7 @@ import { cutIntoTiles, tileHeights, tileName, tilePieces, tilesCoveringAny, tile
 import { overlaps, TREE_REGISTERS, type TreeRegisterSource } from "./treeRegister.ts";
 import { applyOsmEdits, type OsmEdit } from "./edits.ts";
 import { cutWaterways } from "./waterways.ts";
+import type { WaterRoutes } from "./waterRoutes.ts";
 import {
   bareStage,
   bedStage,
@@ -33,6 +34,7 @@ import {
   streetStage,
   treeStage,
   tunnelStage,
+  waterRouteStage,
   waterStage,
   type BuildingGround,
   type Decked,
@@ -120,6 +122,7 @@ interface Built {
   tiles: Map<string, Tile>;
   /** The ground with all its layers, where the elevation model is, for the tiles' heights */
   ground: Ground | undefined;
+  waterRoutes: WaterRoutes;
 }
 
 export class MapBuilder {
@@ -152,6 +155,11 @@ export class MapBuilder {
 
   async info(): Promise<MapInfo> {
     return (await this.#build()).info;
+  }
+
+  /** Routes for boats over the map's water, between its harbours (waterRoutes.ts): of the whole map, or of the part built */
+  async waterRoutes(): Promise<WaterRoutes> {
+    return (await this.#build()).waterRoutes;
   }
 
   /** A tile of the map, or undefined when it is not one of the map's tiles. */
@@ -377,7 +385,7 @@ export class MapBuilder {
     attributions.push(...registered.attributions);
     attributions.push(...(await roofColourStage(world, sources, registered, logger)));
     const windowed = buildingLookStage(world, registered, logger);
-    await detailStage(world, sources, windowed, logger);
+    const fairways = await detailStage(world, sources, windowed, logger);
     let buildingGround: BuildingGround | undefined;
     if (shaped) {
       buildingGround = buildingGroundStage(world, shaped.tunnelled, logger);
@@ -388,6 +396,7 @@ export class MapBuilder {
     footfallStage(world, logger);
     attributions.push(...(await treeStage(world, sources, treeSources, logger)));
     streetStage(world, buildingGround?.ground.at("buildings"), shaped?.decked, builtRect, logger);
+    const waterRoutes = waterRouteStage(world, fairways, keys, size, logger);
     const water = buildingGround ? await waterStage(world, sources, buildingGround, logger) : undefined;
 
     const { features } = world;
@@ -400,7 +409,7 @@ export class MapBuilder {
       const walls = features.barriers.filter((b) => b.kind === "retaining_wall").map((b) => b.line);
       cutGroundSteps(tiles, [...stepLines(shaped.stepped.steps, "high", walls), ...stepLines(buildingGround.steps, "low")], size);
     }
-    return { info: { origin, tileSize: size, tiles: keys, osmTimestamp, attributions }, tiles, ground: buildingGround && ground };
+    return { info: { origin, tileSize: size, tiles: keys, osmTimestamp, attributions }, tiles, ground: buildingGround && ground, waterRoutes };
   }
 }
 

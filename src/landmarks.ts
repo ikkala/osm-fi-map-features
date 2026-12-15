@@ -2,7 +2,7 @@
 // and buoys (seamarks.ts), masts, flagpoles, boulders, fountains, artworks and memorials, power lines with their
 // towers and poles, piers (ways, and multipolygons with their holes) with the harbours they are in, moorings, boat
 // storages (areas, and lines along which boats are stored), dams and weirs, amusement rides (rides.ts) and ski and
-// skating tracks.
+// skating tracks; and the fairways, which waterRoutes.ts follows.
 import {
   dedupe,
   distanceToSegment,
@@ -24,6 +24,7 @@ import { COURSE_KINDS, RIDE_KINDS, setCourseHeights, type Ride } from "./rides.t
 import { outOfTunnelsAndSpans } from "./profile.ts";
 import { lower, parseSeamark, type Seamark } from "./seamarks.ts";
 import { RAIL_WIDTH_M, WALKWAYS } from "./ways.ts";
+import { FAIRWAY_SELECTORS } from "./waterRoutes.ts";
 
 export type LandmarkKind = "flagpole" | "mast" | "tower" | "stone" | "fountain" | "artwork" | "memorial" | "power_tower" | "power_pole";
 
@@ -197,6 +198,7 @@ export function landmarkQuery(box: GeoBox): string {
     "nwr[leisure=marina]",
     "nwr[amenity=boat_storage]",
     'nwr["seamark:type"=harbour]',
+    ...FAIRWAY_SELECTORS,
   ];
   return unionQuery(box, 120, selectors);
 }
