@@ -131,3 +131,15 @@ test("an outline is left as it is when its parts are of about one height, cover 
   // a tunnel beside it, its room reaching it
   assert.equal(splitByMeasuredParts([outline()], split, [{ ...road([[-5, -2], [50, -2]]), tunnel: true }]).split, 0);
 });
+
+test("an outline whose parts reach nowhere near its storeys, but for a rim of them, is left as it is", () => {
+  // a tower of 12 storeys over what stood there before it, the rim its neighbour's, a little apart from that
+  const tower = outline({ levels: 12, height: 40 });
+  const before = [part(0, 20, 11, 0, 9.2), part(20, 20, 11, 0, 9.2), part(0, 40, 36, 9.3, 0.7)];
+  assert.equal(splitByMeasuredParts([tower], before).split, 0);
+  assert.deepEqual([tower.hasParts, tower.height], [false, 40]);
+  // parts a little low for the storeys, a tower on a part of the outline, and storeys not known: split
+  assert.equal(splitByMeasuredParts([outline({ levels: 12 })], [part(0, 20, 14), part(20, 20, 26)]).split, 1);
+  assert.equal(splitByMeasuredParts([outline({ levels: 12 })], [part(0, 34, 6), part(34, 6, 36)]).split, 1);
+  assert.equal(splitByMeasuredParts([outline({ levels: undefined })], [part(0, 20, 5), part(20, 20, 11)]).split, 1);
+});

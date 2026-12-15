@@ -100,7 +100,7 @@ const MIN_COVER = 0.5;
 /** Storeys are at least this tall (m): a top lower than that is a lower wing's */
 const MIN_STOREY_M = 2.7;
 /** The tops fitting the storeys must cover this share of the outline */
-const MIN_SHARE = 0.1;
+export const MIN_SHARE = 0.1;
 /** A top lower than this (m) is no building's */
 const MIN_TOP_M = 2;
 /** Roofs are at most this steep */
