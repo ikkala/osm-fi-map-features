@@ -24,16 +24,15 @@ interface Candidate<T> {
  * ignoring tunnels. Returns how many were left out for being on no way.
  */
 export function placeStreetNodes(nodes: StreetNode[], features: MapFeatures): { dropped: number } {
-  const candidates = <T extends { line: Point[] }>(items: T[]): Candidate<T>[] =>
-    items.filter((i) => i.line.length >= 2).map((item) => ({ item, line: item.line, box: bounds(item.line) }));
   const roads = candidates(features.roads.filter((r) => !inTunnel(r)));
   const streets = roads.filter((c) => !WALKWAYS.has(c.item.kind));
   const barriers = candidates(features.barriers);
+  const onWay = closingWay(roads);
   let dropped = 0;
   for (const node of nodes) {
-    // a gate where ways meet closes the narrowest
-    const onStreet = node.kind === "gate" ? nearest(roads, node.point, (road) => road.width) : nearest(streets, node.point);
-    const inBarrier = node.kind === "gate" && !onStreet ? nearest(barriers, node.point) : undefined;
+    const onStreet = node.kind === "gate" ? undefined : nearest(streets, node.point);
+    const way = node.kind === "gate" ? onWay(node.point) : undefined;
+    const inBarrier = node.kind === "gate" && !way ? nearest(barriers, node.point) : undefined;
     if (node.kind === "crossing" && onStreet) {
       features.crossings.push(wayPoint(onStreet.item, onStreet.segment, node.point) satisfies Crossing);
     } else if (node.kind === "signal" && onStreet) {
@@ -41,8 +40,7 @@ export function placeStreetNodes(nodes: StreetNode[], features: MapFeatures): { 
       const direction = node.direction ?? oneWay(onStreet.item);
       const signal: TrafficSignal = { ...wayPoint(onStreet.item, onStreet.segment, node.point), ...(direction && { direction }) };
       features.signals.push(signal);
-    } else if (node.kind === "gate" && onStreet) {
-      const way = wayPoint(onStreet.item, onStreet.segment, node.point);
+    } else if (node.kind === "gate" && way) {
       features.gates.push({
         point: node.point,
         across: (way.along + 90) % 360,
@@ -59,6 +57,23 @@ export function placeStreetNodes(nodes: StreetNode[], features: MapFeatures): { 
     }
   }
   return { dropped };
+}
+
+function candidates<T extends { line: Point[] }>(items: T[]): Candidate<T>[] {
+  return items.filter((i) => i.line.length >= 2).map((item) => ({ item, line: item.line, box: bounds(item.line) }));
+}
+
+/** The way a barrier at a point closes, out of tunnels: where ways meet, the narrowest */
+function closingWay(roads: Candidate<Road>[]): (p: Point) => WayPoint | undefined {
+  return (p) => {
+    const on = nearest(roads, p, (road) => road.width);
+    return on && wayPoint(on.item, on.segment, p);
+  };
+}
+
+/** The way a barrier node such as a gate or a bollard stands on, where it is on one: as a gate's (placeStreetNodes) */
+export function barrierWays(roads: Road[]): (p: Point) => WayPoint | undefined {
+  return closingWay(candidates(roads.filter((r) => !inTunnel(r))));
 }
 
 /**

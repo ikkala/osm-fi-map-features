@@ -8,6 +8,7 @@ import type { Pitch, PitchOutline } from "./pitches.ts";
 import { inTunnel, type AsBuilt, type ProfileKind } from "./profile.ts";
 import type { Ride } from "./rides.ts";
 import type { Seamark } from "./seamarks.ts";
+import type { StreetFurniture } from "./streetFurniture.ts";
 import { field, isObject, items, optionalNumber, optionalString } from "./json.ts";
 import { answerLocally } from "./localOverpass.ts";
 import type { OsmData } from "./pbf.ts";
@@ -255,6 +256,8 @@ export interface Business {
   name?: string;
   /** The chain it belongs to (brand=*), e.g. "K-Market" */
   brand?: string;
+  /** The chain's Wikidata item (brand:wikidata=*), e.g. "Q1234", which tells its logo and colours */
+  brandWikidata?: string;
   /** What a restaurant or cafe serves (cuisine=*), e.g. "pizza;burger" */
   cuisine?: string;
   /** The storey it is on (level=*, 0 the ground floor; the lowest of several), when OSM has it */
@@ -353,6 +356,8 @@ export interface Tree {
   trunk?: number;
   /** Meters across the crown (diameter_crown), when known */
   crown?: number;
+  /** denotation=* in lower case: avenue, street, urban, natural_monument, ..., when OSM tells */
+  denotation?: string;
   /** A tree on a bridge: the deck's height (m above sea level) it stands on */
   base?: number;
 }
@@ -450,8 +455,8 @@ export interface Gate {
   locked?: true;
 }
 
-/** Fences, walls, retaining walls and hedges (barrier=*) */
-export type BarrierKind = "fence" | "wall" | "retaining_wall" | "hedge";
+/** Fences, walls, retaining walls, hedges and guard rails (barrier=*) */
+export type BarrierKind = "fence" | "wall" | "retaining_wall" | "hedge" | "guard_rail";
 
 export interface Barrier {
   osm: string;
@@ -534,6 +539,8 @@ export interface MapFeatures {
   bicycleParkings?: BicycleParking[];
   /** Pitches outdoors mapped as rectangles (pitches.ts) */
   pitches?: Pitch[];
+  /** Benches, bins, bollards, bus stops and the like, of a query of their own (streetFurniture.ts), when it was had */
+  streetFurniture?: StreetFurniture[];
 }
 
 /**
@@ -1301,6 +1308,7 @@ function tree(tags: Tags, point: Point): Tree {
   const height = meters(tags.height);
   const trunk = meters(tags.circumference);
   const crown = meters(tags.diameter_crown);
+  const denotation = tags.denotation?.trim().toLowerCase();
   return {
     point,
     kind,
@@ -1308,6 +1316,7 @@ function tree(tags: Tags, point: Point): Tree {
     ...(genus && { genus }),
     ...(kind !== "shrub" && trunk !== undefined && trunk > 0 && { trunk }),
     ...(crown !== undefined && crown > 0 && { crown }),
+    ...(denotation && { denotation }),
   };
 }
 
@@ -1387,7 +1396,7 @@ const UNMARKED_CROSSINGS = new Set(["unmarked", "no", "informal"]);
 /** crossing:markings values drawn as stripes */
 const STRIPED_MARKINGS = new Set(["yes", "zebra", "zebra:double", "zebra:paired", "zebra:bicolour", "lines", "ladder"]);
 
-/** barrier=* values drawn as fences and walls, and their kinds */
+/** barrier=* values of overpassQuery drawn as fences and walls, and their kinds; guard rails come with the street furniture */
 const BARRIER_KINDS = new Map<string, BarrierKind>([
   ["fence", "fence"],
   ["wall", "wall"],
@@ -1395,11 +1404,11 @@ const BARRIER_KINDS = new Map<string, BarrierKind>([
   ["hedge", "hedge"],
 ]);
 /** Heights (m) of fences and walls whose height OSM does not have; a noise barrier is a tall wall */
-export const DEFAULT_BARRIER_HEIGHTS: Record<BarrierKind, number> = { fence: 1.2, wall: 1.5, retaining_wall: 1, hedge: 1.2 };
+export const DEFAULT_BARRIER_HEIGHTS: Record<BarrierKind, number> = { fence: 1.2, wall: 1.5, retaining_wall: 1, hedge: 1.2, guard_rail: 0.75 };
 const NOISE_BARRIER_HEIGHT_M = 3;
 
-/** A barrier=fence, wall, retaining_wall or hedge way */
-function barrier(osm: string, kind: BarrierKind, tags: Tags, line: Point[]): Barrier {
+/** A barrier=fence, wall, retaining_wall, hedge or guard_rail way */
+export function barrier(osm: string, kind: BarrierKind, tags: Tags, line: Point[]): Barrier {
   const material = (tags.fence_type ?? tags.material ?? tags.wall)?.trim().toLowerCase();
   const madeOf = tags.fence_type !== undefined ? tags.material?.trim().toLowerCase() : undefined;
   const colour = tags.colour?.trim();

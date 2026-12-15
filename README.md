@@ -2,7 +2,8 @@
 
 Map features for a 3D map of a Finnish city, in meters around an origin point and a square tile at a time:
 roads, rails, buildings (with 3D parts, roofs, windows, entrances and the businesses in them), trees, street
-lamps, crossings, traffic signals, gates, fences and walls, playground equipment, bicycle parking, landmarks (lighthouses and other
+lamps, crossings, traffic signals, gates, fences, walls and guard rails, playground equipment, bicycle parking, street
+furniture (benches, bins, bollards, bus stops, ...), landmarks (lighthouses and other
 seamarks with their lights, masts, flagpoles, boulders, fountains, artworks, memorials, piers, dams, amusement
 rides, power lines and ski tracks), and ground areas from
 [OpenStreetMap](https://www.openstreetmap.org/), combined with Finnish open data:
@@ -61,7 +62,7 @@ const builder = new MapBuilder({
 const info = await builder.info(); // tiles, OSM timestamp, attributions
 for (const key of info.tiles) {
   const tile = await builder.tile(key); // roads, rails, buildings, areas, trees, lamps, crossings, signals, gates, barriers, playEquipment, bridgeDecks,
-  // seamarks, landmarks, piers, dams, rides, powerLines, pistes, bicycleParkings, pitches, waterways, heights,
+  // seamarks, landmarks, piers, dams, rides, powerLines, pistes, bicycleParkings, pitches, streetFurniture, waterways, heights,
   // groundSteps (the ground read from heights and groundSteps by tileGroundAt)
 
 }
@@ -71,9 +72,9 @@ Coordinates are meters east (first) and north (second) of the origin, kept in a 
 (exported). Tile `x, y` covers east `x * size ..
 (x + 1) * size` and north `y * size .. (y + 1) * size`. Roads, rails and areas are cut at tile edges; a
 building belongs whole to the tile its centroid is in, a tree to the tile of its trunk, a lamp to the tile of
-its foot and a piece of playground equipment, a bicycle parking, a landmark or a pitch's box to the tile of its middle; landmarks drawn as lines
+its foot and a piece of playground equipment, a bicycle parking, a piece of street furniture, a landmark or a pitch's box to the tile of its middle; landmarks drawn as lines
 (piers, dams, rides' courses, power lines, pistes) are cut at tile edges. The types are in
-`src/osm.ts` (`MapFeatures`, `Building`, ...), `src/landmarks.ts`, `src/seamarks.ts`, `src/rides.ts`, `src/pitches.ts` and
+`src/osm.ts` (`MapFeatures`, `Building`, ...), `src/landmarks.ts`, `src/seamarks.ts`, `src/rides.ts`, `src/pitches.ts`, `src/streetFurniture.ts` and
 `src/tiles.ts` (`Tile`, `Heights`).
 
 ### Sources and the cache
@@ -142,7 +143,7 @@ Where to look:
   `src/pitches.ts`.
 - Trees `src/forests.ts` and `src/treeRegister.ts`, street lamps `src/lamps.ts` (and along lit ways `src/litLamps.ts`), crossings, traffic signals and
   gates `src/streets.ts`, fences and walls `src/barriers.ts`, playground equipment `src/playgrounds.ts`, bicycle
-  parking `src/bicycleParking.ts`, landmarks `src/landmarks.ts`, `src/seamarks.ts` and `src/rides.ts`.
+  parking `src/bicycleParking.ts`, street furniture and guard rails `src/streetFurniture.ts`, landmarks `src/landmarks.ts`, `src/seamarks.ts` and `src/rides.ts`.
 - People walking and cycling along each way (`footfall`, `cycling`): `src/footfall.ts`, with its constants in
   [Measured in Tampere](#measured-in-tampere).
 - Water areas still or flowing, their level, and the tiles' `waterways`: `src/waterways.ts`.
