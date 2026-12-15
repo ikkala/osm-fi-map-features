@@ -5,6 +5,7 @@ import { unionQuery } from "./osm.ts";
 import type { OsmData } from "./pbf.ts";
 import { waterwayQuery } from "./waterways.ts";
 import { entranceQuery } from "./entrances.ts";
+import { landmarkQuery, parseLandmarks } from "./landmarks.ts";
 
 type Tags = Record<string, string>;
 
@@ -49,6 +50,35 @@ test("reads the package's queries", () => {
   assert.equal(parseLocalQuery(waterwayQuery(BOX)).selectors.length, 1);
   assert.equal(parseLocalQuery(entranceQuery(BOX)).out, "body");
   assert.equal(parseLocalQuery(unionQuery(BOX, 60, ["node[shop]"], "tags center")).out, "center");
+});
+
+test("answers the landmark query's boat storages: areas, closed ways and multipolygons", () => {
+  const square = (first: number, south: number, west: number, side: number): [number, number, number][] => [
+    [first, south, west],
+    [first + 1, south, west + side],
+    [first + 2, south + side, west + side],
+    [first + 3, south + side, west],
+  ];
+  const data = osmData(
+    [...square(1, 61.501, 23.701, 0.001), ...square(5, 61.505, 23.705, 0.002), ...square(9, 61.5055, 23.7055, 0.0005), ...square(13, 61.507, 23.71, 0.001)],
+    [
+      [30, [1, 2, 3, 4, 1], { amenity: "boat_storage", access: "permit" }],
+      [31, [5, 6, 7, 8, 5]],
+      [32, [9, 10, 11, 12, 9]],
+      [33, [13, 14, 15, 16, 13], { amenity: "boat_storage", building: "warehouse" }],
+    ],
+    [[40, [{ type: "way", ref: 31, role: "outer" }, { type: "way", ref: 32, role: "inner" }], { amenity: "boat_storage", type: "multipolygon" }]],
+  );
+  const answer = answerLocally(data, landmarkQuery(BOX));
+  assert.deepEqual(answer.elements.map((e) => `${e.type[0]}${e.id}`), ["w30", "w33", "r40"]);
+  const found = parseLandmarks(answer.elements, { latitude: 61.5, longitude: 23.7 });
+  assert.deepEqual(
+    found.boatStorages.map((b) => [b.osm, b.outline.length, b.holes?.length, b.access]),
+    [
+      ["w30", 4, undefined, "permit"],
+      ["r40", 4, 1, undefined],
+    ],
+  );
 });
 
 test("refuses what it cannot answer", () => {
