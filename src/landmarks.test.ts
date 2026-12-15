@@ -393,6 +393,7 @@ test("landmarks into the tiles: points to their tile, lines cut with their heigh
       multipolygon(7, [["outer", square(120, 60, 20)], ["inner", square(125, 65, 5)]], { man_made: "pier" }),
       way(8, [[90, 40], [110, 40]], { barrier: "mooring" }),
       way(9, square(92, 0, 20), { amenity: "boat_storage" }),
+      multipolygon(11, [["outer", square(80, 60, 40)], ["inner", square(82, 62, 4)], ["inner", square(105, 62, 4)]], { amenity: "boat_storage" }),
       way(10, [[80, 70], [120, 70]], { amenity: "boat_storage" }),
     ],
     ORIGIN,
@@ -408,8 +409,17 @@ test("landmarks into the tiles: points to their tile, lines cut with their heigh
     [west, east].map((tile) => tile.moorings?.map((m) => Math.round(m.line[0][0]))),
     [[90], [100]],
   );
-  // the outline's middle is at 102, 10
-  assert.deepEqual([west, east].map((tile) => tile.boatStorages?.map((b) => b.osm)), [["w10"], ["w9", "w10"]]);
+  // boat storages' areas and lines in every tile they reach
+  assert.deepEqual([west, east].map((tile) => tile.boatStorages?.map((b) => b.osm)), [["w9", "w10", "r11"], ["w9", "w10", "r11"]]);
+  // an area cut at the tiles' edges, each piece with the holes in it
+  const pieces = [west, east].map((tile) => defined(tile.boatStorages?.find((b) => b.osm === "r11")));
+  assert.deepEqual(
+    pieces.map((b) => [Math.round(Math.min(...defined(b.outline).map(([e]) => e))), Math.round(Math.max(...defined(b.outline).map(([e]) => e))), b.holes?.length]),
+    [
+      [80, 100, 1],
+      [100, 120, 1],
+    ],
+  );
   // a line cut at the tiles' edges
   assert.deepEqual(
     [west, east].map((tile) => tile.boatStorages?.flatMap((b) => (b.line ? [b.line.map(([e]) => Math.round(e))] : []))),

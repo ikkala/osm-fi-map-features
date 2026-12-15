@@ -234,7 +234,8 @@ const LANDMARK_SECTIONS = ["seamarks", "landmarks", "piers", "dams", "rides", "p
 
 /**
  * The landmarks and pitches into the tiles, each section only where the features have it: points (and outlines, and
- * pitches' boxes) whole to the tile of their middle, lines cut at the tiles' edges, a course's heights with its line.
+ * pitches' boxes) whole to the tile of their middle, lines cut at the tiles' edges, a course's heights with its line, a
+ * boat storage's area cut at the tiles' edges as the areas are.
  */
 function cutLandmarks(
   features: MapFeatures,
@@ -293,7 +294,19 @@ function cutLandmarks(
   place(features.pistes, (tile) => tile.pistes);
   place(features.powerLines, (tile) => tile.powerLines);
   place(features.moorings, (tile) => tile.moorings);
-  place(features.boatStorages, (tile) => tile.boatStorages);
+  place(
+    features.boatStorages?.filter((storage) => storage.line),
+    (tile) => tile.boatStorages,
+  );
+  for (const storage of features.boatStorages ?? []) {
+    const { outline, holes, ...rest } = storage;
+    for (const tile of outline ? touched(outline) : []) {
+      const piece = outline && clipPolygon({ outer: outline, holes: holes ?? [] }, tileRect(tile, size));
+      if (piece) {
+        tile.boatStorages?.push({ ...rest, outline: piece.outer, ...(piece.holes.length > 0 && { holes: piece.holes }) });
+      }
+    }
+  }
 }
 
 /**
