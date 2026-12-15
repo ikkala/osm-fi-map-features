@@ -1,8 +1,22 @@
 // What stands in the landscape apart from buildings and ways, from a query of its own: lighthouses, lights, beacons
 // and buoys (seamarks.ts), masts, flagpoles, boulders, fountains, artworks and memorials, power lines with their
-// towers and poles, piers (ways, and multipolygons with their holes), moorings, dams and weirs, amusement rides
-// (rides.ts) and ski and skating tracks.
-import { dedupe, distanceToSegment, grownRect, halfwayAlong, nearestPlace, ringArea, ringCentroid, segmentGrid, type Point, type Ring } from "./geometry.ts";
+// towers and poles, piers (ways, and multipolygons with their holes) with the harbours they are in, moorings, dams
+// and weirs, amusement rides (rides.ts) and ski and skating tracks.
+import {
+  dedupe,
+  distanceToSegment,
+  grownRect,
+  halfwayAlong,
+  nearestPlace,
+  pointInPolygon,
+  polygonArea,
+  ringArea,
+  ringCentroid,
+  segmentGrid,
+  type Point,
+  type Polygon,
+  type Ring,
+} from "./geometry.ts";
 import { bounds, COMPASS, meters, multipolygons, truthy, unionQuery, type GeoBox, type OsmElement, type OverpassResponse, type Rail, type Road } from "./osm.ts";
 import { latLonMeters, type GeoPoint } from "./projection.ts";
 import { COURSE_KINDS, RIDE_KINDS, setCourseHeights, type Ride } from "./rides.ts";
@@ -59,6 +73,16 @@ export interface Pier {
   mooring?: string;
   /** Meters: mooring:max_length=*, the longest boat that moors there, when OSM tells */
   mooringLength?: number;
+  /** The marina or harbour it is in (harbourOf) */
+  harbour?: Harbour;
+}
+
+/** A marina (leisure=marina) or harbour (seamark:type=harbour) */
+export interface Harbour {
+  osm: string;
+  name?: string;
+  /** The first whole number of capacity=*, when OSM tells */
+  capacity?: number;
 }
 
 /** A mooring boom or a line of poles a boat is tied between (barrier=mooring) */
@@ -129,6 +153,8 @@ const ROOM_M = 0.5;
 /** A landmark on one moves at most this far (m) off it, to places looked at this far (m) apart */
 const OFF_WAY_M = 6;
 const OFF_WAY_STEP_M = 0.05;
+/** A harbour mapped as a node takes in the piers this near it (m) */
+export const HARBOUR_REACH_M = 150;
 /** Landmarks that stand where their line has its vertex */
 const ON_LINES = new Set<LandmarkKind>(["power_tower", "power_pole"]);
 
@@ -148,28 +174,77 @@ export function landmarkQuery(box: GeoBox): string {
     "way[roller_coaster=track]",
     'nwr["piste:type"]',
     "way[barrier=mooring]",
+    "nwr[leisure=marina]",
+    'nwr["seamark:type"=harbour]',
   ];
   return unionQuery(box, 120, selectors);
 }
 
-/** The landmarks of an Overpass response ("out geom") in meters around origin; of relations, piers' multipolygons */
+/**
+ * The landmarks of an Overpass response ("out geom") in meters around origin, of relations piers' multipolygons, and
+ * the piers with the harbours they are in
+ */
 export function parseLandmarks(elements: OverpassResponse["elements"], origin: GeoPoint): Landmarks {
   const toPoint = latLonMeters(origin);
   const result: Landmarks = { seamarks: [], landmarks: [], piers: [], dams: [], rides: [], powerLines: [], pistes: [], moorings: [] };
+  const harbours: HarbourShape[] = [];
   for (const element of elements) {
     const tags = element.tags ?? {};
     if (tags.indoor === "yes") {
       continue;
     }
     for (const shape of shapesOf(element, tags, toPoint)) {
-      addElement(result, tags, shape);
+      if (tags.leisure === "marina" || lower(tags["seamark:type"]) === "harbour") {
+        harbours.push(harbourShape(tags, shape));
+      }
+      if (element.type !== "relation" || tags.man_made === "pier") {
+        addElement(result, tags, shape);
+      }
+    }
+  }
+  for (const pier of result.piers) {
+    const harbour = harbourOf(pier, harbours);
+    if (harbour) {
+      pier.harbour = harbour;
     }
   }
   setCourseHeights(result.rides);
   return result;
 }
 
-/** A node's point, a way's shape, or a pier multipolygon's outer rings each with its holes */
+interface HarbourShape {
+  harbour: Harbour;
+  point: Point;
+  polygon?: Polygon;
+}
+
+function harbourShape(tags: Record<string, string>, { osm, point, outline, holes }: Shape): HarbourShape {
+  const name = tags.name?.trim() || tags["seamark:name"]?.trim();
+  const capacity = /\d+/.exec(tags.capacity ?? "");
+  return {
+    harbour: { osm, ...(name && { name }), ...(capacity && { capacity: Number(capacity[0]) }) },
+    point,
+    ...(outline && { polygon: { outer: outline, holes: holes ?? [] } }),
+  };
+}
+
+/**
+ * The harbour a pier is in: of those with an outline taking in a point of the pier (or that are the pier), the
+ * smallest; else of those mapped as a point within HARBOUR_REACH_M of the pier, the nearest
+ */
+function harbourOf(pier: Pier, harbours: HarbourShape[]): Harbour | undefined {
+  const points = pier.line ?? pier.outline ?? [];
+  const path = pier.line ? points : [...points, ...points.slice(0, 1)];
+  const distance = (p: Point) => Math.min(...path.slice(1).map((b, i) => distanceToSegment(p, path[i], b)));
+  const around = harbours.flatMap(({ harbour, polygon }) =>
+    polygon && (harbour.osm === pier.osm || points.some((p) => pointInPolygon(p, polygon))) ? [{ harbour, size: polygonArea(polygon) }] : [],
+  );
+  const near = harbours.flatMap(({ harbour, point, polygon }) => (polygon ? [] : [{ harbour, size: distance(point) }])).filter((h) => h.size <= HARBOUR_REACH_M);
+  const [first] = (around.length > 0 ? around : near).sort((a, b) => a.size - b.size);
+  return first?.harbour;
+}
+
+/** A node's point, a way's shape, or a multipolygon's outer rings each with its holes */
 function shapesOf(element: OsmElement, tags: Record<string, string>, toPoint: (p: { lat: number; lon: number }) => Point): Shape[] {
   if (element.type === "node") {
     return element.lat !== undefined && element.lon !== undefined ? [{ osm: `n${element.id}`, point: toPoint({ lat: element.lat, lon: element.lon }) }] : [];
@@ -178,7 +253,7 @@ function shapesOf(element: OsmElement, tags: Record<string, string>, toPoint: (p
     const shape = element.geometry && element.geometry.length >= 2 ? wayShape(`w${element.id}`, element.geometry.map(toPoint), tags) : undefined;
     return shape ? [shape] : [];
   }
-  if (tags.type !== "multipolygon" || tags.man_made !== "pier") {
+  if (tags.type !== "multipolygon") {
     return [];
   }
   return multipolygons(element.members ?? [], toPoint).polygons.map(({ outer, holes }) => ({

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ringArea, type Point } from "./geometry.ts";
-import { DAM_WIDTH_M, degreesOf, landmarkQuery, moveLandmarksOffWays, parseLandmarks, PIER_WIDTH_M, type Landmark, type LandmarkKind } from "./landmarks.ts";
+import { DAM_WIDTH_M, degreesOf, HARBOUR_REACH_M, landmarkQuery, moveLandmarksOffWays, parseLandmarks, PIER_WIDTH_M, type Landmark, type LandmarkKind } from "./landmarks.ts";
 import type { Area, MapFeatures, OverpassResponse, Rail, Road } from "./osm.ts";
 import { LocalProjection } from "./projection.ts";
 import { setCourseHeights, withoutCourseWater, type Ride } from "./rides.ts";
@@ -33,7 +33,7 @@ const multipolygon = (id: number, rings: [role: string, ring: Point[]][], tags: 
 test("the query asks for each kind of landmark in the box", () => {
   const query = landmarkQuery({ south: 61.4, west: 23.6, north: 61.6, east: 23.9 });
   assert.match(query, /\[bbox:61\.4,23\.6,61\.6,23\.9\]/);
-  for (const part of ["lighthouse", "seamark:type", "flagpole", "natural=stone", "amenity=fountain", "tourism=artwork", "historic", "power", "waterway", "attraction", "roller_coaster=track", "piste:type", "barrier=mooring", "out geom"]) {
+  for (const part of ["lighthouse", "seamark:type", "flagpole", "natural=stone", "amenity=fountain", "tourism=artwork", "historic", "power", "waterway", "attraction", "roller_coaster=track", "piste:type", "barrier=mooring", "leisure=marina", "seamark:type\"=harbour", "out geom"]) {
     assert.ok(query.includes(part), part);
   }
 });
@@ -154,6 +154,42 @@ test("a pier mapped as a multipolygon: each outer ring an outline with the holes
   assert.ok(ringArea(hole) < 0);
   assert.deepEqual(hole.map(([e, n]) => `${Math.round(e)},${Math.round(n)}`).sort(), ["10,10", "10,5", "5,10", "5,5"]);
   assert.deepEqual(found.landmarks, []);
+});
+
+test("piers in a harbour: inside its outline before near its point, the nearest point, the pier its own harbour", () => {
+  const found = parseLandmarks(
+    [
+      way(1, square(0, 0, 100), { leisure: "marina", name: "Laukontori", capacity: "425 (350 aisapaikkaa, 75 vieraspaikkaa)" }),
+      way(2, square(20, 20, 20), { leisure: "marina", name: "Sisäsatama" }),
+      node(3, [50, 120], { "seamark:type": "harbour", "seamark:name": "Satama", capacity: "many" }),
+      node(4, [500, 0], { leisure: "marina", name: "Kaukana" }),
+      way(10, [[10, 10], [10, 30]], { man_made: "pier" }),
+      way(11, [[25, 25], [30, 30]], { man_made: "pier" }),
+      way(12, [[50, 110], [80, 110]], { man_made: "pier" }),
+      way(13, [[500, 200], [500, 220]], { man_made: "pier" }),
+      way(14, [[500, HARBOUR_REACH_M - 10], [500, HARBOUR_REACH_M + 10]], { man_made: "pier" }),
+      way(15, square(300, 0, 20), { man_made: "pier", leisure: "marina", capacity: "12" }),
+    ],
+    ORIGIN,
+  );
+  assert.deepEqual(
+    found.piers.map((p) => [p.osm, p.harbour]),
+    [
+      ["w10", { osm: "w1", name: "Laukontori", capacity: 425 }],
+      ["w11", { osm: "w2", name: "Sisäsatama" }],
+      ["w12", { osm: "n3", name: "Satama" }],
+      ["w13", undefined],
+      ["w14", { osm: "n4", name: "Kaukana" }],
+      ["w15", { osm: "w15", capacity: 12 }],
+    ],
+  );
+  // marinas and harbours are no landmarks of their own
+  assert.deepEqual([found.landmarks, found.seamarks], [[], []]);
+  // the pieces of a line cut at the tiles' edges keep it
+  const empty: MapFeatures = { roads: [], rails: [], buildings: [], areas: [], trees: [], lamps: [], crossings: [], signals: [], gates: [], barriers: [], playEquipment: [], bridgeDecks: [] };
+  const crossing = parseLandmarks([way(1, square(0, 0, 200), { leisure: "marina" }), way(2, [[50, 50], [150, 50]], { man_made: "pier" })], ORIGIN);
+  const tiles = cutIntoTiles({ ...empty, ...crossing }, [{ x: 0, y: 0 }, { x: 1, y: 0 }], 100);
+  assert.deepEqual(tiles.flatMap((tile) => tile.piers?.map((p) => p.harbour?.osm)), ["w1", "w1"]);
 });
 
 test("where boats moor: a pier's mooring and longest boat, and mooring booms", () => {
