@@ -1,6 +1,6 @@
-// A tile seen from afar: a coarse ground cover picture, coarse heights and every building as a box.
-import { boxCentre, orientedBox, triangulate, type Point } from "./geometry.ts";
-import type { AreaKind } from "./osm.ts";
+// A tile seen from afar: a coarse ground cover picture, coarse heights and every building as a box, a vessel's marked.
+import { boxCentre, orientedBox, triangulate, type Point, type Ring } from "./geometry.ts";
+import type { AreaKind, Building } from "./osm.ts";
 import { tileRect, type Heights, type Tile } from "./tiles.ts";
 import { inTunnel } from "./profile.ts";
 import { RAIL_WIDTH_M } from "./ways.ts";
@@ -13,7 +13,7 @@ export type FarClass = (typeof FAR_CLASSES)[number];
 export interface FarBox {
   /** The box's centre, meters east and north of the map origin */
   center: Point;
-  /** The direction of its long side, radians counter-clockwise from east (0 ... pi) */
+  /** The direction of its long side, radians counter-clockwise from east (0 ... pi); a vessel's toward its bow (0 ... 2 pi) */
   angle: number;
   /** Meters along and across that direction */
   length: number;
@@ -27,6 +27,8 @@ export interface FarBox {
   roofColour?: string;
   /** The roof's colour is the orthophoto's (Building.roofColourFromPhoto) */
   roofColourFromPhoto?: boolean;
+  /** A vessel moored as a building (isVessel): its box's angle points to its bow, the outline's narrower end */
+  vessel?: true;
 }
 
 export interface FarTile {
@@ -66,6 +68,15 @@ const AREA_CLASS: Record<AreaKind, FarClass> = {
 const PATHS = new Set(["footway", "pedestrian", "cycleway", "path", "track", "bridleway", "steps"]);
 const PATH_WIDTH_M = 2;
 const ROAD_WIDTH_M = 6;
+/** building=* values of vessels */
+const VESSEL_KINDS = new Set(["ship"]);
+/** A vessel's ends are told apart by its outline's width this share of its length ahead of its middle and astern */
+const BOW_REACH = 0.35;
+
+/** Whether a building is a vessel moored as one (building=ship) */
+export function isVessel(building: Building): boolean {
+  return VESSEL_KINDS.has(building.kind);
+}
 
 /** The summary of a tile of tileSize meters for drawing it from afar. */
 export function farTile(tile: Tile, tileSize: number, options: FarOptions = {}): FarTile {
@@ -184,9 +195,11 @@ function boxes(tile: Tile, minArea: number): FarBox[] {
     if (length * width < minArea) {
       continue;
     }
+    const center = boxCentre(outer, angle);
+    const vessel = isVessel(building);
     const box: FarBox = {
-      center: boxCentre(outer, angle),
-      angle,
+      center,
+      angle: vessel ? bowAngle(outer, center, angle, length) : angle,
       length,
       width,
       minHeight: building.minHeight,
@@ -204,9 +217,33 @@ function boxes(tile: Tile, minArea: number): FarBox[] {
         box.roofColourFromPhoto = true;
       }
     }
+    if (vessel) {
+      box.vessel = true;
+    }
     result.push(box);
   }
   return result;
+}
+
+/** The direction along angle (or against it) to the ring's narrower end */
+function bowAngle(ring: Ring, center: Point, angle: number, length: number): number {
+  const reach = length * BOW_REACH;
+  return widthAcross(ring, center, angle, -reach) < widthAcross(ring, center, angle, reach) ? angle + Math.PI : angle;
+}
+
+/** How wide the ring is across the line through it u meters from center along angle */
+function widthAcross(ring: Ring, center: Point, angle: number, u: number): number {
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  const frame = ring.map(([e, n]): Point => [(e - center[0]) * cos + (n - center[1]) * sin, -(e - center[0]) * sin + (n - center[1]) * cos]);
+  let [low, high] = [Infinity, -Infinity];
+  for (let i = 0; i < frame.length; i++) {
+    const [a, b] = [frame[i], frame[(i + 1) % frame.length]];
+    if (a[0] <= u !== b[0] <= u) {
+      const v = a[1] + ((b[1] - a[1]) * (u - a[0])) / (b[0] - a[0]);
+      [low, high] = [Math.min(low, v), Math.max(high, v)];
+    }
+  }
+  return high >= low ? high - low : 0;
 }
 
 /** The heights resampled (bilinear) to count × count points over the tile, edges included. */

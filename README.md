@@ -159,7 +159,7 @@ their own and can be updated without building the map again.
 
 `farTile(tile, tileSize)` (`src/far.ts`) sums a tile up for drawing it from afar, where its full features would be far
 too many: a coarse picture of what covers the ground (`cover`, by `FAR_CLASSES`), coarse heights, and every building
-as a box.
+as a box, a vessel's (`isVessel`) marked.
 
 ### Parts of streets and lakes
 

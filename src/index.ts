@@ -26,7 +26,7 @@ export {
 export { ELEVATION_ATTRIBUTION } from "./elevation.ts";
 export { levelGround, parseLevelledGround, readLevelledGround, type LevelledArea } from "./levelledGround.ts";
 export { FINNISH_DEFAULTS_MEASURED_IN_TAMPERE, type MeasuredDefaults } from "./measuredDefaults.ts";
-export { FAR_CLASSES, farTile, type FarBox, type FarClass, type FarOptions, type FarTile } from "./far.ts";
+export { FAR_CLASSES, farTile, isVessel, type FarBox, type FarClass, type FarOptions, type FarTile } from "./far.ts";
 export {
   compassOf,
   lakeParts,
