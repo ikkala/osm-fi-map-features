@@ -24,7 +24,7 @@ export {
   parseDistricts,
   type District,
 } from "./districts.ts";
-export { ELEVATION_ATTRIBUTION } from "./elevation.ts";
+export { ELEVATION_ATTRIBUTION, toTm35fin } from "./elevation.ts";
 export { levelGround, parseLevelledGround, readLevelledGround, type LevelledArea } from "./levelledGround.ts";
 export { FINNISH_DEFAULTS_MEASURED_IN_TAMPERE, type MeasuredDefaults } from "./measuredDefaults.ts";
 export { FAR_CLASSES, farTile, isVessel, type FarBox, type FarClass, type FarOptions, type FarTile } from "./far.ts";
@@ -65,6 +65,7 @@ export {
   type Piste,
   type PowerLine,
 } from "./landmarks.ts";
+export { fetchLaserSheet, LASER_ATTRIBUTION, mapSheet, readLaz } from "./laserScanning.ts";
 export { ORTHO_ATTRIBUTION } from "./ortho.ts";
 export { readOsmPbf, type OsmData } from "./pbf.ts";
 export { answerLocally } from "./localOverpass.ts";

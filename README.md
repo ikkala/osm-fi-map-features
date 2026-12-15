@@ -77,6 +77,8 @@ its foot and a piece of playground equipment, a bicycle parking, a piece of stre
 `src/osm.ts` (`MapFeatures`, `Building`, ...), `src/landmarks.ts`, `src/seamarks.ts`, `src/rides.ts`, `src/pitches.ts`, `src/streetFurniture.ts` and
 `src/tiles.ts` (`Tile`, `Heights`).
 
+`mapSheet` (of a `toTm35fin` point), `fetchLaserSheet` and `readLaz` give a map sheet's laser points.
+
 ### Sources and the cache
 
 Each source's responses are cached apart from the others in a `SourceCache` (`get` and `put` of text by key),
