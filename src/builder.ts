@@ -84,7 +84,7 @@ export interface MapOptions {
   treeRegisters?: TreeRegisterSource[];
   /** The 3D building parts to take measured roof tops from, of those that cover the area; ROOF_TOP_SOURCES by default */
   roofTops?: RoofTopSource[];
-  /** Local edits of the OSM data, not uploaded (yet): applied to what is fetched, new elements to the map's features, entrances and landmarks */
+  /** Local edits of the OSM data, not uploaded (yet): applied to what is fetched, new elements to the map's features, entrances, landmarks and street furniture */
   edits?: OsmEdit[];
   /**
    * Tunnels' floors known at points, from plans or surveys (the height of the way's surface, m, in the elevation
@@ -251,10 +251,10 @@ export class MapBuilder {
     const covering = (covers?: GeoBox) => pieces.filter(({ box }) => !covers || overlaps(covers, box));
     const roofTopSources = (this.#options.roofTops ?? ROOF_TOP_SOURCES).filter((s) => covering(s.covers).length > 0);
     const treeSources = (this.#options.treeRegisters ?? TREE_REGISTERS).filter((s) => covering(s.covers).length > 0);
-    // a request for each piece: six Overpass queries and the building register, with the elevation model also it, the
+    // a request for each piece: seven Overpass queries and the building register, with the elevation model also it, the
     // waterways' query and the roof tops; and the tree registers
     const requests =
-      pieces.length * (mmlApiKey ? 9 : 7) +
+      pieces.length * (mmlApiKey ? 10 : 8) +
       (mmlApiKey ? roofTopSources.reduce((sum, s) => sum + covering(s.covers).length, 0) : 0) +
       treeSources.reduce((sum, s) => sum + covering(s.covers).length, 0);
 

@@ -70,6 +70,7 @@ export function parseBusinesses(elements: OverpassResponse["elements"], origin: 
       kind: tags[key],
       ...(tags.name && { name: tags.name }),
       ...(tags.brand && { brand: tags.brand }),
+      ...(tags["brand:wikidata"] && { brandWikidata: tags["brand:wikidata"].trim() }),
       ...(tags.cuisine && { cuisine: tags.cuisine }),
       ...(level !== undefined && { level }),
       point: projection.toMeters({ latitude: at.lat, longitude: at.lon }),
