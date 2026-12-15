@@ -165,8 +165,8 @@ function start(sheet: string, auth: Record<string, string>): Promise<Response> {
   }));
 }
 
-/** A sheet's point cloud from the file service, or undefined when it has none for the sheet */
-async function fetchSheet(sheet: string, apiKey: string): Promise<Uint8Array | undefined> {
+/** A sheet's point cloud (LAZ) from the file service, or undefined when it has none for the sheet */
+export async function fetchLaserSheet(sheet: string, apiKey: string): Promise<Uint8Array | undefined> {
   // Basic Auth with the key as the user name keeps it out of URLs that end up in logs
   const auth = { authorization: `Basic ${Buffer.from(`${apiKey}:`).toString("base64")}` };
   let started = await start(sheet, auth);
@@ -346,7 +346,7 @@ export async function fetchLaserRoofs(
     options.log?.(`fetching the laser scanning of sheet ${sheet} for up to ${waiting} roofs`);
     let bytes: Uint8Array | undefined;
     try {
-      bytes = await fetchSheet(sheet, options.apiKey);
+      bytes = await fetchLaserSheet(sheet, options.apiKey);
     } catch (err) {
       failed.add(sheet);
       options.log?.(`the laser scanning of sheet ${sheet} failed, its roofs left out: ${messageOf(err)}`);
