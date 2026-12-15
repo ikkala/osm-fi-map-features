@@ -88,27 +88,44 @@ class PointGrid {
 
   /** Whether a point lies within distance of the point */
   near(point: Point, distance: number): boolean {
+    return this.at(point, distance) !== undefined;
+  }
+
+  /** A point within distance of the point, if any */
+  at(point: Point, distance: number): Point | undefined {
     const [x, y] = point;
     for (let i = Math.floor((x - distance) / this.#cell); i <= Math.floor((x + distance) / this.#cell); i++) {
       for (let j = Math.floor((y - distance) / this.#cell); j <= Math.floor((y + distance) / this.#cell); j++) {
         for (const p of this.#cells.get(`${i},${j}`) ?? []) {
           if (Math.hypot(p[0] - x, p[1] - y) < distance) {
-            return true;
+            return p;
           }
         }
       }
     }
-    return false;
+    return undefined;
   }
 }
 
-/** The register's trees, and OSM's trees except those at a register tree */
+/** The register's trees, and OSM's trees except those at a register tree, which takes their denotation */
 export function mergeTrees(register: Tree[], osm: Tree[]): Tree[] {
   const grid = new PointGrid(SAME_TREE_M);
+  const byPoint = new Map<Point, Tree>();
   for (const tree of register) {
     grid.add(tree.point);
+    byPoint.set(tree.point, tree);
   }
-  return [...register, ...osm.filter((tree) => !grid.near(tree.point, SAME_TREE_M))];
+  return [
+    ...register,
+    ...osm.filter((tree) => {
+      const at = grid.at(tree.point, SAME_TREE_M);
+      const same = at && byPoint.get(at);
+      if (same && tree.denotation && !same.denotation) {
+        same.denotation = tree.denotation;
+      }
+      return !at;
+    }),
+  ];
 }
 
 /** A tree on a way is moved this far (m) beyond the way's edge */

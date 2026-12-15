@@ -49,6 +49,7 @@ import { withoutCourseWater } from "./rides.ts";
 import { applyRoofTops, fetchRoofTops, measurable, type RoofTopSource } from "./roofTops.ts";
 import { dropStepsInParts, setStaircaseDecks } from "./stairs.ts";
 import { placeStreetNodes } from "./streets.ts";
+import { parseStreetFurniture, placeStreetFurniture, streetFurnitureQuery } from "./streetFurniture.ts";
 import { setTrackBeds } from "./trackbeds.ts";
 import { fetchTreeRegister, type RegisterTree, type TreeRegisterSource } from "./treeRegister.ts";
 import { solveFloors, type KnownFloor } from "./floors.ts";
@@ -384,8 +385,8 @@ export function buildingLookStage(world: OsmWorld, after: Registered, logger: Lo
 
 /**
  * The details of other Overpass queries: the entrances (and doors guessed for buildings with windows but none), the
- * businesses showing at them, playground equipment, landmarks and bicycle parkings; and the fairways, of the
- * landmarks' query, for the water routes
+ * businesses showing at them, playground equipment, landmarks, bicycle parkings, and street furniture with guard rails;
+ * and the fairways, of the landmarks' query, for the water routes
  */
 export async function detailStage(world: OsmWorld, sources: Sources, after: Windowed, logger: Logger): Promise<Fairway[]> {
   const { features, playgrounds } = world;
@@ -448,6 +449,18 @@ export async function detailStage(world: OsmWorld, sources: Sources, after: Wind
     logger.log(`${features.bicycleParkings.length} bicycle parkings (${cached ? "cached" : "fetched"}), ${capacity} places where OSM tells`);
   } catch (err) {
     logger.warn(`warning: no bicycle parking: ${messageOf(err)}`);
+  }
+  try {
+    const { response, cached } = await sources.overpass("street furniture", streetFurnitureQuery, true, false);
+    const { furniture, guardRails } = parseStreetFurniture(response.elements, origin);
+    features.streetFurniture = furniture;
+    for (const rail of guardRails) {
+      rail.line = simplifyLine(rail.line, LINE_TOLERANCE_M);
+    }
+    features.barriers.push(...guardRails);
+    logger.log(`${furniture.length} pieces of street furniture and bus stops, ${guardRails.length} guard rails (${cached ? "cached" : "fetched"})`);
+  } catch (err) {
+    logger.warn(`warning: no street furniture: ${messageOf(err)}`);
   }
   return fairways;
 }
@@ -618,7 +631,7 @@ export async function treeStage(world: OsmWorld, sources: Sources, treeSources: 
 
 /**
  * What stands along the ways, after the decks where there is ground: the street lamps, the crossings, signals
- * and gates on their ways, the barriers opened for the ways and the gates and left out on decks and lids, the woods'
+ * and gates on their ways and the street furniture's barriers on theirs, the barriers opened for the ways and the gates and left out on decks and lids, the woods'
  * trees planted within `within`, what stands on the outlines' decks, and the landmarks off the ways
  */
 export function streetStage(world: OsmWorld, heightAt: HeightAt | undefined, after: Decked | undefined, within: Rect, logger: Logger): void {
@@ -632,6 +645,8 @@ export function streetStage(world: OsmWorld, heightAt: HeightAt | undefined, aft
   );
   // the gates before the barriers, which open for them
   const { dropped } = placeStreetNodes(streetNodes, features);
+  const furniture = placeStreetFurniture(features.streetFurniture ?? [], features.roads, features.buildings);
+  logger.log(`${furniture.onWays} pieces of street furniture across their ways, ${furniture.sheltered} bus stops with their shelters mapped`);
   const openings = openBarriers(features);
   // a railing along a bridge stands on its deck, not on the ground under it
   const offDecks = heightAt ? leaveOutOnDecks(features, heightAt) : 0;
@@ -642,9 +657,10 @@ export function streetStage(world: OsmWorld, heightAt: HeightAt | undefined, aft
   );
   const planted = plantForests(features, within);
   logger.log(`${planted} trees and shrubs planted in woods and scrub`);
-  const onDecks = standOnDecks(features.bridgeDecks, features.trees, features.lamps, features.playEquipment, features.landmarks, features.roads, features.rails);
+  const play = [...features.playEquipment, ...(features.streetFurniture ?? [])];
+  const onDecks = standOnDecks(features.bridgeDecks, features.trees, features.lamps, play, features.landmarks, features.roads, features.rails);
   logger.log(
-    `${onDecks.trees} trees, ${onDecks.lamps} more street lamps, ${onDecks.play} pieces of playground equipment and ` +
+    `${onDecks.trees} trees, ${onDecks.lamps} more street lamps, ${onDecks.play} pieces of playground equipment or street furniture, ` +
       `${onDecks.landmarks} landmarks on bridge decks, ${onDecks.aside} landmarks with no room there clear of their ways left out`,
   );
   const offWays = moveLandmarksOffWays(features.landmarks ?? [], features.roads, features.rails);
