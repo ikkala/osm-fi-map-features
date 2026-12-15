@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FAR_CLASSES, farTile } from "./far.ts";
+import { FAR_CLASSES, farTile, isVessel } from "./far.ts";
 import type { Point } from "./geometry.ts";
 import type { Building, Road } from "./osm.ts";
 import type { Tile } from "./tiles.ts";
@@ -118,4 +118,24 @@ test("farTile resamples the heights to a coarse grid over the tile", () => {
   assert.deepEqual(heights.values.slice(0, 5), [1000, 1025, 1050, 1075, 1100]);
   assert.equal(heights.values[4 * 5 + 4], 1300);
   assert.equal(farTile(tile(), 100).heights, undefined);
+});
+
+test("farTile marks a vessel's box and points its angle to the bow, the outline's narrower end", () => {
+  // a 30 m × 6 m hull turned 30 degrees, centred at (150, 250), pointed over its last 8 m at one end or the other
+  const angle = Math.PI / 6;
+  const hull = (bow: number): Point[] =>
+    [[-15, -3], [7, -3], [15, 0], [7, 3], [-15, 3]].map(([u, v]): Point => {
+      const [along, across] = [u * bow, v];
+      return [150 + along * Math.cos(angle) - across * Math.sin(angle), 250 + along * Math.sin(angle) + across * Math.cos(angle)];
+    });
+  const ahead = defined(farTile(tile({ buildings: [building(hull(1), { kind: "ship" })] }), 100).boxes[0]);
+  const astern = defined(farTile(tile({ buildings: [building(hull(-1), { kind: "ship" })] }), 100).boxes[0]);
+  assert.equal(ahead.vessel, true);
+  assert.ok(Math.abs(ahead.angle - angle) < 1e-6, `angle ${ahead.angle}`);
+  assert.ok(Math.abs(astern.angle - (angle + Math.PI)) < 1e-6, `angle ${astern.angle}`);
+  assert.ok(Math.abs(ahead.length - 30) < 1e-6 && Math.abs(ahead.width - 6) < 1e-6, `${ahead.length} × ${ahead.width}`);
+  // a building of that outline is no vessel, its angle along its long side either way
+  const house = defined(farTile(tile({ buildings: [building(hull(-1))] }), 100).boxes[0]);
+  assert.deepEqual([house.vessel, Math.abs(house.angle - angle) < 1e-6], [undefined, true]);
+  assert.deepEqual([isVessel(building(hull(1), { kind: "ship" })), isVessel(building(hull(1)))], [true, false]);
 });

@@ -4,7 +4,7 @@ Map features for a 3D map of a Finnish city, in meters around an origin point an
 roads, rails, buildings (with 3D parts, roofs, windows, entrances and the businesses in them), trees, street
 lamps, crossings, traffic signals, gates, fences, walls and guard rails, playground equipment, bicycle parking, street
 furniture (benches, bins, bollards, bus stops, ...), landmarks (lighthouses and other
-seamarks with their lights, masts, flagpoles, boulders, fountains, artworks, memorials, piers with harbours, moorings, dams, amusement
+seamarks with their lights, masts, flagpoles, boulders, fountains, artworks, memorials, piers with harbours, moorings, boat storages, dams, amusement
 rides, power lines and ski tracks), and ground areas from
 [OpenStreetMap](https://www.openstreetmap.org/), combined with Finnish open data:
 
@@ -62,7 +62,7 @@ const builder = new MapBuilder({
 const info = await builder.info(); // tiles, OSM timestamp, attributions
 for (const key of info.tiles) {
   const tile = await builder.tile(key); // roads, rails, buildings, areas, trees, lamps, crossings, signals, gates, barriers, playEquipment, bridgeDecks,
-  // seamarks, landmarks, piers, dams, rides, powerLines, pistes, moorings, bicycleParkings, pitches, streetFurniture, waterways, heights,
+  // seamarks, landmarks, piers, dams, rides, powerLines, pistes, moorings, boatStorages, bicycleParkings, pitches, streetFurniture, waterways, heights,
   // groundSteps (the ground read from heights and groundSteps by tileGroundAt)
 
 }
@@ -73,7 +73,7 @@ Coordinates are meters east (first) and north (second) of the origin, kept in a 
 (x + 1) * size` and north `y * size .. (y + 1) * size`. Roads, rails and areas are cut at tile edges; a
 building belongs whole to the tile its centroid is in, a tree to the tile of its trunk, a lamp to the tile of
 its foot and a piece of playground equipment, a bicycle parking, a piece of street furniture, a landmark or a pitch's box to the tile of its middle; landmarks drawn as lines
-(piers, moorings, dams, rides' courses, power lines, pistes) are cut at tile edges. The types are in
+(piers, moorings, boat storages, dams, rides' courses, power lines, pistes) are cut at tile edges. The types are in
 `src/osm.ts` (`MapFeatures`, `Building`, ...), `src/landmarks.ts`, `src/seamarks.ts`, `src/rides.ts`, `src/pitches.ts`, `src/streetFurniture.ts` and
 `src/tiles.ts` (`Tile`, `Heights`).
 
@@ -147,6 +147,8 @@ Where to look:
 - People walking and cycling along each way (`footfall`, `cycling`): `src/footfall.ts`, with its constants in
   [Measured in Tampere](#measured-in-tampere).
 - Water areas still or flowing, their level, and the tiles' `waterways`: `src/waterways.ts`.
+- Routes for boats over the whole map's water, along the fairways, between the harbours (`MapBuilder.waterRoutes()`):
+  `src/waterRoutes.ts`.
 
 ### Flows
 
@@ -160,7 +162,7 @@ their own and can be updated without building the map again.
 
 `farTile(tile, tileSize)` (`src/far.ts`) sums a tile up for drawing it from afar, where its full features would be far
 too many: a coarse picture of what covers the ground (`cover`, by `FAR_CLASSES`), coarse heights, and every building
-as a box.
+as a box, a vessel's (`isVessel`) marked.
 
 ### Parts of streets and lakes
 

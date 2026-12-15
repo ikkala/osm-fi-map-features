@@ -57,6 +57,8 @@ import type { SolveLp } from "./lp.ts";
 import { fitRoomsUnderDecks, openPortals, portalWallsAt, raiseToWalls, rampsOut, setTunnelRooms, tunnelNetwork, uncoverAtGrade } from "./tunnels.ts";
 import { leastDecks, lowerUnderBridges, tramBedCeiling } from "./underbridges.ts";
 import { parseWaterways, setWaterLevels, waterwayQuery, type WaterLevels } from "./waterways.ts";
+import { parseFairways, waterRoutes, type Fairway, type WaterRoutes } from "./waterRoutes.ts";
+import { tileName, tilesRect, type TileKey } from "./tiles.ts";
 import { GRADE, isRoad, userOf, type Way } from "./ways.ts";
 import { assignWindows } from "./windows.ts";
 import { messageOf } from "./json.ts";
@@ -383,11 +385,13 @@ export function buildingLookStage(world: OsmWorld, after: Registered, logger: Lo
 
 /**
  * The details of other Overpass queries: the entrances (and doors guessed for buildings with windows but none), the
- * businesses showing at them, playground equipment, landmarks, bicycle parkings, and street furniture with guard rails
+ * businesses showing at them, playground equipment, landmarks, bicycle parkings, and street furniture with guard rails;
+ * and the fairways, of the landmarks' query, for the water routes
  */
-export async function detailStage(world: OsmWorld, sources: Sources, after: Windowed, logger: Logger): Promise<void> {
+export async function detailStage(world: OsmWorld, sources: Sources, after: Windowed, logger: Logger): Promise<Fairway[]> {
   const { features, playgrounds } = world;
   const { origin } = sources;
+  let fairways: Fairway[] = [];
   try {
     const { response, cached } = await sources.overpass("OSM entrances", entranceQuery, true, false);
     const entrances = parseEntrances(response.elements, origin);
@@ -424,6 +428,7 @@ export async function detailStage(world: OsmWorld, sources: Sources, after: Wind
     const { response, cached } = await sources.overpass("landmarks", landmarkQuery, true, false);
     const found = parseLandmarks(response.elements, origin);
     Object.assign(features, found);
+    fairways = parseFairways(response.elements, origin);
     const areas = features.areas.length;
     features.areas = withoutCourseWater(features.areas, found.rides);
     const lit = found.seamarks.filter((s) => s.light).length;
@@ -431,7 +436,8 @@ export async function detailStage(world: OsmWorld, sources: Sources, after: Wind
       `landmarks (${cached ? "cached" : "fetched"}): ${found.seamarks.length} seamarks (${lit} lit), ${found.landmarks.length} masts, ` +
         `flagpoles, stones, fountains, artworks and memorials, ${found.piers.length} piers, ${found.dams.length} dams and weirs, ` +
         `${found.rides.length} rides and tracks (${areas - features.areas.length} water areas along flumes left to them), ` +
-        `${found.powerLines.length} power lines, ${found.pistes.length} pistes, ${found.moorings.length} moorings`,
+        `${found.powerLines.length} power lines, ${found.pistes.length} pistes, ${found.moorings.length} moorings, ` +
+        `${found.boatStorages.length} boat storages, ${fairways.length} fairways`,
     );
   } catch (err) {
     logger.warn(`warning: no landmarks: ${messageOf(err)}`);
@@ -456,6 +462,7 @@ export async function detailStage(world: OsmWorld, sources: Sources, after: Wind
   } catch (err) {
     logger.warn(`warning: no street furniture: ${messageOf(err)}`);
   }
+  return fairways;
 }
 
 /** The ground cut at buildings' walls (its buildings layer) */
@@ -658,6 +665,17 @@ export function streetStage(world: OsmWorld, heightAt: HeightAt | undefined, aft
   );
   const offWays = moveLandmarksOffWays(features.landmarks ?? [], features.roads, features.rails);
   logger.log(`${offWays.moved} landmarks on roads for vehicles and railways moved off them, ${offWays.aside} with no room beside them left out`);
+}
+
+/** Routes for boats over the map's water, along the fairways, to the harbours (waterRoutes.ts) */
+export function waterRouteStage(world: OsmWorld, fairways: Fairway[], tiles: TileKey[], size: number, logger: Logger): WaterRoutes {
+  const { features } = world;
+  const names = new Set(tiles.map(tileName));
+  const inMap = ([e, n]: Point) => names.has(tileName({ x: Math.floor(e / size), y: Math.floor(n / size) }));
+  const water = features.areas.filter((area) => area.kind === "water").map((area) => area.polygon);
+  const routes = waterRoutes(water, fairways, features, inMap, tilesRect(tiles, size));
+  logger.log(`water routes: ${routes.nodes.length} nodes, ${routes.edges.length} edges, ${Object.keys(routes.harbours).length} harbours`);
+  return routes;
 }
 
 /** The water's surface level where the elevation model has it uneven, and the waterways through it */

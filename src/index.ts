@@ -27,7 +27,7 @@ export {
 export { ELEVATION_ATTRIBUTION } from "./elevation.ts";
 export { levelGround, parseLevelledGround, readLevelledGround, type LevelledArea } from "./levelledGround.ts";
 export { FINNISH_DEFAULTS_MEASURED_IN_TAMPERE, type MeasuredDefaults } from "./measuredDefaults.ts";
-export { FAR_CLASSES, farTile, type FarBox, type FarClass, type FarOptions, type FarTile } from "./far.ts";
+export { FAR_CLASSES, farTile, isVessel, type FarBox, type FarClass, type FarOptions, type FarTile } from "./far.ts";
 export {
   compassOf,
   lakeParts,
@@ -54,6 +54,7 @@ export {
   DAM_WIDTH_M,
   HARBOUR_REACH_M,
   PIER_WIDTH_M,
+  type BoatStorage,
   type Dam,
   type Harbour,
   type Landmark,
@@ -115,4 +116,5 @@ export { stepReach, tileGroundAt } from "./ground.ts";
 export { inTunnel, isBridge, onGround, profileOf, type AsBuilt, type Profile, type ProfileKind } from "./profile.ts";
 export { parseTunnelFloors, readTunnelFloors, type TunnelFloor } from "./tunnelFloors.ts";
 export type { Waterway, WaterwayKind } from "./waterways.ts";
+export { parseFairways, waterRoutes, type Fairway, type WaterObstacles, type WaterRouteEdge, type WaterRoutes } from "./waterRoutes.ts";
 export { WAY_DIMENSIONS, type WayUser } from "./ways.ts";

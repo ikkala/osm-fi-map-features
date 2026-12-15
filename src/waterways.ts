@@ -247,7 +247,7 @@ export function setWaterLevels(areas: Area[], lines: WaterwayLine[], heightAt: (
 }
 
 /** polygonTest for a lake of many islands: a point is tested only against the islands whose box holds it */
-function insideTest(polygon: Polygon): (point: Point) => boolean {
+export function insideTest(polygon: Polygon): (point: Point) => boolean {
   if (polygon.holes.length < MANY_HOLES) {
     return polygonTest(polygon);
   }
