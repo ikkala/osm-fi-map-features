@@ -3,7 +3,7 @@ import type { BicycleParking } from "./bicycleParking.ts";
 import { FINNISH_DEFAULTS_MEASURED_IN_TAMPERE } from "./measuredDefaults.ts";
 import { createHash } from "node:crypto";
 import type { CacheOptions } from "./cache.ts";
-import type { Dam, Landmark, Pier, Piste, PowerLine } from "./landmarks.ts";
+import type { Dam, Landmark, Mooring, Pier, Piste, PowerLine } from "./landmarks.ts";
 import type { Pitch, PitchOutline } from "./pitches.ts";
 import { inTunnel, type AsBuilt, type ProfileKind } from "./profile.ts";
 import type { Ride } from "./rides.ts";
@@ -530,6 +530,7 @@ export interface MapFeatures {
   rides?: Ride[];
   powerLines?: PowerLine[];
   pistes?: Piste[];
+  moorings?: Mooring[];
   /** Bicycle parking, of a query of its own (bicycleParking.ts), when it was had */
   bicycleParkings?: BicycleParking[];
   /** Pitches outdoors mapped as rectangles (pitches.ts) */
@@ -752,6 +753,12 @@ export function multipolygonRings(members: RelationMember[], toPoint: (p: LatLon
   const [outer, inner] = [stitch(false), stitch(true)];
   const rings = (stitched: { rings: LatLon[][] }) => stitched.rings.map((ring) => dedupe(ring.map(toPoint))).filter((ring) => ring.length >= 3);
   return { outers: rings(outer), holes: rings(inner), unclosed: outer.unclosed + inner.unclosed };
+}
+
+/** A multipolygon's outer rings with the holes inside each, oriented (orientRings), and how many rings did not close */
+export function multipolygons(members: RelationMember[], toPoint: (p: LatLon) => Point): { polygons: Polygon[]; unclosed: number } {
+  const { outers, holes, unclosed } = multipolygonRings(members, toPoint);
+  return { polygons: outers.map((ring) => orientRings({ outer: ring, holes: holes.filter((hole) => pointInRing(hole[0], ring)) })), unclosed };
 }
 
 export interface FetchOptions extends CacheOptions {
@@ -1093,12 +1100,11 @@ export function parseOsm(elements: OsmElement[], origin: GeoPoint): ParseResult 
       }
     } else if (element.type === "relation" && tags.type === "multipolygon") {
       const osm = `r${element.id}`;
-      const { outers, holes, unclosed } = multipolygonRings(element.members ?? [], toPoint);
+      const { polygons, unclosed } = multipolygons(element.members ?? [], toPoint);
       if (unclosed > 0) {
         warnings.push(`${osm} (${tags.name ?? "unnamed"}): ${unclosed} unclosed ring(s) dropped`);
       }
-      for (const ring of outers) {
-        const polygon = orientRings({ outer: ring, holes: holes.filter((hole) => pointInRing(hole[0], ring)) });
+      for (const polygon of polygons) {
         addPolygonFeature(features, bridgeOutlines, playgrounds, pitches, floodlit, osm, tags, polygon);
       }
     }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Point } from "./geometry.ts";
+import { ringArea, type Point } from "./geometry.ts";
 import { DAM_WIDTH_M, degreesOf, landmarkQuery, moveLandmarksOffWays, parseLandmarks, PIER_WIDTH_M, type Landmark, type LandmarkKind } from "./landmarks.ts";
 import type { Area, MapFeatures, OverpassResponse, Rail, Road } from "./osm.ts";
 import { LocalProjection } from "./projection.ts";
@@ -23,11 +23,17 @@ const near = (a: Point | undefined, b: Point) => {
 const node = (id: number, point: Point, tags: Record<string, string>) => ({ type: "node" as const, id, ...latLon(point), tags });
 const way = (id: number, points: Point[], tags: Record<string, string>) => ({ type: "way" as const, id, tags, geometry: points.map(latLon) });
 const square = (e: number, n: number, side: number): Point[] => [[e, n], [e + side, n], [e + side, n + side], [e, n + side], [e, n]];
+const multipolygon = (id: number, rings: [role: string, ring: Point[]][], tags: Record<string, string>) => ({
+  type: "relation" as const,
+  id,
+  tags: { type: "multipolygon", ...tags },
+  members: rings.map(([role, ring]) => ({ type: "way", role, geometry: ring.map(latLon) })),
+});
 
 test("the query asks for each kind of landmark in the box", () => {
   const query = landmarkQuery({ south: 61.4, west: 23.6, north: 61.6, east: 23.9 });
   assert.match(query, /\[bbox:61\.4,23\.6,61\.6,23\.9\]/);
-  for (const part of ["lighthouse", "seamark:type", "flagpole", "natural=stone", "amenity=fountain", "tourism=artwork", "historic", "power", "waterway", "attraction", "roller_coaster=track", "piste:type", "out geom"]) {
+  for (const part of ["lighthouse", "seamark:type", "flagpole", "natural=stone", "amenity=fountain", "tourism=artwork", "historic", "power", "waterway", "attraction", "roller_coaster=track", "piste:type", "barrier=mooring", "out geom"]) {
     assert.ok(query.includes(part), part);
   }
 });
@@ -124,6 +130,61 @@ test("piers and dams as lines with a width or as outlines", () => {
       ["w5", "weir", undefined, 4, "concrete"],
     ],
   );
+});
+
+test("a pier mapped as a multipolygon: each outer ring an outline with the holes inside it", () => {
+  const found = parseLandmarks(
+    [
+      multipolygon(11, [["outer", square(0, 0, 20)], ["inner", square(5, 5, 5)], ["outer", square(40, 0, 10)]], { man_made: "pier", surface: "wood" }),
+      // only piers are taken from relations
+      multipolygon(12, [["outer", square(60, 0, 10)]], { tourism: "artwork" }),
+    ],
+    ORIGIN,
+  );
+  assert.deepEqual(
+    found.piers.map((p) => [p.osm, p.outline?.length, p.holes?.length, p.surface]).sort(),
+    [
+      ["r11", 4, undefined, "wood"],
+      ["r11", 4, 1, "wood"],
+    ],
+  );
+  const pier = defined(found.piers.find((p) => p.holes));
+  assert.ok(ringArea(defined(pier.outline)) > 0);
+  const hole = defined(pier.holes?.[0]);
+  assert.ok(ringArea(hole) < 0);
+  assert.deepEqual(hole.map(([e, n]) => `${Math.round(e)},${Math.round(n)}`).sort(), ["10,10", "10,5", "5,10", "5,5"]);
+  assert.deepEqual(found.landmarks, []);
+});
+
+test("where boats moor: a pier's mooring and longest boat, and mooring booms", () => {
+  const found = parseLandmarks(
+    [
+      way(1, [[0, 0], [0, 10]], { man_made: "pier", mooring: "Guest", "mooring:max_length": "12 m" }),
+      way(2, [[10, 0], [10, 10]], { man_made: "pier", mooring: "no", "mooring:max_length": "0" }),
+      way(3, [[20, 0], [20, 10]], { man_made: "pier", "mooring:max_length": "long" }),
+      way(4, [[0, 20], [8, 20]], { barrier: "mooring", material: "Wood;metal" }),
+      way(5, [[0, 30], [8, 30]], { barrier: "mooring", material: "Steel / Wood" }),
+      way(6, [[0, 40], [8, 40]], { barrier: "mooring" }),
+    ],
+    ORIGIN,
+  );
+  assert.deepEqual(
+    found.piers.map((p) => [p.osm, p.mooring, p.mooringLength]),
+    [
+      ["w1", "guest", 12],
+      ["w2", "no", undefined],
+      ["w3", undefined, undefined],
+    ],
+  );
+  assert.deepEqual(
+    found.moorings.map((m) => [m.osm, m.line.length, m.material]),
+    [
+      ["w4", 2, "wood"],
+      ["w5", 2, "steel"],
+      ["w6", 2, undefined],
+    ],
+  );
+  assert.deepEqual(found.landmarks, []);
 });
 
 test("power lines, pistes and rides; a ride's course stays a line when closed, other rides are outlines", () => {
@@ -266,6 +327,8 @@ test("landmarks into the tiles: points to their tile, lines cut with their heigh
       way(4, square(80, 80, 30), { man_made: "pier" }),
       way(5, [[0, 20], [200, 20]], { roller_coaster: "track", layer: "1" }),
       way(6, [[0, 30], [200, 30]], { power: "line" }),
+      multipolygon(7, [["outer", square(120, 60, 20)], ["inner", square(125, 65, 5)]], { man_made: "pier" }),
+      way(8, [[90, 40], [110, 40]], { barrier: "mooring" }),
     ],
     ORIGIN,
   );
@@ -275,7 +338,11 @@ test("landmarks into the tiles: points to their tile, lines cut with their heigh
   assert.deepEqual(east.seamarks?.map((s) => s.osm), ["n2"]);
   // the outline's middle is at 95, 95
   assert.deepEqual(west.piers?.map((p) => [p.osm, p.outline !== undefined]), [["w3", false], ["w4", true]]);
-  assert.deepEqual(east.piers?.map((p) => [p.osm, p.outline !== undefined]), [["w3", false]]);
+  assert.deepEqual(east.piers?.map((p) => [p.osm, p.outline !== undefined, p.holes?.length]), [["w3", false, undefined], ["r7", true, 1]]);
+  assert.deepEqual(
+    [west, east].map((tile) => tile.moorings?.map((m) => Math.round(m.line[0][0]))),
+    [[90], [100]],
+  );
   const ride = defined(east.rides?.[0]);
   assert.equal(Math.round(defined(ride.line)[0][0]), 100);
   assert.deepEqual(ride.heights, [6, 6]);

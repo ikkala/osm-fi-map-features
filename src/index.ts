@@ -56,6 +56,7 @@ export {
   type Landmark,
   type LandmarkKind,
   type Landmarks,
+  type Mooring,
   type Pier,
   type Piste,
   type PowerLine,

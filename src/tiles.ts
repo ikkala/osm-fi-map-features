@@ -230,7 +230,7 @@ export function cutIntoTiles(features: MapFeatures, keys: TileKey[], size: numbe
   return [...tiles.values()];
 }
 
-const LANDMARK_SECTIONS = ["seamarks", "landmarks", "piers", "dams", "rides", "powerLines", "pistes", "bicycleParkings", "pitches"] as const;
+const LANDMARK_SECTIONS = ["seamarks", "landmarks", "piers", "dams", "rides", "powerLines", "pistes", "moorings", "bicycleParkings", "pitches"] as const;
 
 /**
  * The landmarks and pitches into the tiles, each section only where the features have it: points (and outlines, and
@@ -292,6 +292,7 @@ function cutLandmarks(
   place(features.dams, (tile) => tile.dams);
   place(features.pistes, (tile) => tile.pistes);
   place(features.powerLines, (tile) => tile.powerLines);
+  place(features.moorings, (tile) => tile.moorings);
 }
 
 /**
