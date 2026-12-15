@@ -27,18 +27,18 @@ test("parseBusinesses keeps businesses in meters, not other amenities", () => {
     [
       { type: "node", id: 1, lat: 61.5, lon: 23.7, tags: { shop: "bakery", name: "Leipomo", level: "0;1" } },
       { type: "node", id: 2, lat: 61.5, lon: 23.7, tags: { amenity: "bench" } },
-      { type: "way", id: 3, center: { lat: 61.5, lon: 23.7 }, tags: { building: "retail", amenity: "pharmacy", healthcare: "pharmacy", brand: "Yliopiston Apteekki" } },
+      { type: "way", id: 3, center: { lat: 61.5, lon: 23.7 }, tags: { building: "retail", amenity: "pharmacy", healthcare: "pharmacy", brand: "Yliopiston Apteekki", "brand:wikidata": "Q123" } },
       { type: "way", id: 4, tags: { shop: "kiosk" } },
       { type: "node", id: 5, lat: 61.5, lon: 23.7, tags: { shop: "no", office: "it" } },
     ],
     origin,
   );
   assert.deepEqual(
-    businesses.map((b) => [b.osm, b.category, b.kind, b.name, b.brand, b.level]),
+    businesses.map((b) => [b.osm, b.category, b.kind, b.name, b.brand, b.brandWikidata, b.level]),
     [
-      ["n1", "shop", "bakery", "Leipomo", undefined, 0],
-      ["w3", "amenity", "pharmacy", undefined, "Yliopiston Apteekki", undefined],
-      ["n5", "office", "it", undefined, undefined, undefined],
+      ["n1", "shop", "bakery", "Leipomo", undefined, undefined, 0],
+      ["w3", "amenity", "pharmacy", undefined, "Yliopiston Apteekki", "Q123", undefined],
+      ["n5", "office", "it", undefined, undefined, undefined, undefined],
     ],
   );
   assert.ok(near(businesses[0].point, [0, 0]));

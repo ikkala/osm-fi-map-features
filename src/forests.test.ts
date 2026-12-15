@@ -20,9 +20,9 @@ function features(extra: Partial<MapFeatures>): MapFeatures {
   return { roads: [], rails: [], buildings: [], areas: [], trees: [], lamps: [], crossings: [], signals: [], gates: [], barriers: [], playEquipment: [], bridgeDecks: [], ...extra };
 }
 
-test("mergeTrees keeps OSM trees only away from register trees", () => {
-  const merged = mergeTrees([tree(0, 0), tree(20, 0)], [tree(1, 1, "conifer"), tree(10, 0, "conifer")]);
-  assert.deepEqual(merged.map((t) => t.point), [[0, 0], [20, 0], [10, 0]]);
+test("mergeTrees keeps OSM trees only away from register trees, which take the denotation of those at them", () => {
+  const merged = mergeTrees([tree(0, 0), tree(20, 0)], [{ ...tree(1, 1, "conifer"), denotation: "avenue" }, { ...tree(10, 0, "conifer"), denotation: "urban" }]);
+  assert.deepEqual(merged.map((t) => [t.point, t.denotation]), [[[0, 0], "avenue"], [[20, 0], undefined], [[10, 0], "urban"]]);
 });
 
 test("cellRandom is the same for the same cell and spread over 0 .. 1", () => {
