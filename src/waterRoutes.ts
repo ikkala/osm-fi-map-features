@@ -43,6 +43,8 @@ export interface WaterRouteEdge {
   length: number;
   /** km/h, along a fairway with a speed limit */
   maxSpeed?: number;
+  /** m, how far the water is clear to either side of it all along, where less than over open water */
+  clearance?: number;
 }
 
 /** A fairway or a recommended track as OSM draws it */
@@ -83,6 +85,8 @@ const LINK_REACH_M = 1500;
 const LINK_END_M = 2 * LATTICE_M;
 /** A shore's side is looked at this far (m) off it: an edge between two water areas is no shore */
 const SIDE_M = 0.5;
+/** An edge's clearance is looked at this often along it (m) */
+const ROOM_STEP_M = 2;
 /** Nodes and lengths are rounded to this (m) */
 const ROUNDING_M = 0.1;
 /** The obstacles' segments and the water areas are found in cells this wide (m) */
@@ -139,7 +143,19 @@ export function waterRoutes(
   fairwayNodes(graph, waters, fairways);
   joinParts(graph, waters);
   const entries = harbourEntries(graph, waters, obstacles.piers ?? []);
-  return graph.routes(entries);
+  const routes = graph.routes(entries);
+  return { ...routes, edges: routes.edges.map((edge) => withClearance(edge, routes.nodes, waters)) };
+}
+
+/** The edge with its clearance where some of it is less clear than open water: the least room along it, less how far a point on it may be from where it was looked at */
+function withClearance(edge: WaterRouteEdge, nodes: Point[], waters: Waters): WaterRouteEdge {
+  const [a, b] = [nodes[edge.a], nodes[edge.b]];
+  const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / ROOM_STEP_M));
+  let least = OPEN_CLEARANCE_M;
+  for (let k = 0; k <= steps; k++) {
+    least = Math.min(least, waters.room([a[0] + ((b[0] - a[0]) * k) / steps, a[1] + ((b[1] - a[1]) * k) / steps]));
+  }
+  return least < OPEN_CLEARANCE_M ? { ...edge, clearance: Math.max(0, Math.floor((least - ROOM_STEP_M / 2) / ROUNDING_M) / (1 / ROUNDING_M)) } : edge;
 }
 
 /** The dams', piers' and moorings' lines, and their outlines and holes closed */
@@ -205,6 +221,30 @@ class Waters {
       inMap([x, y + margin]) &&
       this.#segments.at(p).every(({ a, b }) => distanceToSegment(p, a, b) >= margin)
     );
+  }
+
+  /** How far p is clear of the shores, obstacles and the map's edge (m, at most OPEN_CLEARANCE_M): 0 out of the water */
+  room(p: Point): number {
+    if (!this.#inWater(p) || !this.#inMap(p)) {
+      return 0;
+    }
+    let room = OPEN_CLEARANCE_M;
+    for (const { a, b } of this.#segments.at(p)) {
+      room = Math.min(room, distanceToSegment(p, a, b));
+    }
+    // the map's edge, looked at as clear does, the most room found by halving
+    const [x, y] = p;
+    const inMap = this.#inMap;
+    const fits = (m: number) => inMap([x - m, y]) && inMap([x + m, y]) && inMap([x, y - m]) && inMap([x, y + m]);
+    if (fits(room)) {
+      return room;
+    }
+    let [low, high] = [0, room];
+    while (high - low > ROUNDING_M) {
+      const middle = (low + high) / 2;
+      [low, high] = fits(middle) ? [middle, high] : [low, middle];
+    }
+    return low;
   }
 
   /** The straight way from a to b clear by `margin`, looked at every `margin` along it */
