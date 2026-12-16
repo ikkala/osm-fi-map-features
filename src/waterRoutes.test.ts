@@ -91,6 +91,40 @@ test("water areas side by side are one water, and a dam between them parts it", 
   assert.ok(!connected(parted, parted.harbours.w1.node, parted.harbours.w2.node));
 });
 
+test("an edge's clearance tells how far the water is clear to either side of it, where less than open water's", () => {
+  // two lakes joined by a strait 30 m wide and 600 m long
+  const west = square(0, 0, 1000, 1000);
+  const strait = [[1000, 485], [1600, 485], [1600, 515], [1000, 515]] as Point[];
+  const east = square(1600, 0, 2600, 1000);
+  const water: Polygon[] = [west, strait, east].map((outer) => ({ outer, holes: [] }));
+  const jetties: Pier[] = [
+    { osm: "w1", line: [[500, 0], [500, 30]], width: 2, mooring: "yes" },
+    { osm: "w2", line: [[2100, 0], [2100, 30]], width: 2, mooring: "yes" },
+  ];
+  const routes = waterRoutes(water, [], { piers: jetties }, inMap, over);
+  assert.ok(connected(routes, routes.harbours.w1.node, routes.harbours.w2.node));
+  const narrow = routes.edges.filter((edge) => edge.clearance !== undefined && edge.clearance < 15);
+  assert.ok(narrow.length > 0);
+  const inWater = (p: Point) => water.some((polygon) => pointInPolygon(p, polygon));
+  for (const edge of routes.edges) {
+    const [a, b] = [routes.nodes[edge.a], routes.nodes[edge.b]];
+    const crosses = Math.min(a[0], b[0]) < 1590 && Math.max(a[0], b[0]) > 1010;
+    // through the strait none clearer than its half width, and open water's edges none given
+    assert.ok(!crosses || (edge.clearance !== undefined && edge.clearance <= 15), `edge ${a} - ${b}: ${edge.clearance}`);
+    assert.ok(edge.clearance === undefined || edge.clearance < 25);
+    // all within its clearance to either side of it is water
+    const reach = edge.clearance ?? 25;
+    const [ux, uy] = [(b[0] - a[0]) / edge.length, (b[1] - a[1]) / edge.length];
+    for (let k = 0; k <= 50; k++) {
+      const p: Point = [a[0] + ((b[0] - a[0]) * k) / 50, a[1] + ((b[1] - a[1]) * k) / 50];
+      for (const side of [1, -1]) {
+        const q: Point = [p[0] - uy * reach * side, p[1] + ux * reach * side];
+        assert.ok(inWater(q), `edge ${a} - ${b}: ${q} is ashore`);
+      }
+    }
+  }
+});
+
 test("the routes keep inside the map", () => {
   const routes = waterRoutes([lake], [], { piers }, ([x, y]) => inMap([x, y]) && x < 1500, over);
   assert.ok(routes.nodes.length > 0);
