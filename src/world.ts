@@ -414,7 +414,7 @@ export async function detailStage(world: OsmWorld, sources: Sources, after: Wind
     logger.warn(`warning: no businesses: ${messageOf(err)}`);
   }
   try {
-    const { response, cached } = await sources.overpass("playground equipment", playgroundQuery);
+    const { response, cached } = await sources.overpass("playground equipment", playgroundQuery, true, false);
     const placed = placePlayEquipment(parsePlayEquipment(response.elements, origin), playgrounds);
     features.playEquipment = placed.equipment;
     logger.log(
@@ -443,7 +443,7 @@ export async function detailStage(world: OsmWorld, sources: Sources, after: Wind
     logger.warn(`warning: no landmarks: ${messageOf(err)}`);
   }
   try {
-    const { response, cached } = await sources.overpass("bicycle parkings", bicycleParkingQuery);
+    const { response, cached } = await sources.overpass("bicycle parkings", bicycleParkingQuery, true, false);
     features.bicycleParkings = parseBicycleParking(response.elements, origin);
     const capacity = features.bicycleParkings.reduce((sum, p) => sum + (p.capacity ?? 0), 0);
     logger.log(`${features.bicycleParkings.length} bicycle parkings (${cached ? "cached" : "fetched"}), ${capacity} places where OSM tells`);

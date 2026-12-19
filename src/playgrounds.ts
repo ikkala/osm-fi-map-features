@@ -31,12 +31,14 @@ export function parsePlayEquipment(elements: OverpassResponse["elements"], origi
     const material = tags.material?.trim().toLowerCase();
     const height = meters(tags.height);
     const theme = tags["playground:theme"]?.trim().toLowerCase();
+    const colour = tags.colour?.trim();
     const details = {
       ...(capacity !== undefined && capacity > 0 && { capacity }),
       ...(tags.baby === "yes" ? { baby: true } : tags.baby === "no" ? { baby: false } : {}),
       ...(material && { material }),
       ...(height !== undefined && height > 0 && { height }),
       ...(theme && { theme }),
+      ...(colour && { colour }),
     };
     if (element.type === "node" && element.lat !== undefined && element.lon !== undefined) {
       result.push({ osm: `n${element.id}`, kind, point: toPoint({ lat: element.lat, lon: element.lon }), ...details });
@@ -132,6 +134,7 @@ function mergeTwice(equipment: PlayEquipment[]): PlayEquipment[] {
       merged.material ??= other.material;
       merged.height ??= other.height;
       merged.theme ??= other.theme;
+      merged.colour ??= other.colour;
     }
     result.push(merged);
   }

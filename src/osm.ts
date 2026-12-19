@@ -510,6 +510,8 @@ export interface PlayEquipment {
   height?: number;
   /** playground:theme=* in lower case (ship, train, whale, ...), when known */
   theme?: string;
+  /** colour=* as tagged (#rrggbb or a name, several separated by ;), when known */
+  colour?: string;
   /** On a bridge: the deck's height there, meters above sea level */
   base?: number;
 }
