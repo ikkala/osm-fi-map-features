@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DEFAULT_OVERPASS_URL, MapBuilder } from "./builder.ts";
 import { memoryCache } from "./cache.ts";
+import type { OsmEdit } from "./edits.ts";
 import { LocalProjection } from "./projection.ts";
 import { tileName } from "./tiles.ts";
 
@@ -92,4 +93,29 @@ test("an entrance new in the local edits, or newly tagged on a node of them, is 
   const logger = { log: (line: string) => lines.push(line), warn: () => {} };
   await new MapBuilder({ origin, area, tileSizeM: 250, cache: memoryCache(), logger, edits, roofTops: [], treeRegisters: [] }).info();
   assert.ok(lines.some((line) => line.startsWith("2 OSM entrances") && line.includes("2 on a building")), lines.join("\n"));
+});
+
+test("playground equipment and bicycle parkings new in the local edits are in the map", async (t) => {
+  const projection = new LocalProjection(origin);
+  const at = (east: number, north: number) => {
+    const g = projection.toGeo([east, north]);
+    return { lat: g.latitude, lon: g.longitude };
+  };
+  // Overpass knows none
+  t.mock.method(globalThis, "fetch", async (input: string | URL) =>
+    String(input) === DEFAULT_OVERPASS_URL ? new Response('{"elements":[]}') : new Response("", { status: 500 }),
+  );
+  const sw = projection.toGeo([10, 10]);
+  const ne = projection.toGeo([200, 200]);
+  const area = { south: sw.latitude, west: sw.longitude, north: ne.latitude, east: ne.longitude };
+  const stands = [at(100, 100), at(110, 100), at(110, 103), at(100, 103), at(100, 100)];
+  const edits: OsmEdit[] = [
+    { action: "create", element: { type: "node", id: -1, ...at(50, 50), tags: { playground: "swing" } } },
+    { action: "create", element: { type: "way", id: -2, tags: { amenity: "bicycle_parking" }, geometry: stands } },
+  ];
+  const lines: string[] = [];
+  const logger = { log: (line: string) => lines.push(line), warn: () => {} };
+  await new MapBuilder({ origin, area, tileSizeM: 250, cache: memoryCache(), logger, edits, roofTops: [], treeRegisters: [] }).info();
+  assert.ok(lines.some((line) => line.startsWith("1 pieces of playground equipment")), lines.join("\n"));
+  assert.ok(lines.some((line) => line.startsWith("1 bicycle parkings")), lines.join("\n"));
 });

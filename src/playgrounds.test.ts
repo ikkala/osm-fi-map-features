@@ -22,7 +22,7 @@ function piece(kind: string, point: Point, extra: Partial<PlayEquipment> = {}): 
 
 test("nodes, lines and outlines of playground equipment, with their tags; playground=no is left out", () => {
   const elements: OverpassResponse["elements"] = [
-    { type: "node", id: 1, ...latLon([10, 20]), tags: { playground: "Swing", capacity: "4", baby: "yes", material: "Metal" } },
+    { type: "node", id: 1, ...latLon([10, 20]), tags: { playground: "Swing", capacity: "4", baby: "yes", material: "Metal", colour: " #3c3e40 " } },
     { type: "node", id: 2, ...latLon([0, 0]), tags: { playground: "no" } },
     { type: "way", id: 3, tags: { playground: "slide" }, geometry: [latLon([0, 0]), latLon([0, 3])] },
     // a sandpit 4 m east-west and 2 m north-south, drawn clockwise
@@ -37,7 +37,8 @@ test("nodes, lines and outlines of playground equipment, with their tags; playgr
       ["w4", "sandpit", 22, 11, 0, 4, 2],
     ],
   );
-  assert.deepEqual([parsed[0].capacity, parsed[0].baby, parsed[0].material], [4, true, "metal"]);
+  assert.deepEqual([parsed[0].capacity, parsed[0].baby, parsed[0].material, parsed[0].colour], [4, true, "metal", "#3c3e40"]);
+  assert.equal(parsed[1].colour, undefined);
   const sandpit = parsed[2];
   assert.equal(sandpit.theme, "ship");
   // counter-clockwise
