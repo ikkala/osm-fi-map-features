@@ -82,6 +82,8 @@ export interface Road extends AsBuilt {
   bus?: string;
   /** Roads for vehicles: on which side of line, going along it, a bus bay lies beside the road (bus_bay=*), when OSM tells */
   busBay?: "left" | "right" | "both";
+  /** Roads for vehicles: where cars park on each side of line, going along it, when OSM tells (see parkingOf) */
+  parking?: { left?: ParkingSide; right?: ParkingSide };
   /** Steps: how many (step_count=*), and whether they climb along line or go down it (incline=*), when OSM tells */
   stepCount?: number;
   incline?: "up" | "down";
@@ -101,6 +103,12 @@ export interface Road extends AsBuilt {
 }
 
 export type Sidewalks = "both" | "left" | "right" | "none" | "separate";
+
+/** Cars parked along a road's side: on its carriageway (lane) or beside it (street_side), and how they stand */
+export interface ParkingSide {
+  kind: "lane" | "street_side";
+  orientation?: "parallel" | "diagonal" | "perpendicular";
+}
 
 export interface Rail extends AsBuilt {
   osm: string;
@@ -1058,7 +1066,7 @@ export function parseOsm(elements: OsmElement[], origin: GeoPoint): ParseResult 
           ...layering(road),
           ...optionalName(road),
           ...oneway(road),
-          ...(walkway ? (road.footway ? { footway: road.footway } : {}) : { ...sidewalks(road), ...motorAccess(road), ...maxHeight(road), ...lanesOf(road) }),
+          ...(walkway ? (road.footway ? { footway: road.footway } : {}) : { ...sidewalks(road), ...motorAccess(road), ...maxHeight(road), ...lanesOf(road), ...parkingOf(road) }),
           ...access(road),
           ...(road.highway === "steps" ? stepping(road) : {}),
           ...surfaceOf(road),
@@ -1828,6 +1836,41 @@ function lanesOf(tags: Tags): { lanes?: number } {
 function maxHeight(tags: Tags): { maxHeight?: number } {
   const height = meters(tags.maxheight);
   return height === undefined ? {} : { maxHeight: height };
+}
+
+function isParkingKind(value: string | undefined): value is ParkingSide["kind"] {
+  return value === "lane" || value === "street_side";
+}
+
+function isOrientation(value: string | undefined): value is NonNullable<ParkingSide["orientation"]> {
+  return value === "parallel" || value === "diagonal" || value === "perpendicular";
+}
+
+/**
+ * One side's parked cars: parking:<side>=* (else parking:both=*) where cars stand, lane or street_side, and its
+ * :orientation; else the older parking:lane:<side>=*, the orientation, beside the carriageway where its position says
+ * so (street_side, lay_by, on_kerb), else on it. None where cars do not stand there (no, separate, ...).
+ */
+function parkingSide(tags: Tags, side: "left" | "right"): ParkingSide | undefined {
+  const kind = tags[`parking:${side}`] ?? tags["parking:both"];
+  if (kind !== undefined) {
+    const orientation = tags[`parking:${side}:orientation`] ?? tags["parking:both:orientation"];
+    return isParkingKind(kind) ? { kind, ...(isOrientation(orientation) && { orientation }) } : undefined;
+  }
+  const older = tags[`parking:lane:${side}`] ?? tags["parking:lane:both"];
+  if (!isOrientation(older)) {
+    return undefined;
+  }
+  const position = tags[`parking:lane:${side}:${older}`] ?? tags[`parking:lane:both:${older}`];
+  const beside = position === "street_side" || position === "lay_by" || position === "on_kerb";
+  return { kind: beside ? "street_side" : "lane", orientation: older };
+}
+
+/** A road's parked cars on each side, from parking:*=* */
+function parkingOf(tags: Tags): { parking?: { left?: ParkingSide; right?: ParkingSide } } {
+  const left = parkingSide(tags, "left");
+  const right = parkingSide(tags, "right");
+  return left || right ? { parking: { ...(left && { left }), ...(right && { right }) } } : {};
 }
 
 /** A road's sidewalks from sidewalk=*, sidewalk:both=* or sidewalk:left=* and sidewalk:right=* */

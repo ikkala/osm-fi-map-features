@@ -174,6 +174,33 @@ test("parseOsm tells a road's bus bays: on which side of its line, or both", () 
   assert.deepEqual(features.roads.map((r) => [r.osm, r.busBay]), [["w1", "right"], ["w2", "both"], ["w3", undefined]]);
 });
 
+test("parseOsm tells where cars park on each side of a road, on its carriageway or beside it, and how they stand", () => {
+  const way = (id: number, tags: Record<string, string>) => ({ type: "way" as const, id, tags: { highway: "residential", ...tags }, geometry: [at(0, id * 10), at(20, id * 10)] });
+  const { features } = parseWorld(
+    [
+      way(1, { "parking:both": "street_side", "parking:left:orientation": "diagonal", "parking:right:orientation": "parallel" }),
+      way(2, { "parking:both": "lane", "parking:both:orientation": "parallel", "parking:left": "no" }),
+      way(3, { "parking:both": "no" }),
+      // the older scheme: the orientation, and where it is beside the carriageway
+      way(4, { "parking:lane:right": "perpendicular", "parking:lane:right:perpendicular": "street_side", "parking:lane:left": "parallel" }),
+      way(5, { "parking:right": "separate" }),
+      { type: "way", id: 6, tags: { highway: "footway", "parking:both": "lane" }, geometry: [at(0, 60), at(20, 60)] },
+    ],
+    origin,
+  );
+  assert.deepEqual(
+    features.roads.map((r) => [r.osm, r.parking]),
+    [
+      ["w1", { left: { kind: "street_side", orientation: "diagonal" }, right: { kind: "street_side", orientation: "parallel" } }],
+      ["w2", { right: { kind: "lane", orientation: "parallel" } }],
+      ["w3", undefined],
+      ["w4", { left: { kind: "lane", orientation: "parallel" }, right: { kind: "street_side", orientation: "perpendicular" } }],
+      ["w5", undefined],
+      ["w6", undefined],
+    ],
+  );
+});
+
 test("cutIntoTiles cuts roads and areas at tile edges and keeps buildings whole", () => {
   const { features } = parseWorld(response.elements, origin);
   const keys = tilesCovering({ minX: -100, minY: -100, maxX: 100, maxY: 100 }, 100);
