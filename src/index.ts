@@ -88,6 +88,7 @@ export type {
   Entrance,
   Gate,
   GeoBox,
+  Kerb,
   LampMount,
   MapFeatures,
   Opening,

@@ -494,6 +494,12 @@ export interface Barrier {
   line: Point[];
 }
 
+/** A kerb drawn as a way (barrier=kerb): where a carriageway's edge is, not a barrier standing */
+export interface Kerb {
+  osm: string;
+  line: Point[];
+}
+
 /** A piece of playground equipment (playground=*): a swing, a slide, a sandpit, a climbing frame, ... */
 export interface PlayEquipment {
   osm: string;
@@ -540,6 +546,8 @@ export interface MapFeatures {
   barriers: Barrier[];
   playEquipment: PlayEquipment[];
   bridgeDecks: BridgeDeck[];
+  /** Kerbs drawn as ways, where the features were parsed with them */
+  kerbs?: Kerb[];
   /** The landmarks of a query of their own (landmarks.ts), when it was had */
   seamarks?: Seamark[];
   landmarks?: Landmark[];
@@ -725,7 +733,7 @@ export function unionQuery(box: GeoBox, timeout: number, selectors: string[], ou
 
 export function overpassQuery(box: GeoBox): string {
   const selectors = ["way[highway]", "way[railway]", "way[building]", "way[\"building:part\"]", "way[amenity=shelter][shelter_type=public_transport]", "node[natural~\"^(tree|shrub)$\"]", "way[natural=tree_row]", "node[highway=street_lamp]",
-    "node[highway~\"^(crossing|traffic_signals)$\"]", "node[barrier=gate]", "way[barrier~\"^(fence|wall|retaining_wall|hedge)$\"]", "way[man_made=bridge]", `way[man_made~"^(${[...STRUCTURES].join("|")})$"]`, "way[\"roof:ridge\"=yes]"];
+    "node[highway~\"^(crossing|traffic_signals)$\"]", "node[barrier=gate]", "way[barrier~\"^(fence|wall|retaining_wall|hedge|kerb)$\"]", "way[man_made=bridge]", `way[man_made~"^(${[...STRUCTURES].join("|")})$"]`, "way[\"roof:ridge\"=yes]"];
   const relations = ["relation[building][type=multipolygon]", "relation[\"building:part\"][type=multipolygon]", "relation[man_made=bridge][type=multipolygon]"];
   const byKey = new Map<string, string[]>();
   for (const [key, values] of AREA_RULES) {
@@ -1006,7 +1014,8 @@ function stepping(tags: Record<string, string>): { stepCount?: number; incline?:
 export function parseOsm(elements: OsmElement[], origin: GeoPoint): ParseResult {
   const warnings: string[] = [];
   const toPoint = latLonMeters(origin);
-  const features: MapFeatures = { roads: [], rails: [], buildings: [], areas: [], trees: [], lamps: [], crossings: [], signals: [], gates: [], barriers: [], playEquipment: [], bridgeDecks: [] };
+  const kerbs: Kerb[] = [];
+  const features: MapFeatures = { roads: [], rails: [], buildings: [], areas: [], trees: [], lamps: [], crossings: [], signals: [], gates: [], barriers: [], playEquipment: [], bridgeDecks: [], kerbs };
   const streetNodes: StreetNode[] = [];
   const bridgeOutlines: BridgeOutline[] = [];
   const playgrounds: Polygon[] = [];
@@ -1115,6 +1124,9 @@ export function parseOsm(elements: OsmElement[], origin: GeoPoint): ParseResult 
       const kind = BARRIER_KINDS.get(tags.barrier ?? "");
       if (kind) {
         features.barriers.push(barrier(osm, kind, tags, line));
+      }
+      if (tags.barrier === "kerb") {
+        kerbs.push({ osm, line });
       }
       if (closed && points.length >= 3) {
         addPolygonFeature(features, bridgeOutlines, playgrounds, pitches, floodlit, osm, tags, polygon());

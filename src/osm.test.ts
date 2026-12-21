@@ -457,6 +457,20 @@ test("parseOsm reads the painted crossings, traffic signals and gates, and fence
   assert.deepEqual([features.barriers[3].design, features.barriers[3].layer, features.barriers[0].layer], ["rosette", 1, undefined]);
   // a bridge's parapet is told
   assert.deepEqual([features.barriers[4].parapet, features.barriers[1].parapet], [true, undefined]);
+  // a kerb is no barrier: only its line
+  assert.deepEqual(
+    features.kerbs?.map((k) => [k.osm, k.line.map(([e, n]) => [Math.round(e), Math.round(n)])]),
+    [["w69", [[0, 40], [20, 40]]]],
+  );
+});
+
+test("cutIntoTiles cuts kerbs at the tiles' edges, and gives none where the features have none", () => {
+  const { features } = parseWorld([{ type: "way", id: 1, tags: { barrier: "kerb", kerb: "raised" }, geometry: [at(50, 10), at(150, 10)] }], origin);
+  const keys = [{ x: 0, y: 0 }, { x: 1, y: 0 }];
+  const [west, east] = cutIntoTiles(features, keys, 100);
+  const ends = (tile: typeof west) => tile.kerbs?.map((k) => [k.osm, k.line.map(([e]) => Math.round(e))]);
+  assert.deepEqual([ends(west), ends(east)], [[["w1", [50, 100]]], [["w1", [100, 150]]]]);
+  assert.equal(cutIntoTiles({ ...features, kerbs: undefined }, keys, 100)[0].kerbs, undefined);
 });
 
 test("parseOsm runs a closed way's line back to its start", () => {
@@ -577,6 +591,7 @@ test("overpassQuery asks for every area rule key", () => {
   assert.match(query, /way\[natural=tree_row\];/);
   assert.match(query, /way\[man_made~"\^\(chimney\|ventilation_shaft\|storage_tank\|silo\|water_tower\|tower\|gasometer\)\$"\];/);
   assert.match(query, /way\["roof:ridge"=yes\];/);
+  assert.match(query, /way\[barrier~"\^\([^)]*\|kerb\)\$"\];/);
 });
 
 test("a part with roof:shape=many gets its roof from the ridge line in it", () => {
