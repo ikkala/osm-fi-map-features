@@ -21,7 +21,7 @@ test("a crossing and a traffic signal go on the street, not on the footway acros
   const map = features([road("w1", "footway", [[50, -20], [50, 20]], { width: 2 }), road("w2", "tertiary", [[100, 0], [0, 0]], { width: 7 })]);
   const { dropped } = placeStreetNodes(
     [
-      { kind: "crossing", point: [50, 0] },
+      { kind: "crossing", point: [50, 0], signals: true },
       { kind: "signal", point: [60, 0.4], direction: "forward" },
       // on the footway only
       { kind: "crossing", point: [50, 15] },
@@ -30,6 +30,7 @@ test("a crossing and a traffic signal go on the street, not on the footway acros
   );
   assert.equal(dropped, 1);
   assert.deepEqual(map.crossings.map((c) => [c.along, c.kind, c.width]), [[180, "tertiary", 7]]);
+  assert.equal(map.crossings[0].signals, true);
   assert.deepEqual(map.signals.map((s) => [s.point, s.along, s.direction]), [[[60, 0.4], 180, "forward"]]);
 });
 

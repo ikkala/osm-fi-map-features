@@ -34,7 +34,7 @@ export function placeStreetNodes(nodes: StreetNode[], features: MapFeatures): { 
     const way = node.kind === "gate" ? onWay(node.point) : undefined;
     const inBarrier = node.kind === "gate" && !way ? nearest(barriers, node.point) : undefined;
     if (node.kind === "crossing" && onStreet) {
-      features.crossings.push(wayPoint(onStreet.item, onStreet.segment, node.point) satisfies Crossing);
+      features.crossings.push({ ...wayPoint(onStreet.item, onStreet.segment, node.point), ...(node.signals && { signals: true as const }) } satisfies Crossing);
     } else if (node.kind === "signal" && onStreet) {
       // on a one-way road, for its traffic only unless tagged
       const direction = node.direction ?? oneWay(onStreet.item);

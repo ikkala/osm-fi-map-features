@@ -412,6 +412,8 @@ test("parseOsm reads the painted crossings, traffic signals and gates, and fence
   );
   assert.deepEqual([streetNodes[2], streetNodes[3]].map((s) => (s.kind === "signal" ? s.direction : s.kind === "gate" ? s.width : undefined)), ["backward", 4]);
   assert.equal(streetNodes[3].kind === "gate" ? streetNodes[3].locked : undefined, true);
+  // the crossing with lights for those crossing it says so, the one without does not
+  assert.deepEqual([streetNodes[0], streetNodes[1]].map((s) => (s.kind === "crossing" ? s.signals : undefined)), [undefined, true]);
   assert.deepEqual(
     features.barriers.map((b) => [b.osm, b.kind, b.height, b.heightEstimated, b.material]),
     [

@@ -436,7 +436,10 @@ export interface WayPoint {
 }
 
 /** A crossing painted on a street (highway=crossing, not unmarked) */
-export type Crossing = WayPoint;
+export interface Crossing extends WayPoint {
+  /** Lights for those crossing it (crossing=traffic_signals, crossing:signals or crossing_signals yes) */
+  signals?: true;
+}
 
 export interface TrafficSignal extends WayPoint {
   /** The traffic the lights are for: going along the way's line, against it, or both when unset */
@@ -1376,7 +1379,7 @@ function lamp(tags: Tags, point: Point): StreetLamp {
 
 /** A crossing, traffic signal or gate node as OSM has it, before streets.ts puts it on its way */
 export type StreetNode =
-  | { kind: "crossing"; point: Point }
+  | { kind: "crossing"; point: Point; signals?: true }
   | { kind: "signal"; point: Point; direction?: TrafficSignal["direction"] }
   | { kind: "gate"; point: Point; width?: number; locked?: true };
 
@@ -1388,7 +1391,8 @@ function streetNode(tags: Tags, point: Point): StreetNode | undefined {
   if (tags.highway === "crossing") {
     const markings = tags["crossing:markings"];
     const striped = markings === undefined ? !UNMARKED_CROSSINGS.has(tags.crossing ?? "") : STRIPED_MARKINGS.has(markings);
-    return striped ? { kind: "crossing", point } : undefined;
+    const signals = tags.crossing === "traffic_signals" || tags["crossing:signals"] === "yes" || tags.crossing_signals === "yes";
+    return striped ? { kind: "crossing", point, ...(signals && { signals: true as const }) } : undefined;
   }
   if (tags.highway === "traffic_signals") {
     const direction = tags["traffic_signals:direction"];
