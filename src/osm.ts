@@ -76,6 +76,8 @@ export interface Road extends AsBuilt {
   maxHeight?: number;
   /** Roads for vehicles: how many lanes it has (lanes=*), when OSM tells */
   lanes?: number;
+  /** One-way roads for vehicles: on which side of the others, going along line, its lane only for buses is (bus:lanes=*, else psv:lanes=*), when OSM tells */
+  busLane?: "left" | "right";
   /** Tunnels: the room over the floor (m) where lower than its kind's, from maxheight=* (see tunnels.ts) */
   room?: number;
   /** Roads for vehicles: whether buses may drive on it, from bus=* or psv=*, when OSM tells (e.g. designated on a bus lane closed to others) */
@@ -1075,7 +1077,7 @@ export function parseOsm(elements: OsmElement[], origin: GeoPoint): ParseResult 
           ...layering(road),
           ...optionalName(road),
           ...oneway(road),
-          ...(walkway ? (road.footway ? { footway: road.footway } : {}) : { ...sidewalks(road), ...motorAccess(road), ...maxHeight(road), ...lanesOf(road), ...parkingOf(road) }),
+          ...(walkway ? (road.footway ? { footway: road.footway } : {}) : { ...sidewalks(road), ...motorAccess(road), ...maxHeight(road), ...lanesOf(road), ...busLaneOf(road), ...parkingOf(road) }),
           ...access(road),
           ...(road.highway === "steps" ? stepping(road) : {}),
           ...surfaceOf(road),
@@ -1842,6 +1844,15 @@ export function motorAccess(tags: Tags): { motorVehicle?: string; service?: stri
 function lanesOf(tags: Tags): { lanes?: number } {
   const lanes = number(tags.lanes);
   return lanes !== undefined && Number.isInteger(lanes) && lanes > 0 ? { lanes } : {};
+}
+
+/** On which side of a one-way road's other lanes the one designated to buses is (bus:lanes=*, else psv:lanes=*, from the left) */
+function busLaneOf(tags: Tags): { busLane?: "left" | "right" } {
+  const lanes = (tags["bus:lanes"] ?? tags["psv:lanes"])?.split("|").map((lane) => lane.trim() === "designated");
+  if (!lanes || oneway(tags).oneway === undefined || lanes[0] === lanes[lanes.length - 1]) {
+    return {};
+  }
+  return { busLane: lanes[0] ? "left" : "right" };
 }
 
 /** A road's maxheight=* in meters, when OSM tells one */

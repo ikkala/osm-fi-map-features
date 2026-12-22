@@ -174,6 +174,21 @@ test("parseOsm tells a road's bus bays: on which side of its line, or both", () 
   assert.deepEqual(features.roads.map((r) => [r.osm, r.busBay]), [["w1", "right"], ["w2", "both"], ["w3", undefined]]);
 });
 
+test("parseOsm tells on which side a one-way road's bus lane is", () => {
+  const way = (id: number, tags: Record<string, string>) => ({ type: "way" as const, id, tags: { highway: "residential", ...tags }, geometry: [at(0, id * 10), at(20, id * 10)] });
+  const { features } = parseWorld(
+    [
+      way(1, { oneway: "yes", "bus:lanes": "yes|designated" }),
+      way(2, { oneway: "yes", "psv:lanes": "designated|yes|yes" }),
+      way(3, { oneway: "yes", "bus:lanes": "designated|designated" }),
+      way(4, { "bus:lanes": "yes|designated" }),
+      way(5, { oneway: "yes", lanes: "2" }),
+    ],
+    origin,
+  );
+  assert.deepEqual(features.roads.map((r) => [r.osm, r.busLane]), [["w1", "right"], ["w2", "left"], ["w3", undefined], ["w4", undefined], ["w5", undefined]]);
+});
+
 test("parseOsm tells where cars park on each side of a road, on its carriageway or beside it, and how they stand", () => {
   const way = (id: number, tags: Record<string, string>) => ({ type: "way" as const, id, tags: { highway: "residential", ...tags }, geometry: [at(0, id * 10), at(20, id * 10)] });
   const { features } = parseWorld(
