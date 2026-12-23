@@ -133,7 +133,7 @@ Where to look:
   whether the map builds it as a bridge or in a tunnel where the stages differ from OSM (`isBridge`, `inTunnel`):
   `src/profile.ts`.
 - Ways' users and dimensions (widths, clearances, the decks', lids' and roofs' thickness and reach, grades), which
-  the modules building around them share: `src/ways.ts`, exported as data in `WAY_DIMENSIONS`.
+  the modules building around them share: `src/ways.ts`, exported as data in `WAY_DIMENSIONS`; beside parked cars `src/parkedWidths.ts`.
 - Tunnels: `src/tunnels.ts` (the tunnels' points and portals, rooms, ramps at the portals), `src/floors.ts` (the
   floors, a linear program for each group of tunnels that touch, solved by `src/lp.ts` with [HiGHS](https://highs.dev),
   and floors known at points: `tunnelFloors`) and `src/cuts.ts` (a shallow tunnel the model has as an open cut, under a

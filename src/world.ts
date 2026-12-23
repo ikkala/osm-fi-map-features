@@ -37,6 +37,7 @@ import { fetchLaserRoofs, LASER_ATTRIBUTION } from "./laserScanning.ts";
 import { splitByMeasuredParts } from "./measuredParts.ts";
 import { fetchRoofColours, ORTHO_ATTRIBUTION } from "./ortho.ts";
 import { bounds, LEVEL_HEIGHT_M, parseOsm, type Building, type GeoBox, type OsmElement, type OverpassResponse } from "./osm.ts";
+import { widenForParked } from "./parkedWidths.ts";
 import { openBuildings, openDoorways, openRailHalls, type ThroughBuildings } from "./passages.ts";
 import { pitchBoxes, setLevelTops } from "./pitches.ts";
 import { setPlatformTops } from "./platforms.ts";
@@ -96,6 +97,7 @@ export function osmWorld(elements: OsmElement[], origin: GeoPoint, logger: Logge
   }
   const { features } = world;
   logger.log(`${dropStepsInParts(features.roads, features.buildings)} ways of steps inside steps mapped as building parts left out`);
+  logger.log(`${widenForParked(features.roads)} streets widened for the cars parked on their carriageway`);
   // simplify lines but keep the points other ways join at (tunnel networks are found by shared points)
   const ways = [...features.roads, ...features.rails];
   const uses = new Map<string, number>();
