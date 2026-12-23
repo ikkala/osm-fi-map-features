@@ -55,6 +55,7 @@ import { setTrackBeds } from "./trackbeds.ts";
 import { fetchTreeRegister, type RegisterTree, type TreeRegisterSource } from "./treeRegister.ts";
 import { solveFloors, type KnownFloor } from "./floors.ts";
 import type { SolveLp } from "./lp.ts";
+import { fillOverUnderpasses } from "./underpasses.ts";
 import { fitRoomsUnderDecks, openPortals, portalWallsAt, raiseToWalls, rampsOut, setTunnelRooms, tunnelNetwork, uncoverAtGrade } from "./tunnels.ts";
 import { leastDecks, lowerUnderBridges, tramBedCeiling } from "./underbridges.ts";
 import { parseWaterways, setWaterLevels, waterwayQuery, type WaterLevels } from "./waterways.ts";
@@ -171,6 +172,11 @@ export function coverStage(world: OsmWorld, stepped: SteppedGround, logger: Logg
   const covered = coverCutTunnels(features, heightAt);
   logger.log(`${covered.tunnels} tunnels in cuts get lids, ${covered.crossings} ways over them become bridges`);
   logger.log(`${uncoverAtGrade(features, heightAt)} tunnels run at the ground under buildings`);
+  ground.lay("underpasses", (below) => {
+    const filled = fillOverUnderpasses([...features.roads, ...features.rails], below);
+    logger.log(`${filled.count} underpass tunnels get the gully over them filled`);
+    return filled.heightAt;
+  });
   return { ground };
 }
 
@@ -188,7 +194,7 @@ export interface Spanned {
 export function spanStage(world: OsmWorld, covered: Covered, logger: Logger): Spanned {
   const { features, indoors, throughBuildings, bridgeOutlines } = world;
   const { ground } = covered;
-  const heightAt = ground.at("flights");
+  const heightAt = ground.at("underpasses");
   const ramps = (lines: Way[]) => lines.filter((l) => l.deck && !isBridge(l)).length;
   // the room OSM tells under the decks: they rise for it at their ways' grade
   const least = leastDecks([...features.roads, ...features.rails], heightAt);
@@ -219,7 +225,7 @@ export function spanStage(world: OsmWorld, covered: Covered, logger: Logger): Sp
 export function tunnelStage(world: OsmWorld, spanned: Spanned, knownFloors: KnownFloor[], lp: SolveLp, logger: Logger): Tunnelled {
   const { features, bridgeOutlines, levels } = world;
   const { ground } = spanned;
-  const heightAt = ground.at("flights");
+  const heightAt = ground.at("underpasses");
   const decks = new DeckIndex([...features.roads, ...features.rails], bridgeOutlines);
   const network = tunnelNetwork(features, heightAt, levels);
   const solved = solveFloors(features, network, lp, (p) => decks.under(p), knownFloors, (p, layer) => decks.over(p, layer));

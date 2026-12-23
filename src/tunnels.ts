@@ -802,7 +802,7 @@ export function pointsAround(nodes: Map<string, TunnelNode>, node: TunnelNode): 
 }
 
 /** The tunnels in groups that meet at their points (not those only side by side or crossing), and their points' keys */
-function meetingGroups(tunnels: Way[]): { ways: Way[]; keys: Set<string> }[] {
+export function meetingGroups(tunnels: Way[]): { ways: Way[]; keys: Set<string> }[] {
   const parent = tunnels.map((_, i) => i);
   const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
   const byKey = new Map<string, number>();
