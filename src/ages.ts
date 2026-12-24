@@ -10,7 +10,8 @@ export function storeyHeight(built: Built): number {
 
 /**
  * Makes storeys of old buildings whose height is counted from storeys taller. Parts keep their height so that
- * the parts of a building still meet. Returns how many got taller.
+ * the parts of a building still meet. The heights stay marked as counted from storeys, for a measured one to replace.
+ * Returns how many got taller.
  */
 export function applyAges(buildings: Building[]): number {
   let taller = 0;
@@ -19,7 +20,6 @@ export function applyAges(buildings: Building[]): number {
     if (b.heightFromLevels && !b.part && !b.hasParts && storey !== LEVEL_HEIGHT_M) {
       const roof = b.roofHeight ?? 0;
       b.height = roof + ((b.height - roof) * storey) / LEVEL_HEIGHT_M;
-      delete b.heightFromLevels;
       taller++;
     }
   }

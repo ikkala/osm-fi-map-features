@@ -130,6 +130,11 @@ export function measurable(b: Building): b is Building & { base: number } {
   return !(b.part || b.hasParts || b.base === undefined || b.special || b.shelter !== undefined || b.lattice || b.minHeight > 0);
 }
 
+/** The lowest top (m over its base) that a building's storeys fit under */
+export function lowestTop(b: Building): number {
+  return Math.max(MIN_TOP_M, (b.levels ?? 0) * MIN_STOREY_M);
+}
+
 /**
  * Sets the heights of ordinary buildings standing on their base (not parts, outlines with parts, special,
  * open or raised ones) to the measured tops over them, the median of the tops that fit their storeys, and with
@@ -150,7 +155,7 @@ export function applyRoofTops(buildings: Building[], parts: MeasuredPart[], lase
       result.uncovered++;
       continue;
     }
-    const lowest = Math.max(MIN_TOP_M, (b.levels ?? 0) * MIN_STOREY_M);
+    const lowest = lowestTop(b);
     const fitting = tops.map((t) => t - base).filter((t) => t >= lowest);
     if (fitting.length < MIN_SHARE * samples) {
       result.rejected++;

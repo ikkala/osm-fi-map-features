@@ -154,7 +154,7 @@ export interface Building {
   heightEstimated?: boolean;
   /** The estimated height comes from the building's type (HEIGHTS_BY_TYPE), which storeys would tell worse */
   heightByType?: boolean;
-  /** The height is storeys times LEVEL_HEIGHT_M, which an old building's taller storeys may replace (ages.ts) */
+  /** The height is counted from storeys (an old building's taller ones: ages.ts), which a measured one may replace */
   heightFromLevels?: boolean;
   /** Meters above the ground to the bottom (e.g. a part over a passage) */
   minHeight: number;

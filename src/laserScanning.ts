@@ -299,7 +299,7 @@ export async function fetchLaserRoofs(
       const measured = known.get(keys[index]);
       if (measured) {
         result.roofs.set(index, measured.roof);
-        const shape = chooseRoofShape(measured.fits, measured.gambrel);
+        const shape = chooseRoofShape(measured.fits, measured.gambrel, measured.roof);
         if (shape) {
           result.shapes.set(index, shape);
         }
@@ -403,7 +403,7 @@ export async function fetchLaserRoofs(
           // one outline's shapes failing leaves out only its shape
           options.log?.(`the roof shapes of an outline in sheet ${group.sheet} failed: ${messageOf(err)}`);
         }
-        const shape = chooseRoofShape(fits, gambrel);
+        const shape = chooseRoofShape(fits, gambrel, roof);
         group.known.set(keys[index], roof === undefined ? null : { roof, fits, ...(gambrel && { gambrel }) });
         if (roof !== undefined) {
           result.roofs.set(index, roof);

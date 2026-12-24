@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { distanceToRing, pointInRing, ringArea, type Polygon } from "./geometry.ts";
-import { applyLaserShapes, fitRoofShape, type LaserRoofShape } from "./laserRoofShapes.ts";
+import { applyLaserShapes, chooseRoofShape, fitRoofShape, type LaserRoofShape, type RoofFit } from "./laserRoofShapes.ts";
 import type { Building } from "./osm.ts";
 
 // a building 24 m by 12 m, its long side at 30° from east, centred at (1000, 2000)
@@ -55,6 +55,14 @@ test("too few points, or points fitting no shape, tell none", () => {
   const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
   const scattered = scan(() => 104).map(([e, n]): [number, number, number] => [e, n, 100 + 8 * random()]);
   assert.equal(fitRoofShape(scattered, OUTLINE), undefined);
+});
+
+test("a fit whose slopes meet far over the points is no roof's, though it lies near them", () => {
+  const flat: RoofFit = { angle: 0, rise: 0, top: 104, miss: 1, slope: 0 };
+  const gabled: RoofFit = { shape: "gabled", angle: 0, rise: 4, top: 106, miss: 0.1, slope: 0.7 };
+  const steep: RoofFit = { shape: "pyramidal", angle: 0, rise: 8, top: 110, miss: 0.05, slope: 1.3 };
+  assert.deepEqual(chooseRoofShape([flat, gabled, steep], undefined, 105.6), { shape: "gabled", angle: 0, rise: 4, top: 106 });
+  assert.equal(chooseRoofShape([flat, steep], undefined, 105.6), undefined);
 });
 
 test("buildings OSM tells no roof shape of take the one the points tell, turned as their outline", () => {

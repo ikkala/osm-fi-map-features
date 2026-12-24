@@ -25,7 +25,8 @@ test("applyAges makes old storeys taller, under the roof, but not a part's", () 
   const part = square(62, 5, { part: true, height: 6, heightFromLevels: true, year: 1930 });
   assert.equal(applyAges([old, tagged, modern, outline, part]), 1);
   assert.equal(old.height.toFixed(2), (3 + 2 * 3.5).toFixed(2));
-  assert.equal(old.heightFromLevels, undefined);
+  // still counted from storeys: a measured height may replace it
+  assert.equal(old.heightFromLevels, true);
   assert.deepEqual([tagged.height, modern.height], [9, 9]);
   // parts keep their storeys, so that they meet
   assert.equal(part.height, 6);

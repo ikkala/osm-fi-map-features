@@ -10,6 +10,7 @@ import { gambrelFaces, isGambrel, kneeShare, median, type GambrelFit } from "./g
 import { inBoxFrame, orientedBox, ringArea, type Polygon } from "./geometry.ts";
 import { GUESS_MIN_FILL, roofDegrees, type Building, type RoofShape } from "./osm.ts";
 import { ridgeRoofs } from "./roofRidges.ts";
+import { lowestTop } from "./roofTops.ts";
 import { roofShareOf, wingRidges } from "./roofWings.ts";
 
 export interface LaserRoofShape {
@@ -48,6 +49,8 @@ const MAX_MISS_M = 0.3;
 const MAX_FLAT_MISS_M = 0.15;
 /** A simpler shape is taken over a better fitting one when its typical miss is at most this much more */
 const SIMPLER_BY = 1.15;
+/** A fit's top is at most this much (m) over the height nearly all the points are under: a hipped roof's peak is small */
+const MAX_OVER_POINTS_M = 1;
 /** Rounds of leaving out the points far off the fit, and how far: this many times the typical miss, at least the floor */
 const TRIM_ROUNDS = 3;
 const TRIM_TIMES = 3;
@@ -205,10 +208,12 @@ export function fitRoofShapes(points: RoofPoint[], outline: Polygon): RoofFit[] 
 
 /**
  * The shape of a roof from its fits (fitRoofShapes), or undefined when none fits well, not even a flat one: a gambrel
- * roof where its fit (gambrelRoofs.ts) tells one, whatever the others fit
+ * roof where its fit (gambrelRoofs.ts) tells one, whatever the others fit. A fit rising far over the roof (the height
+ * nearly all its points are under, m above sea level) is none: its slopes meet where no points are.
  */
-export function chooseRoofShape(fits: readonly RoofFit[], gambrel?: GambrelFit): LaserRoofShape | undefined {
-  if (gambrel && isGambrel(gambrel)) {
+export function chooseRoofShape(fits: readonly RoofFit[], gambrel?: GambrelFit, roof = Infinity): LaserRoofShape | undefined {
+  const highest = roof + MAX_OVER_POINTS_M;
+  if (gambrel && isGambrel(gambrel) && gambrel.top <= highest) {
     const { angle, rise, top, knee } = gambrel;
     return { shape: "gabled", angle, rise, top, gambrel: { knee, height: Math.round(kneeShare(gambrel) * 1000) / 1000 } };
   }
@@ -217,7 +222,7 @@ export function chooseRoofShape(fits: readonly RoofFit[], gambrel?: GambrelFit):
     return undefined;
   }
   const pitched = fits.filter(
-    (f) => f.shape && f.rise >= MIN_RISE_M && f.slope >= MIN_SLOPE && f.slope <= MAX_SLOPE && f.miss <= MAX_MISS_M && f.miss <= PITCHED_SHARE * flat.miss,
+    (f) => f.shape && f.rise >= MIN_RISE_M && f.slope >= MIN_SLOPE && f.slope <= MAX_SLOPE && f.miss <= MAX_MISS_M && f.miss <= PITCHED_SHARE * flat.miss && f.top <= highest,
   );
   if (pitched.length === 0) {
     return flat.miss <= MAX_FLAT_MISS_M ? { angle: 0, rise: 0, top: flat.top } : undefined;
@@ -242,12 +247,22 @@ export interface LaserShapeMatch {
 }
 
 /**
+ * Whether a measured top, height (m) over its base, gives a building its height: one whose height is a guess, or is
+ * counted from storeys that fit under the top (else it is another building's, scanned before this one was built). A
+ * part keeps its storeys, so that the parts of a building meet.
+ */
+function takesTop(b: Building, height: number): boolean {
+  return b.heightEstimated ? height > MIN_RISE_M : b.heightFromLevels === true && !b.part && height >= b.minHeight + lowestTop(b);
+}
+
+/**
  * Gives the buildings and parts OSM tells no roof shape of (nor ridges), of MIN_SHAPED_AREA_M2 at least, the shape
  * their points tell (shapeOf): a pitched one where the outline is nearly its box (GUESS_MIN_FILL), turned as the box
  * is in the map's frame, or a roof of wings drawn from their ridges (ridgeRoofs), its rise at most half the
  * building's height; flat where the points tell flat. A gambrel roof is drawn by its faces (gambrelFaces), its rise
  * a larger share of the building's height, and holds a storey (roofLevels): where OSM tells none in the roof, one of
- * the walls' storeys (a register counts it among them). A building whose height is estimated takes the measured top too.
+ * the walls' storeys (a register counts it among them). A building whose height is not measured takes the measured top
+ * too (takesTop).
  */
 export function applyLaserShapes(buildings: Building[], shapeOf: (b: Building) => LaserRoofShape | undefined): LaserShapeMatch {
   const result: LaserShapeMatch = { pitched: 0, flattened: 0, gambrel: 0 };
@@ -257,7 +272,7 @@ export function applyLaserShapes(buildings: Building[], shapeOf: (b: Building) =
     if (!measured || b.roofFaces || !b.roofShapeEstimated || area < MIN_SHAPED_AREA_M2 || b.base === undefined) {
       continue;
     }
-    if (b.heightEstimated && measured.top - b.base > MIN_RISE_M) {
+    if (takesTop(b, measured.top - b.base)) {
       b.height = measured.top - b.base;
       delete b.heightEstimated;
       delete b.heightFromLevels;

@@ -126,6 +126,35 @@ test("a building given a gambrel roof is drawn by its faces, one of its storeys 
   assert.deepEqual([tagged.levels, tagged.roofLevels], [2, 1]);
 });
 
+test("a height counted from storeys gives way to the measured top the storeys fit under", () => {
+  const house = (fields: Partial<Building> = {}): Building => ({
+    osm: "w4",
+    kind: "yes",
+    part: false,
+    hasParts: false,
+    height: 9.4,
+    heightFromLevels: true,
+    minHeight: 0,
+    base: 100,
+    levels: 2,
+    roofShapeEstimated: true,
+    roofShape: "gabled",
+    roofHeight: 2.4,
+    roofHeightEstimated: true,
+    polygon: { outer: [[0, 0], [14, 0], [14, 9.5], [0, 9.5]], holes: [] },
+    ...fields,
+  });
+  const measure = (b: Building) => applyLaserShapes([b], () => ({ shape: "gabled", angle: 0, rise: 4.75, top: 107.75, gambrel: { knee: 0.75, height: 0.3 } }));
+  const counted = house();
+  measure(counted);
+  // the storey in the roof is not in the walls too
+  assert.deepEqual([counted.height, counted.roofHeight, counted.levels, counted.heightFromLevels], [7.75, 4.75, 1, undefined]);
+  // a height OSM tells, a part's, and one of more storeys than fit under the top stay
+  const kept = [house({ heightFromLevels: undefined }), house({ part: true }), house({ levels: 3 })];
+  kept.forEach(measure);
+  assert.deepEqual(kept.map((b) => b.height), [9.4, 9.4, 9.4]);
+});
+
 test("a roof OSM tags gambrel is gabled until its height is known, then drawn by its faces along its ridge", () => {
   const origin = { latitude: 61.5, longitude: 23.75 };
   const projection = new LocalProjection(origin);
