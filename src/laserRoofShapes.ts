@@ -6,7 +6,8 @@
 // them: a pitched one only where it fits the points closely, much better than a flat roof, is no steeper than a roof
 // is drawn and rises enough to tell, of shapes that fit about as well the simpler one; else a flat one only where the
 // points lie flat, not on trees (a building newer than the scanning) nor a roof of many levels.
-import { gambrelFaces, isGambrel, kneeShare, median, type GambrelFit } from "./gambrelRoofs.ts";
+import { storeyHeight } from "./ages.ts";
+import { gambrelFaces, isGambrel, kneeShare, median, MIN_LOWER_RISE_M, type GambrelFit } from "./gambrelRoofs.ts";
 import { inBoxFrame, orientedBox, ringArea, type Polygon } from "./geometry.ts";
 import { GUESS_MIN_FILL, roofDegrees, type Building, type RoofShape } from "./osm.ts";
 import { ridgeRoofs } from "./roofRidges.ts";
@@ -256,13 +257,25 @@ function takesTop(b: Building, height: number): boolean {
 }
 
 /**
+ * A gambrel roof's rise (m) and its knee's share of it, the eaves no lower than the storeys of the walls reach: the
+ * lower slopes are steep and their points few, so that where they end is told poorly, unlike the ridge and the knee,
+ * which stay where they are. The lower slopes keep MIN_LOWER_RISE_M at least.
+ */
+function overStoreys(b: Building, rise: number, knee: number): { rise: number; knee: number } {
+  const upper = rise * (1 - knee);
+  const room = b.height - b.minHeight - (b.levels ?? 1) * storeyHeight(b);
+  const fitting = Math.min(rise, Math.max(room, upper + MIN_LOWER_RISE_M));
+  return { rise: fitting, knee: 1 - upper / fitting };
+}
+
+/**
  * Gives the buildings and parts OSM tells no roof shape of (nor ridges), of MIN_SHAPED_AREA_M2 at least, the shape
  * their points tell (shapeOf): a pitched one where the outline is nearly its box (GUESS_MIN_FILL), turned as the box
  * is in the map's frame, or a roof of wings drawn from their ridges (ridgeRoofs), its rise at most half the
  * building's height; flat where the points tell flat. A gambrel roof is drawn by its faces (gambrelFaces), its rise
  * a larger share of the building's height, and holds a storey (roofLevels): where OSM tells none in the roof, one of
- * the walls' storeys (a register counts it among them). A building whose height is not measured takes the measured top
- * too (takesTop).
+ * the walls' storeys (a register counts it among them), and its eaves are over the
+ * rest (overStoreys). A building whose height is not measured takes the measured top too (takesTop).
  */
 export function applyLaserShapes(buildings: Building[], shapeOf: (b: Building) => LaserRoofShape | undefined): LaserShapeMatch {
   const result: LaserShapeMatch = { pitched: 0, flattened: 0, gambrel: 0 };
@@ -308,19 +321,20 @@ export function applyLaserShapes(buildings: Building[], shapeOf: (b: Building) =
     }
     const angle = box.angle + (measured.angle * Math.PI) / 180;
     if (measured.gambrel) {
-      // drawn by its faces, as a roof of ridges is
-      b.roofHeight = Math.min(measured.rise, b.height * MAX_GAMBREL_SHARE);
-      b.roofFaces = gambrelFaces(b.polygon.outer, angle, measured.gambrel.knee, measured.gambrel.height);
-      delete b.roofShape;
-      delete b.roofAngle;
-      delete b.roofShapeEstimated;
-      delete b.roofHeightEstimated;
       if (b.roofLevels === undefined) {
         b.roofLevels = 1;
         if (b.levels !== undefined && b.levels > 1) {
           b.levels--;
         }
       }
+      // drawn by its faces, as a roof of ridges is
+      const { rise, knee } = overStoreys(b, Math.min(measured.rise, b.height * MAX_GAMBREL_SHARE), measured.gambrel.height);
+      b.roofHeight = rise;
+      b.roofFaces = gambrelFaces(b.polygon.outer, angle, measured.gambrel.knee, knee);
+      delete b.roofShape;
+      delete b.roofAngle;
+      delete b.roofShapeEstimated;
+      delete b.roofHeightEstimated;
       result.pitched++;
       result.gambrel++;
       continue;

@@ -155,6 +155,35 @@ test("a height counted from storeys gives way to the measured top the storeys fi
   assert.deepEqual(kept.map((b) => b.height), [9.4, 9.4, 9.4]);
 });
 
+test("a gambrel roof's eaves are over the walls' storeys, its ridge and knee where they were measured", () => {
+  const draw = (fields: Partial<Building>) => {
+    const b: Building = {
+      osm: "w5",
+      kind: "house",
+      part: false,
+      hasParts: false,
+      height: 8,
+      minHeight: 0,
+      base: 100,
+      levels: 2,
+      roofShapeEstimated: true,
+      polygon: { outer: [[0, 0], [14, 0], [14, 9.5], [0, 9.5]], holes: [] },
+      ...fields,
+    };
+    // the upper slopes rise 1.5 m, the lower ones 3.5 m
+    applyLaserShapes([b], () => ({ shape: "gabled", angle: 0, rise: 5, top: 108, gambrel: { knee: 0.75, height: 0.7 } }));
+    const rise = defined(b.roofHeight);
+    const shares = defined(b.roofFaces).points.filter((_, i) => i % 3 === 2);
+    const knee = defined(shares.find((share) => share > 0.01 && share < 0.99));
+    return [b.height - rise, b.height - rise + knee * rise].map((x) => Math.round(x * 100) / 100);
+  };
+  // a storey of 3 m fits under the eaves measured, an old house's taller one lifts them
+  assert.deepEqual(draw({}), [3, 6.5]);
+  assert.deepEqual(draw({ year: 1929 }), [3.5, 6.5]);
+  // more storeys than there is room for leave the lower slopes their least rise
+  assert.deepEqual(draw({ levels: 4 }), [5, 6.5]);
+});
+
 test("a roof OSM tags gambrel is gabled until its height is known, then drawn by its faces along its ridge", () => {
   const origin = { latitude: 61.5, longitude: 23.75 };
   const projection = new LocalProjection(origin);

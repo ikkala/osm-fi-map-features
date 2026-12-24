@@ -225,7 +225,7 @@ const MIN_GABLED_LOWER_MISS_M = 0.4;
 const MIN_LOWER_POINTS = 4;
 /** A gambrel roof rises at least this much (m), its lower slopes at least this much: a storey's walls, not a kick at the eaves */
 const MIN_RISE_M = 2;
-const MIN_LOWER_RISE_M = 1.5;
+export const MIN_LOWER_RISE_M = 1.5;
 
 /** Whether a fit is a gambrel roof: its slopes bent as one's, fitting the points closely, much better than a gabled roof */
 export function isGambrel(fit: GambrelFit): boolean {
