@@ -256,14 +256,18 @@ function takesTop(b: Building, height: number): boolean {
   return b.heightEstimated ? height > MIN_RISE_M : b.heightFromLevels === true && !b.part && height >= b.minHeight + lowestTop(b);
 }
 
+/** The lowest floor of a house with a gambrel roof is this much (m) over its base, up a few steps */
+const GAMBREL_PLINTH_M = 0.5;
+
 /**
- * A gambrel roof's rise (m) and its knee's share of it, the eaves no lower than the storeys of the walls reach: the
+ * A gambrel roof's rise (m) and its knee's share of it, the eaves no lower than the storeys on their plinth reach: the
  * lower slopes are steep and their points few, so that where they end is told poorly, unlike the ridge and the knee,
  * which stay where they are. The lower slopes keep MIN_LOWER_RISE_M at least.
  */
 function overStoreys(b: Building, rise: number, knee: number): { rise: number; knee: number } {
   const upper = rise * (1 - knee);
-  const room = b.height - b.minHeight - (b.levels ?? 1) * storeyHeight(b);
+  const plinth = b.minHeight === 0 ? GAMBREL_PLINTH_M : 0;
+  const room = b.height - b.minHeight - plinth - (b.levels ?? 1) * storeyHeight(b);
   const fitting = Math.min(rise, Math.max(room, upper + MIN_LOWER_RISE_M));
   return { rise: fitting, knee: 1 - upper / fitting };
 }

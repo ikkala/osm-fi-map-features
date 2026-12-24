@@ -177,9 +177,12 @@ test("a gambrel roof's eaves are over the walls' storeys, its ridge and knee whe
     const knee = defined(shares.find((share) => share > 0.01 && share < 0.99));
     return [b.height - rise, b.height - rise + knee * rise].map((x) => Math.round(x * 100) / 100);
   };
-  // a storey of 3 m fits under the eaves measured, an old house's taller one lifts them
-  assert.deepEqual(draw({}), [3, 6.5]);
-  assert.deepEqual(draw({ year: 1929 }), [3.5, 6.5]);
+  // a storey of 3 m on its plinth fits under the eaves measured
+  assert.deepEqual(draw({ height: 9 }), [4, 7.5]);
+  // it lifts lower ones, an old house's taller storey more, but nothing under a building off the ground is a plinth
+  assert.deepEqual(draw({}), [3.5, 6.5]);
+  assert.deepEqual(draw({ year: 1929 }), [4, 6.5]);
+  assert.deepEqual(draw({ minHeight: 1 }), [4, 6.5]);
   // more storeys than there is room for leave the lower slopes their least rise
   assert.deepEqual(draw({ levels: 4 }), [5, 6.5]);
 });
