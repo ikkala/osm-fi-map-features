@@ -70,7 +70,8 @@ const BOARDWALK_STRAIGHT_M = 0.05;
  * climb, from the ground to a point of the span, tell its height there (RISER_M a step): the deck then runs
  * straight between the heights on the upper hull of them and its ends, rising and falling but never dipping, its
  * crests rounded (CREST_RADIUS_M, the lines getting points over them).
- * Steps up to a short span from a deck (a landing beside a bridge, LANDING_M) tell that deck's height where it leaves it.
+ * Steps up to a short span from a deck (a landing beside a bridge, LANDING_M) tell that deck's height where it leaves it,
+ * and the landing lies level with the deck there.
  * Returns how many points of spans steps told the height of.
  * Approaches are split off the lines leading on and get decks too. heightAt takes meters east / north. An end that
  * no line leads on from but ways indoors do (indoors) goes into a building, at whatever floor: it takes no height
@@ -288,7 +289,10 @@ export function setBridgeDecks<T extends BridgeLine>(
     const heights = hostsOf(p, own).flatMap((h) => (h.deck ? [deckAt(h.line, h.deck, p)] : []));
     return heights.length > 0 ? Math.max(...heights) : undefined;
   };
-  for (const { span, points, distances } of spans) {
+  type Span = (typeof spans)[number];
+  const landings = new Map<Span, Point>();
+  for (const s of spans) {
+    const { span, points, distances } = s;
     const own = new Set(span.map(({ bridge }) => bridge));
     const [a, b] = [points[0].p, points[points.length - 1].p];
     for (const [on, off] of [[a, b], [b, a]] as const) {
@@ -296,6 +300,7 @@ export function setBridgeDecks<T extends BridgeLine>(
       const decks = hostsOf(on, own).filter((l) => l.boardwalk !== true);
       if (h !== undefined && distances[distances.length - 1] <= LANDING_M && decks.length > 0 && hostsOf(off, own).length === 0) {
         stepped.set(key(on), [...(stepped.get(key(on)) ?? []), { h, by: span[0].bridge }]);
+        landings.set(s, on);
       }
     }
   }
@@ -324,7 +329,6 @@ export function setBridgeDecks<T extends BridgeLine>(
   };
   // the spans on one outline with each other, and how high a landing of one may rise: no higher than the other spans'
   // landings nearest it may (those not at its own other end)
-  type Span = (typeof spans)[number];
   const byOutline = new Map<string, Span[]>();
   const outlinesOf = (s: Span) => new Set(s.span.flatMap(({ bridge }) => room.outline?.(bridge) ?? []));
   for (const s of spans) {
@@ -349,11 +353,13 @@ export function setBridgeDecks<T extends BridgeLine>(
     const { span, points, distances } = s;
     const own = ownOf(s);
     const total = distances[distances.length - 1];
-    const first = hostedAt(points[0].p, own) ?? heightOf(key(points[0].p));
-    const last = hostedAt(points[points.length - 1].p, own) ?? heightOf(key(points[points.length - 1].p));
+    const on = landings.get(s);
+    const level = on && hostedAt(on, own);
+    const first = level ?? hostedAt(points[0].p, own) ?? heightOf(key(points[0].p));
+    const last = level ?? hostedAt(points[points.length - 1].p, own) ?? heightOf(key(points[points.length - 1].p));
     // the known heights along the span: its ends, and where steps come up to it; an end without one is level
     const known: { d: number; h: number }[] = points.flatMap(({ p, owner }, i) => {
-      const h = toldAt(p, owner);
+      const h = level === undefined ? toldAt(p, owner) : undefined;
       return h === undefined ? [] : [{ d: distances[i], h }];
     });
     told += known.length;
