@@ -22,10 +22,10 @@ export interface DeckLine {
 const ON_OUTLINE_SHARE = 0.5;
 /** Lines are sampled this often (m) */
 const SAMPLE_M = 1;
-/** A way's end this near (m) a ramp meets it, and the ends of ways leading on this near each other join */
+/** A ramp reaches a way's end this near (m) it, and the ends of ways leading on this near each other join */
 const TOUCH_M = 0.5;
-/** A way's end this near (m) a way on an outline meets it, at a node they share: a way passing under the bridge may
- * have a node of its own just beside the bridge's line */
+/** A way's end this near (m) a way on an outline, or one ramping to it, meets it, at a node they share: a way passing
+ * under the bridge or its stairs may have a node of its own just beside their line */
 const SHARED_M = 0.01;
 /** A way on an outline reaching on past it at most this far (m) has the deck to its end */
 const END_REACH_M = 5;
@@ -148,6 +148,8 @@ export function setOutlineDecks<T extends DeckLine>(
       continue;
     }
     done.add(l);
+    // the way as mapped, before its ramps are split off it with points of their own
+    const mapped = l.line;
     const crosses = (ramp: Point[]) => lines.some((o) => o !== l && ground(o) && crossesAway(ramp, o.line));
     for (const ramp of meet(lines, l, start, end, heightAt, gradeOf(l), crosses)) {
       const box = bounds(ramp.line);
@@ -160,7 +162,7 @@ export function setOutlineDecks<T extends DeckLine>(
           continue;
         }
         const [p, q] = [o.line[0], o.line[o.line.length - 1]];
-        const at = (x: Point) => (nearestOnLine(ramp.line, x).distance <= TOUCH_M ? deckAt(ramp.line, ramp.heights, x) : undefined);
+        const at = (x: Point) => (nearestOnLine(mapped, x).distance <= SHARED_M && nearestOnLine(ramp.line, x).distance <= TOUCH_M ? deckAt(ramp.line, ramp.heights, x) : undefined);
         const [s, e] = [at(p), at(q)];
         if (s !== undefined || e !== undefined) {
           queue.push([o, { ...(s !== undefined && { start: s }), ...(e !== undefined && { end: e }) }]);
