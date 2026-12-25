@@ -260,6 +260,17 @@ test("a way on the ground ending on a ramp meets it in turn", () => {
   assert.equal(stairs.deck[stairs.deck.length - 1], 98);
 });
 
+test("a way on the ground ending under a ramp, with a node of its own just beside the ramp's line, stays on the ground", () => {
+  const { road, footway } = ways();
+  const stairs: DeckLine = { bridge: false, line: [[-30, 5], [0, 5]] };
+  const path: DeckLine = { bridge: false, line: [[-5, 5.4], [-5, 30]] };
+  const lines = [road, footway, stairs, path];
+  setOutlineDecks([outline], lines, () => 98, () => 0.08);
+  assert.ok(lines.some((l) => !l.bridge && l.deck));
+  assert.equal(path.deck, undefined);
+  assert.deepEqual(path.line, [[-5, 5.4], [-5, 30]]);
+});
+
 test("an outline over two bridges and the way on the ground between them has no deck over that way, and follows its ramps", () => {
   const first: DeckLine = { bridge: true, line: [[0, 0], [30, 0]], deck: [105, 105] };
   const second: DeckLine = { bridge: true, line: [[70, 0], [100, 0]], deck: [102, 102] };
