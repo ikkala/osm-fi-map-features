@@ -51,6 +51,8 @@ const RISER_M = 0.16;
 /** A deck's crest is rounded over a curve of this radius (m), with a point this often (m) */
 const CREST_RADIUS_M = 400;
 const CREST_STEP_M = 2;
+/** Steps up to a bridge line no longer than this (m) that ends on another's deck tell that deck's height as well */
+const LANDING_M = 20;
 /** Steps lift a way above the ground that is no bridge only where they tell it more than this over the ground (m) */
 const LIFT_M = 0.5;
 /** Maximum rounds of junction height averaging */
@@ -68,6 +70,7 @@ const BOARDWALK_STRAIGHT_M = 0.05;
  * climb, from the ground to a point of the span, tell its height there (RISER_M a step): the deck then runs
  * straight between the heights on the upper hull of them and its ends, rising and falling but never dipping, its
  * crests rounded (CREST_RADIUS_M, the lines getting points over them).
+ * Steps up to a short span from a deck (a landing beside a bridge, LANDING_M) tell that deck's height where it leaves it.
  * Returns how many points of spans steps told the height of.
  * Approaches are split off the lines leading on and get decks too. heightAt takes meters east / north. An end that
  * no line leads on from but ways indoors do (indoors) goes into a building, at whatever floor: it takes no height
@@ -285,6 +288,17 @@ export function setBridgeDecks<T extends BridgeLine>(
     const heights = hostsOf(p, own).flatMap((h) => (h.deck ? [deckAt(h.line, h.deck, p)] : []));
     return heights.length > 0 ? Math.max(...heights) : undefined;
   };
+  for (const { span, points, distances } of spans) {
+    const own = new Set(span.map(({ bridge }) => bridge));
+    const [a, b] = [points[0].p, points[points.length - 1].p];
+    for (const [on, off] of [[a, b], [b, a]] as const) {
+      const h = toldAt(off);
+      const decks = hostsOf(on, own).filter((l) => l.boardwalk !== true);
+      if (h !== undefined && distances[distances.length - 1] <= LANDING_M && decks.length > 0 && hostsOf(off, own).length === 0) {
+        stepped.set(key(on), [...(stepped.get(key(on)) ?? []), { h, by: span[0].bridge }]);
+      }
+    }
+  }
   let told = 0;
   // the landings the decks over the ways under them raise, and how high one may: as its embankments may, down at
   // the grade to the ground by where they first cross a way of other users, or by their ends; a junction's, one on

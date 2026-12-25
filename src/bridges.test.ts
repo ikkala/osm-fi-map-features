@@ -274,6 +274,22 @@ test("a bridge way ending on another bridge's inner point takes the deck's heigh
   assert.deepEqual(leaving.deck, [100, 80]);
 });
 
+test("steps up to a landing beside a bridge give the bridge's deck its height there, but not over a long way to it", () => {
+  // 30 steps up from the ground: 4.8 m
+  const decks = (length: number) => {
+    const bridge: BridgeLine = { bridge: true, line: [[0, 0], [50, 0], [100, 0]] };
+    const landing: BridgeLine = { bridge: true, line: [[50, length], [50, 0]] };
+    const steps: BridgeLine = { bridge: false, line: [[50, length + 10], [50, length]], stepCount: 30, incline: "up" };
+    setBridgeDecks([landing, bridge, steps], () => 100);
+    return { middle: bridge.deck?.[bridge.line.findIndex(([e]) => e === 50)], landing: landing.deck?.[0] };
+  };
+  // the crest's curve rounds the deck a little under what the steps tell
+  const near = decks(8);
+  assert.ok(near.middle !== undefined && near.middle > 103 && near.middle <= 104.8, String(near.middle));
+  assert.ok(near.landing !== undefined && Math.abs(near.landing - 104.8) < 1e-9, String(near.landing));
+  assert.equal(decks(40).middle, 100);
+});
+
 test("a bridge ending on a boardwalk starts at the boardwalk's deck", () => {
   // a footbridge over a brook at e = 25 on from a boardwalk
   const ground = (e: number) => (e > 22 && e < 28 ? 97 : 100);
