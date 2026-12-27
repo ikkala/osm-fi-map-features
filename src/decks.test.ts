@@ -84,10 +84,18 @@ test("trees, lamps and playground equipment on a deck stand on it; lamps on a wa
   const trees: { point: Point; base?: number }[] = [{ point: [50, 8] }, { point: [50, 20] }];
   const lamps: { point: Point; base?: number }[] = [{ point: [50, -8] }, { point: [60, 0], base: 101 }];
   const play: { point: Point; base?: number }[] = [{ point: [40, 6] }, { point: [40, -20] }];
-  assert.deepEqual(standOnDecks(decks, trees, lamps, play), { trees: 1, lamps: 1, play: 1, landmarks: 0, aside: 0 });
+  assert.deepEqual(standOnDecks(decks, trees, lamps, play), { trees: 1, lamps: 1, play: 1, landmarks: 0, aside: 0, parkings: 0 });
   assert.deepEqual(trees.map((t) => t.base && round(t.base)), [100, undefined]);
   assert.deepEqual(lamps.map((l) => l.base && round(l.base)), [100, 101]);
   assert.deepEqual(play.map((p) => p.base && round(p.base)), [100, undefined]);
+});
+
+test("a bicycle parking on a deck stands on it when its layer is over the ground's, else it is under", () => {
+  const { road, footway } = ways();
+  const { decks } = setOutlineDecks([outline], [road, footway]);
+  const parkings: { point: Point; base?: number; layer?: number }[] = [{ point: [50, 8], layer: 1 }, { point: [50, 8] }, { point: [50, 20], layer: 1 }];
+  assert.equal(standOnDecks(decks, [], [], [], [], [], [], parkings).parkings, 1);
+  assert.deepEqual(parkings.map((p) => p.base && round(p.base)), [100, undefined, undefined]);
 });
 
 test("landmarks on a deck or by its edge stand on it, a node's moved in to where it has room clear of the road", () => {
@@ -106,7 +114,7 @@ test("landmarks on a deck or by its edge stand on it, a node's moved in to where
     // on the road, with no place clear of it within reach: left out
     { point: [50, 1] },
   ];
-  assert.deepEqual(standOnDecks(decks, [], [], [], landmarks, [street, path]), { trees: 0, lamps: 0, play: 0, landmarks: 2, aside: 1 });
+  assert.deepEqual(standOnDecks(decks, [], [], [], landmarks, [street, path]), { trees: 0, lamps: 0, play: 0, landmarks: 2, aside: 1, parkings: 0 });
   assert.equal(landmarks.length, 4);
   const [edge, beside, off, area] = landmarks;
   assert.ok(Math.abs(edge.point[0] - 50) < 0.05 && edge.point[1] <= 9 && edge.point[1] > 8.5, `moved to ${edge.point.join(", ")}`);
