@@ -763,7 +763,8 @@ type Standing = { point: Point; base?: number }[];
  * those they are on or within LANDMARK_NEAR_M of: a node's moved onto the deck clear of the roads for vehicles and
  * the railways on it (landmarkPlace), and left out where it has no such place (a work on a bridge's side, by its
  * track); one with an outline gets the base only when its point is on the deck. Returns how many of each, and how
- * many landmarks were left out (aside).
+ * many landmarks were left out (aside). A bicycle parking gets one only with a layer over the ground's: one in a
+ * bridge's outline without is as often under it.
  */
 export function standOnDecks(
   decks: BridgeDeck[],
@@ -773,7 +774,8 @@ export function standOnDecks(
   landmarks: { point: Point; base?: number; outline?: Ring }[] = [],
   roads: { kind: string; width: number; line: Point[]; deck?: number[] }[] = [],
   rails: { line: Point[]; deck?: number[] }[] = [],
-): { trees: number; lamps: number; play: number; landmarks: number; aside: number } {
+  parkings: { point: Point; base?: number; layer?: number }[] = [],
+): { trees: number; lamps: number; play: number; landmarks: number; aside: number; parkings: number } {
   const index = indexDecks(decks);
   const pieces = new DeckIndex([], [], decks);
   const stand = (list: Standing) => {
@@ -826,5 +828,5 @@ export function standOnDecks(
     return true;
   });
   landmarks.splice(0, landmarks.length, ...kept);
-  return { trees: stand(trees), lamps: stand(lamps), play: stand(play), landmarks: onDecks, aside };
+  return { trees: stand(trees), lamps: stand(lamps), play: stand(play), landmarks: onDecks, aside, parkings: stand(parkings.filter(({ layer }) => layer !== undefined && layer > 0)) };
 }

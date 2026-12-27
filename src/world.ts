@@ -666,10 +666,10 @@ export function streetStage(world: OsmWorld, heightAt: HeightAt | undefined, aft
   const planted = plantForests(features, within);
   logger.log(`${planted} trees and shrubs planted in woods and scrub`);
   const play = [...features.playEquipment, ...(features.streetFurniture ?? [])];
-  const onDecks = standOnDecks(features.bridgeDecks, features.trees, features.lamps, play, features.landmarks, features.roads, features.rails);
+  const onDecks = standOnDecks(features.bridgeDecks, features.trees, features.lamps, play, features.landmarks, features.roads, features.rails, features.bicycleParkings);
   logger.log(
     `${onDecks.trees} trees, ${onDecks.lamps} more street lamps, ${onDecks.play} pieces of playground equipment or street furniture, ` +
-      `${onDecks.landmarks} landmarks on bridge decks, ${onDecks.aside} landmarks with no room there clear of their ways left out`,
+      `${onDecks.parkings} bicycle parkings, ${onDecks.landmarks} landmarks on bridge decks, ${onDecks.aside} landmarks with no room there clear of their ways left out`,
   );
   const offWays = moveLandmarksOffWays(features.landmarks ?? [], features.roads, features.rails);
   logger.log(`${offWays.moved} landmarks on roads for vehicles and railways moved off them, ${offWays.aside} with no room beside them left out`);

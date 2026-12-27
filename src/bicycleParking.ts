@@ -22,6 +22,10 @@ export interface BicycleParking {
   access?: string;
   /** level=* below or above the ground floor (a car park's basement), when OSM tells */
   level?: number;
+  /** layer=* when not 0: 1 or more on a bridge, where OSM tells it from what is under */
+  layer?: number;
+  /** The height of the bridge deck it stands on (standOnDecks) */
+  base?: number;
 }
 
 export function bicycleParkingQuery(box: GeoBox): string {
@@ -44,12 +48,14 @@ export function parseBicycleParking(elements: OverpassResponse["elements"], orig
     const capacity = /^[0-9]+$/.test(tags.capacity ?? "") ? Number(tags.capacity) : undefined;
     const access = tags.access?.trim().toLowerCase();
     const level = Number.parseFloat(tags.level ?? "");
+    const layer = Number.parseInt(tags.layer ?? "", 10);
     const details = {
       ...(kind && { kind }),
       ...(capacity !== undefined && capacity > 0 && { capacity }),
       ...((tags.covered === "yes" || (kind !== undefined && ROOFED.has(kind))) && { covered: true }),
       ...(access && !PUBLIC_ACCESS.has(access) && { access }),
       ...(Number.isFinite(level) && level !== 0 && { level }),
+      ...(Number.isFinite(layer) && layer !== 0 && { layer }),
     };
     if (element.type === "node" && element.lat !== undefined && element.lon !== undefined) {
       result.push({ osm: `n${element.id}`, point: toPoint({ lat: element.lat, lon: element.lon }), ...details });
