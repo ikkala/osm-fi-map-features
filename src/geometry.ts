@@ -102,7 +102,7 @@ export function halfwayAlong(line: Point[]): Point {
 }
 
 /** The segments of lines in a grid of `cell`, each by its box grown by the line's half width and `margin` */
-export function segmentGrid(lines: { line: Point[]; half: number }[], cell: number, over: Rect, margin: number): RectGrid<{ a: Point; b: Point; half: number }> {
+export function segmentGrid(lines: { line: Point[]; half: number }[], cell: number, over: Rect | undefined, margin: number): RectGrid<{ a: Point; b: Point; half: number }> {
   const grid = new RectGrid<{ a: Point; b: Point; half: number }>(cell, over);
   for (const { line, half } of lines) {
     for (let i = 0; i + 1 < line.length; i++) {

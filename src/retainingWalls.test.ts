@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Point } from "./geometry.ts";
-import type { Barrier } from "./osm.ts";
+import type { Barrier, Road } from "./osm.ts";
 import { groundSteps, stepAtWalls, type GroundStep } from "./retainingWalls.ts";
 import { defined } from "./testing.ts";
 
@@ -104,4 +104,27 @@ test("a wall drawn round its body, one face there and the other back, has each f
   const lows = (n: number) => new Set(steps.filter((s) => s.a[1] === n && s.b[1] === n).map((s) => s.low));
   assert.deepEqual([...lows(-1)], [-1]);
   assert.deepEqual([...lows(1)], [1]);
+});
+
+// a wall along n = 0 holding up 83.5 over 81, on it a bench whose slope the model has too steep to be flat, and a bank up past it to 86 at n = 9
+const benched = (_e: number, n: number) => (n <= -2 ? 81 : n <= 1 ? 81 + ((n + 2) / 3) * 2.3 : n <= 4 ? 83.3 + (n - 1) * 0.21 : Math.min(86, 83.93 + (n - 4) * 0.42));
+const path = (line: Point[], more: Partial<Road> = {}): Road => ({ osm: "w9", kind: "footway", width: 2.5, layer: 0, bridge: false, tunnel: false, line, ...more });
+
+test("a way along a wall's top is where the ground it holds up ends, not the top of the bank past the way", () => {
+  const walls = [{ ...wall("w1", [[0, 0], [40, 0]]), height: 2 }];
+  const at = (roads: Road[], barriers = walls) => [1, 2, 3, 6].map((n) => round(stepAtWalls(benched, groundSteps(barriers, benched, roads))(20, n)));
+  const top = round(benched(20, 2));
+  const along = path([[-5, 2], [45, 2]]);
+  // level with the way up to it, and past it the bank as it is
+  const stepped = [top, top, round(benched(20, 3)), round(benched(20, 6))];
+  assert.deepEqual(at([along]), stepped);
+  assert.deepEqual(at([path([[45, 2], [-5, 2]])]), stepped);
+  assert.deepEqual(at([]), [86, 86, 86, 86]);
+  // a way across the wall's line, one on a bridge, and steps tell nothing of it
+  for (const other of [path([[20, -5], [20, 12]]), { ...along, bridge: true, deck: [90, 90] }, { ...along, kind: "steps" }]) {
+    assert.deepEqual(at([other]), at([]));
+  }
+  // nor one lower than the wall is high, on the slope the model makes of it, or where its height is not known
+  assert.deepEqual(at([along], [{ ...walls[0], height: 4 }]), at([]));
+  assert.deepEqual(at([along], [{ ...walls[0], heightEstimated: true }]), at([]));
 });
