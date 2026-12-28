@@ -63,6 +63,19 @@ test("a street with footway=sidewalk ways along it has its walking on them", () 
   assert.ok(left.footfall && right.footfall && other.footfall);
 });
 
+test("no one walks along a main street unless OSM tells of a sidewalk, but people cycle there", () => {
+  const untold = road("w1", "primary", [[0, 0], [100, 0]]);
+  const told = road("w2", "primary", [[0, 100], [100, 100]], { sidewalks: "both" });
+  const smaller = road("w3", "secondary", [[0, 200], [100, 200]]);
+  const roads = [untold, told, smaller];
+  estimateFootfall(roads, []);
+  estimateCycling(roads, []);
+  assert.equal(untold.footfall, undefined);
+  assert.ok(told.footfall && smaller.footfall);
+  assert.ok(untold.cycling && told.cycling);
+  assert.deepEqual(untold.cycling, told.cycling);
+});
+
 test("a way with nothing around gets its kind's share of the base", () => {
   const far = road("w1", "footway", [[50000, 0], [50100, 0]]);
   estimateFootfall([far], [shops(0, 10, 20)]);

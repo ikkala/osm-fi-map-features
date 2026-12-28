@@ -53,6 +53,8 @@ const SHARED_CYCLING = 0.7;
 const SEPARATE_CYCLING = 0.3;
 /** Roads that have no sidewalks unless OSM says so */
 const WITHOUT_SIDEWALKS = new Set(["motorway", "motorway_link", "trunk", "trunk_link", "primary_link", "secondary_link", "tertiary_link"]);
+/** Roads no one walks along unless OSM tells of a sidewalk; cyclists still ride on a main street */
+const UNWALKED_UNLESS_TAGGED = new Set([...WITHOUT_SIDEWALKS, "primary"]);
 /** A road with a sidewalk tagged on it has this factor when its kind has none */
 const TAGGED_SIDEWALK_FACTOR = 0.7;
 /** foot=* and bicycle=* values that keep people walking or cycling off a way */
@@ -156,7 +158,7 @@ function kindFactors(roads: Road[], mode: Mode): { factors: Map<Road, number>; s
         factor = 0;
       } else if (road.sidewalks !== undefined) {
         factor = (factor || TAGGED_SIDEWALK_FACTOR) * (road.sidewalks === "both" ? 1 : 0.5);
-      } else if (WITHOUT_SIDEWALKS.has(road.kind) || beside()) {
+      } else if (beside() || UNWALKED_UNLESS_TAGGED.has(road.kind)) {
         factor = 0;
       }
     } else if (!walkway && mode === "walking" && road.sidewalks !== undefined && road.sidewalks !== "none" && road.sidewalks !== "separate" && !inTunnel(road)) {
