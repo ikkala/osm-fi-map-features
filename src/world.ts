@@ -57,6 +57,7 @@ import { fetchTreeRegister, type RegisterTree, type TreeRegisterSource } from ".
 import { solveFloors, type KnownFloor } from "./floors.ts";
 import type { SolveLp } from "./lp.ts";
 import { fillOverUnderpasses } from "./underpasses.ts";
+import { setPierDecks } from "./pierDecks.ts";
 import { fitRoomsUnderDecks, openPortals, portalWallsAt, raiseToWalls, rampsOut, setTunnelRooms, tunnelNetwork, uncoverAtGrade } from "./tunnels.ts";
 import { leastDecks, lowerUnderBridges, tramBedCeiling } from "./underbridges.ts";
 import { parseWaterways, setWaterLevels, waterwayQuery, type WaterLevels } from "./waterways.ts";
@@ -472,6 +473,12 @@ export async function detailStage(world: OsmWorld, sources: Sources, after: Wind
     logger.warn(`warning: no street furniture: ${messageOf(err)}`);
   }
   return fairways;
+}
+
+/** The ways on piers that tell their height, after the landmarks, which the piers are */
+export function pierStage(world: OsmWorld, tunnelled: Tunnelled, logger: Logger): void {
+  const { roads, piers = [] } = world.features;
+  logger.log(`${setPierDecks(roads, piers, tunnelled.ground.at("portals"))} ways on piers that tell their height, and their gangways, lie on their decks`);
 }
 
 /** The ground cut at buildings' walls (its buildings layer) */
