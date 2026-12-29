@@ -123,3 +123,22 @@ test("rooms side by side, one space, take the higher ceiling; rooms apart keep t
   const ceilings = (building.passageRooms ?? []).map((room) => (room.ground ?? 84) + room.height);
   assert.deepEqual(ceilings, [87, 87, 86]);
 });
+
+test("steps down out of a building leave its wall whole over the door at their foot", () => {
+  const building = block();
+  // level at the base, 84 m, but for the bank outside the east wall, 4 m down
+  const heightAt = (e: number) => (e > 11 ? 80 : 84);
+  openPassages([building], [{ line: [[-3, 0], [15, 0]], width: 2, height: 3 }]);
+  passagesUpSlopes([building], heightAt);
+  const top = (e: number) => {
+    const o = building.passages?.find((p) => Math.abs(p.from[0] - e) < 1e-6);
+    return o && (o.ground ?? 84) + o.height;
+  };
+  assert.equal(top(0), 87);
+  assert.equal(top(12), 83);
+  // a tunnel's opening goes under the base all the way up to it
+  const over = block();
+  openPassages([over], [{ line: [[-3, 0], [15, 0]], width: 2, height: 0 }]);
+  passagesUpSlopes([over], heightAt);
+  assert.ok(over.passages?.length === 2 && over.passages.every((o) => o.ground === undefined && o.height === 0));
+});
