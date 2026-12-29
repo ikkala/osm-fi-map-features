@@ -69,6 +69,8 @@ export interface Pier {
   holes?: Ring[];
   /** floating=yes: on pontoons, at the water's surface */
   floating?: boolean;
+  /** Meters: height=*, its deck's top over the water, when OSM tells */
+  height?: number;
   /** surface=*, else material=*, in lower case (wood, concrete, ...), when OSM tells */
   surface?: string;
   /** mooring=* in lower case (yes, no, guest, private, cruise, ...), when OSM tells */
@@ -388,6 +390,7 @@ function addElement(result: Landmarks, tags: Record<string, string>, shape: Shap
         ...(line && { line, width: width ?? PIER_WIDTH_M }),
         ...truthy({ outline, holes }),
         ...(tags.floating === "yes" && { floating: true }),
+        ...(height !== undefined && { height }),
         ...truthy({ surface, mooring }),
         ...(mooringLength !== undefined && { mooringLength }),
       });
