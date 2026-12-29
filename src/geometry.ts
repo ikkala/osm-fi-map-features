@@ -287,6 +287,11 @@ export function polygonArea(polygon: Polygon): number {
   return Math.abs(ringArea(polygon.outer)) - polygon.holes.reduce((sum, hole) => sum + Math.abs(ringArea(hole)), 0);
 }
 
+/** A ring's edges, each from a vertex to the next, the last back to the first */
+export function ringEdges<P>(ring: readonly P[]): [P, P][] {
+  return ring.map((p, i) => [p, ring[(i + 1) % ring.length]]);
+}
+
 /** Signed area (shoelace); positive for counter-clockwise rings. */
 export function ringArea(ring: Ring): number {
   let sum = 0;
@@ -306,9 +311,7 @@ export function ringCentroid(ring: Ring): Point {
   }
   let cx = 0;
   let cy = 0;
-  for (let i = 0; i < ring.length; i++) {
-    const [x1, y1] = ring[i];
-    const [x2, y2] = ring[(i + 1) % ring.length];
+  for (const [[x1, y1], [x2, y2]] of ringEdges(ring)) {
     const cross = x1 * y2 - x2 * y1;
     cx += (x1 + x2) * cross;
     cy += (y1 + y2) * cross;
@@ -349,9 +352,7 @@ export function orientedBox(ring: Ring): { angle: number; length: number; width:
     return along >= across ? { angle, length: along, width: across } : { angle: angle + Math.PI / 2, length: across, width: along };
   };
   let best = box(0);
-  for (let i = 0; i < ring.length; i++) {
-    const [x1, y1] = ring[i];
-    const [x2, y2] = ring[(i + 1) % ring.length];
+  for (const [[x1, y1], [x2, y2]] of ringEdges(ring)) {
     if (x1 !== x2 || y1 !== y2) {
       const candidate = box(Math.atan2(y2 - y1, x2 - x1));
       if (candidate.length * candidate.width < best.length * best.width - 1e-9) {
@@ -436,9 +437,7 @@ function ringTest(ring: Ring): (point: Point) => boolean {
   const bandOf = (y: number) => Math.min(count - 1, Math.floor((y - minY) / height));
   // each edge as xi, yi, xj, yj, as pointInRing has them
   const bands: number[][] = Array.from({ length: count }, () => []);
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, yi] = ring[i];
-    const [xj, yj] = ring[j];
+  for (const [[xj, yj], [xi, yi]] of ringEdges(ring)) {
     if (yi !== yj) {
       for (let band = bandOf(Math.min(yi, yj)); band <= bandOf(Math.max(yi, yj)); band++) {
         bands[band].push(xi, yi, xj, yj);

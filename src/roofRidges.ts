@@ -2,7 +2,7 @@
 // building or part): a ridge running across the outline from side to side, or ending inside it in a hip, splits it
 // into the roof's slopes, which rise from the eaves at the outline to the ridge. A ridge may bend, as one along a
 // curving wing does, which the shapes from roof:shape and roof:orientation cannot draw.
-import { distanceToRing, distanceToSegment, halfwayAlong, nearestOnSegment, pointInRing, pushTo, ringArea, type Point } from "./geometry.ts";
+import { distanceToRing, distanceToSegment, halfwayAlong, nearestOnSegment, pointInRing, pushTo, ringArea, ringEdges, type Point } from "./geometry.ts";
 import type { Building } from "./osm.ts";
 
 /** A ridge's end within this (m) of the outline is on it */
@@ -32,12 +32,10 @@ interface Slope {
 /** Where p is on the ring within SNAP_M: the edge it is on (from vertex i to i + 1) and the point there */
 function onRing(ring: Ring, p: Point): { edge: number; point: Point } | undefined {
   let best: { edge: number; point: Point; distance: number } | undefined;
-  for (let i = 0; i < ring.length; i++) {
-    const a = ring[i].point;
-    const b = ring[(i + 1) % ring.length].point;
+  for (const [edge, [{ point: a }, { point: b }]] of ringEdges(ring).entries()) {
     const distance = distanceToSegment(p, a, b);
     if (distance <= SNAP_M && (!best || distance < best.distance)) {
-      best = { edge: i, point: nearestOnSegment(p, a, b), distance };
+      best = { edge, point: nearestOnSegment(p, a, b), distance };
     }
   }
   return best;
@@ -69,9 +67,8 @@ function hipCorner(ring: Ring, end: Point, before: Point): Ring[number] | undefi
   const de = end[0] - before[0];
   const dn = end[1] - before[1];
   let best: { t: number; vertex: Ring[number] } | undefined;
-  for (let i = 0; i < ring.length; i++) {
-    const a = ring[i].point;
-    const b = ring[(i + 1) % ring.length].point;
+  for (const [vertex, next] of ringEdges(ring)) {
+    const [a, b] = [vertex.point, next.point];
     const ee = b[0] - a[0];
     const en = b[1] - a[1];
     const det = ee * dn - en * de;
@@ -82,7 +79,7 @@ function hipCorner(ring: Ring, end: Point, before: Point): Ring[number] | undefi
     const t = (ee * (a[1] - end[1]) - en * (a[0] - end[0])) / det;
     const u = (de * (a[1] - end[1]) - dn * (a[0] - end[0])) / det;
     if (t > 0 && u >= 0 && u <= 1 && (!best || t < best.t)) {
-      best = { t, vertex: ring[i] };
+      best = { t, vertex };
     }
   }
   return best?.vertex;

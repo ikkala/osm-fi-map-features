@@ -2,7 +2,7 @@
 // the ground around, so where a building is cut into a slope the slope goes on out of its wall, a heap of ground
 // against it. Outside such a wall the ground is taken down to the slope's foot, as far out as the slope reaches, as
 // on a retaining wall's low side (retainingWalls.ts); the ground inside is left as it is.
-import { distanceToSegment, grownRect, pointInPolygon, polygonTest, RectGrid, rectsMeet, type Point, type Polygon, type Rect } from "./geometry.ts";
+import { distanceToSegment, grownRect, pointInPolygon, polygonTest, RectGrid, rectsMeet, ringEdges, type Point, type Polygon, type Rect } from "./geometry.ts";
 import { bounds, type Building } from "./osm.ts";
 import { FLAT_M, MIN_STEP_M, REACH_M, slopeEnd, STRETCH_M, type GroundStep } from "./retainingWalls.ts";
 
@@ -95,8 +95,7 @@ export function buildingSteps(
     const through = throughPoints(polygon, segments.near(box, 0));
     const beside = others.near(box, BESIDE_M).filter((o) => o !== building);
     for (const ring of [polygon.outer, ...polygon.holes]) {
-      for (let i = 0; i < ring.length; i++) {
-        const [a, b] = [ring[i], ring[(i + 1) % ring.length]];
+      for (const [a, b] of ringEdges(ring)) {
         const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
         if (length === 0) {
           continue;

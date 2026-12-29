@@ -8,7 +8,7 @@
 // none of it reaches: the parts are of what stood there before it.
 import clipping from "polygon-clipping";
 import { storeyHeight } from "./ages.ts";
-import { distanceToRing, distanceToSegment, grownRect, lineLength, pointInPolygon, polygonArea, RectGrid, rectsMeet, ringCentroid, type Point, type Polygon, type Rect, type Ring } from "./geometry.ts";
+import { distanceToRing, distanceToSegment, grownRect, lineLength, pointInPolygon, polygonArea, RectGrid, rectsMeet, ringCentroid, ringEdges, type Point, type Polygon, type Rect, type Ring } from "./geometry.ts";
 import { bounds, type Building, type Road } from "./osm.ts";
 import { measurable, MIN_SHARE, partGrid, type MeasuredPart } from "./roofTops.ts";
 import { inTunnel } from "./profile.ts";
@@ -61,8 +61,7 @@ function open(ring: Ring): Ring {
 function around(polygon: ClipPolygon, reach: number): ClipPolygon[] {
   const shapes: ClipPolygon[] = [polygon];
   for (const ring of polygon) {
-    for (let i = 0; i < ring.length; i++) {
-      const [a, b] = [ring[i], ring[(i + 1) % ring.length]];
+    for (const [a, b] of ringEdges(ring)) {
       const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
       if (length < 1e-9) {
         continue;

@@ -1,7 +1,7 @@
 // Businesses in buildings. OSM has them mostly as points seldom with their own door, so a business's front
 // is at a door of its kind near it, else on the nearest wall facing a street, and none deep inside a large
 // building or a mall.
-import { nearestOnSegment, pointInPolygon, ringArea, type Point, type Ring } from "./geometry.ts";
+import { distanceToSegment, nearestOnSegment, pointInPolygon, ringArea, ringEdges, type Point, type Ring } from "./geometry.ts";
 import { bounds, unionQuery, type Building, type Business, type BusinessCategory, type BusinessFront, type GeoBox, type OverpassResponse, type Road } from "./osm.ts";
 import { inTunnel } from "./profile.ts";
 import { LocalProjection, type GeoPoint } from "./projection.ts";
@@ -172,16 +172,11 @@ function spreadFronts(building: Building): void {
 function nearestEdge(p: Point, rings: Ring[]): [Point, Point] | undefined {
   let best: [Point, Point] | undefined;
   let bestDistance = Infinity;
-  for (const ring of rings) {
-    for (let i = 0; i < ring.length; i++) {
-      const a = ring[i];
-      const c = ring[(i + 1) % ring.length];
-      const q = nearestOnSegment(p, a, c);
-      const distance = Math.hypot(q[0] - p[0], q[1] - p[1]);
-      if (distance < bestDistance && (a[0] !== c[0] || a[1] !== c[1])) {
-        best = [a, c];
-        bestDistance = distance;
-      }
+  for (const [a, c] of rings.flatMap(ringEdges)) {
+    const distance = distanceToSegment(p, a, c);
+    if (distance < bestDistance && (a[0] !== c[0] || a[1] !== c[1])) {
+      best = [a, c];
+      bestDistance = distance;
     }
   }
   return best;
@@ -286,15 +281,11 @@ function facesStreet(from: Point, out: Point, streets: Cells<Road>): boolean {
 /** The nearest point on the rings' edges, its distance and the direction straight out of that edge */
 function nearestWall(p: Point, rings: Ring[]): { at: Point; distance: number; toward: number } | undefined {
   let best: { at: Point; distance: number; toward: number } | undefined;
-  for (const ring of rings) {
-    for (let i = 0; i < ring.length; i++) {
-      const a = ring[i];
-      const c = ring[(i + 1) % ring.length];
-      const at = nearestOnSegment(p, a, c);
-      const distance = Math.hypot(at[0] - p[0], at[1] - p[1]);
-      if (!best || distance < best.distance) {
-        best = { at, distance, toward: degrees([c[1] - a[1], -(c[0] - a[0])]) };
-      }
+  for (const [a, c] of rings.flatMap(ringEdges)) {
+    const at = nearestOnSegment(p, a, c);
+    const distance = Math.hypot(at[0] - p[0], at[1] - p[1]);
+    if (!best || distance < best.distance) {
+      best = { at, distance, toward: degrees([c[1] - a[1], -(c[0] - a[0])]) };
     }
   }
   return best;

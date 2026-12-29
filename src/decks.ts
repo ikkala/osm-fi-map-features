@@ -3,7 +3,7 @@
 // outline is triangulated in short pieces with the deck's heights so the area between the ways, and trees and
 // lamps on it, have a deck.
 import { crests, deckAt, pointAlong, rounded, upperHull } from "./bridges.ts";
-import { dedupe, distancesAlong, distanceToSegment, lineCrossings, nearestOnLine, nearestOnSegment, nearestPlace, orientedBox, pointInPolygon, pointInRing, ringArea, triangulate, type Point, type Polygon, type Rect, type Ring } from "./geometry.ts";
+import { dedupe, distancesAlong, distanceToSegment, lineCrossings, nearestOnLine, nearestOnSegment, nearestPlace, orientedBox, pointInPolygon, pointInRing, rectsMeet, ringArea, triangulate, type Point, type Polygon, type Rect, type Ring } from "./geometry.ts";
 import { DeckIndex } from "./deckIndex.ts";
 import { bounds, type BridgeDeck, type BridgeOutline } from "./osm.ts";
 import { isBridge } from "./profile.ts";
@@ -121,8 +121,7 @@ export function setOutlineDecks<T extends DeckLine>(
       if (on.has(l) || l.lid || l.floor || l.line.length < 2) {
         continue;
       }
-      const b = boxOf(l.line);
-      if (b.maxX < box.minX - TOUCH_M || b.minX > box.maxX + TOUCH_M || b.maxY < box.minY - TOUCH_M || b.minY > box.maxY + TOUCH_M) {
+      if (!rectsMeet(boxOf(l.line), box, TOUCH_M)) {
         continue;
       }
       const ends: ["start" | "end", Point][] = [
@@ -157,8 +156,7 @@ export function setOutlineDecks<T extends DeckLine>(
         if (done.has(o) || !ground(o)) {
           continue;
         }
-        const b = boxOf(o.line);
-        if (b.maxX < box.minX - TOUCH_M || b.minX > box.maxX + TOUCH_M || b.maxY < box.minY - TOUCH_M || b.minY > box.maxY + TOUCH_M) {
+        if (!rectsMeet(boxOf(o.line), box, TOUCH_M)) {
           continue;
         }
         const [p, q] = [o.line[0], o.line[o.line.length - 1]];

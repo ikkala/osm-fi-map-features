@@ -288,9 +288,8 @@ function surfaceOf(water: Water, heightAt: (e: number, n: number) => number | un
 function resample(line: Point[], step: number): { point: Point; along: Point }[] {
   const result: { point: Point; along: Point }[] = [];
   for (let i = 0; i + 1 < line.length; i++) {
-    const [ax, ay] = line[i];
-    const dx = line[i + 1][0] - ax;
-    const dy = line[i + 1][1] - ay;
+    const [[ax, ay], end] = [line[i], line[i + 1]];
+    const [dx, dy] = [end[0] - ax, end[1] - ay];
     const length = Math.hypot(dx, dy);
     if (length === 0) {
       continue;
@@ -301,7 +300,7 @@ function resample(line: Point[], step: number): { point: Point; along: Point }[]
       result.push({ point: [ax + (dx * k) / count, ay + (dy * k) / count], along });
     }
     if (i + 2 === line.length) {
-      result.push({ point: line[i + 1], along });
+      result.push({ point: end, along });
     }
   }
   return result;

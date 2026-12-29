@@ -1,8 +1,8 @@
 // Playground equipment (playground=*), and where it faces. OSM seldom tells a piece's direction or size: a way
 // tells them by its line or outline, a swing lines up with the next swing in its row, and other nodes with the
 // nearest edge of the playground they stand in.
-import { boxCentre, dedupe, distanceToSegment, inRect, orientedBox, pointInPolygon, ringArea, type Point, type Polygon, type Ring } from "./geometry.ts";
-import { bounds, isClosed, meters, unionQuery, type GeoBox, type OverpassResponse, type PlayEquipment } from "./osm.ts";
+import { boxCentre, distanceToSegment, inRect, orientedBox, pointInPolygon, ringArea, type Point, type Polygon, type Ring } from "./geometry.ts";
+import { bounds, meters, shapeOf, unionQuery, type GeoBox, type OverpassResponse, type PlayEquipment } from "./osm.ts";
 import { latLonMeters, type GeoPoint } from "./projection.ts";
 
 /** Nodes of a kind this close (m) are one piece mapped twice */
@@ -40,18 +40,20 @@ export function parsePlayEquipment(elements: OverpassResponse["elements"], origi
       ...(theme && { theme }),
       ...(colour && { colour }),
     };
-    if (element.type === "node" && element.lat !== undefined && element.lon !== undefined) {
-      result.push({ osm: `n${element.id}`, kind, point: toPoint({ lat: element.lat, lon: element.lon }), ...details });
-    } else if (element.type === "way" && element.geometry) {
-      const points = dedupe(element.geometry.map(toPoint));
-      if (isClosed(element.geometry) && points.length >= 3) {
-        result.push({ osm: `w${element.id}`, kind, ...boxOf(points), outline: ringArea(points) > 0 ? points : [...points].reverse(), ...details });
-      } else if (points.length >= 2) {
-        const [a, b] = [points[0], points[points.length - 1]];
-        const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-        if (length > 0) {
-          result.push({ osm: `w${element.id}`, kind, point: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], along: degrees(b[0] - a[0], b[1] - a[1]), length, ...details });
-        }
+    const shape = shapeOf(element, toPoint);
+    if (!shape) {
+      continue;
+    }
+    const { osm, points, closed } = shape;
+    if (closed) {
+      result.push({ osm, kind, ...boxOf(points), outline: ringArea(points) > 0 ? points : [...points].reverse(), ...details });
+    } else if (points.length === 1) {
+      result.push({ osm, kind, point: points[0], ...details });
+    } else {
+      const [a, b] = [points[0], points[points.length - 1]];
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (length > 0) {
+        result.push({ osm, kind, point: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], along: degrees(b[0] - a[0], b[1] - a[1]), length, ...details });
       }
     }
   }

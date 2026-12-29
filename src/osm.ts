@@ -1944,6 +1944,18 @@ export function number(value: string | undefined): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
+/** An element's points in meters, a node's one or a way's without repeats, and whether they close; undefined with none */
+export function shapeOf(element: OsmElement, toPoint: (at: LatLon) => Point): { osm: string; points: Point[]; closed: boolean } | undefined {
+  if (element.type === "node" && element.lat !== undefined && element.lon !== undefined) {
+    return { osm: `n${element.id}`, points: [toPoint({ lat: element.lat, lon: element.lon })], closed: false };
+  }
+  if (element.type !== "way" || !element.geometry) {
+    return undefined;
+  }
+  const points = dedupe(element.geometry.map(toPoint));
+  return points.length < 2 ? undefined : { osm: `w${element.id}`, points, closed: isClosed(element.geometry) && points.length >= 3 };
+}
+
 /** Whether a way's geometry closes back on its start */
 export function isClosed(geometry: LatLon[]): boolean {
   return geometry.length >= 4 && sameLatLon(geometry[0], geometry[geometry.length - 1]);
