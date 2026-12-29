@@ -1,11 +1,10 @@
 // Retaining walls step the ground. The elevation model's grid smooths a wall into a slope several meters wide,
 // and the ways along its foot lean and wobble on it. Beside a retaining wall the ground is taken down to the
 // slope's foot on its low side and up to its top on the high side, as far out as the slope reaches, so the
-// ground steps at the wall. A way running along on the wall's top stands on what it holds up: the slope going on up
-// past the way is a bank's.
-import { distancesAlong, pointKey, pushTo, segmentGrid, type Point, type RectGrid } from "./geometry.ts";
-import type { Barrier, Road } from "./osm.ts";
-import { offStructures } from "./profile.ts";
+// ground steps at the wall. A wall holds up no ground over its own top: where its height is known, the slope going on
+// up from there is a bank's behind it.
+import { distancesAlong, pointKey, pushTo, type Point } from "./geometry.ts";
+import type { Barrier } from "./osm.ts";
 
 /** A wall is looked at in stretches this long at most (m) */
 export const STRETCH_M = 1;
@@ -28,8 +27,6 @@ const EASE_M = 4;
 const OVERREACH_M = 2;
 const RISE_M = 1;
 const BESIDE_M = 15;
-/** A way runs along a wall where it turns from it by less than this (rad) */
-const ALONG_RAD = Math.PI / 6;
 /** Level ground on a wall's low side this far out (m) before the model's slope starts is the wall's foot too */
 const LEAD_M = 3;
 /** Stretches are looked up in squares this big (m) */
@@ -49,17 +46,16 @@ export interface GroundStep {
   /** The slope's top, and how far in */
   top: number;
   topIn: number;
-  /** Whether a way runs there along the wall's top: the ground from it on is as the model has it */
-  wayOnTop?: boolean;
+  /** The wall's top, the highest it holds the ground up (m above sea level), where its height is known */
+  holds?: number;
   /** How much of the step is taken at a and at b: less toward a free end of the wall */
   shareA: number;
   shareB: number;
 }
 
-/** The stretches of the retaining walls, with the slopes the elevation model has at them (none where it has no step), no farther in than the ways along their tops */
-export function groundSteps(barriers: readonly Barrier[], heightAt: (e: number, n: number) => number | undefined, roads: readonly Road[] = []): GroundStep[] {
+/** The stretches of the retaining walls, with the slopes the elevation model has at them (none where it has no step) */
+export function groundSteps(barriers: readonly Barrier[], heightAt: (e: number, n: number) => number | undefined): GroundStep[] {
   const walls = barriers.filter((b) => b.kind === "retaining_wall" && b.line.length >= 2);
-  const ways = segmentGrid(roads.filter((road) => road.kind !== "steps" && offStructures(road)).map(({ line }) => ({ line, half: 0 })), CELL_M, undefined, WALL_REACH_M);
   // ends shared by two walls are no free ends
   const ends = new Map<string, number>();
   for (const wall of walls) {
@@ -140,16 +136,10 @@ export function groundSteps(barriers: readonly Barrier[], heightAt: (e: number, 
       const low = (leans.get(legOf[s.segment]) ?? 0) < 0 ? 1 : -1;
       const [down, up] = low === 1 ? [s.left, s.right] : [s.right, s.left];
       const footOut = slopeEnd(down, -1, LEAD_M);
+      const holds = footOut === undefined || wall.heightEstimated ? undefined : down[footOut] + wall.height;
       const slopeIn = slopeEnd(up, 1);
-      // only a height the wall is known to have tells that a way beside it is on its top, not on the smoothed slope
-      const height = footOut === undefined || wall.heightEstimated ? undefined : wall.height;
-      const level = height === undefined || footOut === undefined ? Infinity : down[footOut] + height;
-      // where the slope goes on over the wall's height, it is a bank's too, and there, as where the slope has ended
-      // before the way, one over half way up the wall is on its top: the model has it lower, smoothed
-      const bank = slopeIn === undefined || up[slopeIn] >= level + MIN_STEP_M;
-      const half = wayOnTop(ways, s, -low, up, level - (height ?? 0) / 2);
-      const way = half !== undefined && (bank || half >= slopeIn) ? half : wayOnTop(ways, s, -low, up, level);
-      const topIn = way !== undefined && way <= (slopeIn ?? Infinity) ? way : slopeIn;
+      const over = holds === undefined ? -1 : up.findIndex((h) => h >= holds);
+      const topIn = slopeIn !== undefined && over >= 0 ? Math.min(slopeIn, over) : slopeIn;
       const stepped = footOut !== undefined && topIn !== undefined && up[topIn] - down[footOut] >= MIN_STEP_M;
       // a stretch with no step is kept with no reach, so the ground beside it is not taken for a stepped one's
       const step: GroundStep = {
@@ -157,7 +147,8 @@ export function groundSteps(barriers: readonly Barrier[], heightAt: (e: number, 
         a: s.a,
         b: s.b,
         low,
-        ...(stepped ? { foot: down[footOut], footOut, top: up[topIn], topIn, wayOnTop: way !== undefined } : { foot: 0, footOut: 0, top: 0, topIn: 0 }),
+        ...(stepped ? { foot: down[footOut], footOut, top: Math.min(up[topIn], holds ?? Infinity), topIn } : { foot: 0, footOut: 0, top: 0, topIn: 0 }),
+        ...(holds === undefined ? {} : { holds }),
         shareA: s.shareA,
         shareB: s.shareB,
       };
@@ -171,29 +162,6 @@ export function groundSteps(barriers: readonly Barrier[], heightAt: (e: number, 
     stepOnlyTheWall(line);
   }
   return steps;
-}
-
-/**
- * How far in (m, whole) from a stretch's middle the nearest way along it runs that is at least as high as `level`, on
- * its side (1 left, -1 right) where the model has the heights `up`; undefined where none does
- */
-function wayOnTop(ways: RectGrid<{ a: Point; b: Point }>, { a, b }: { a: Point; b: Point }, side: number, up: number[], level: number): number | undefined {
-  const [e, n]: Point = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-  const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  const [ue, un] = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
-  let nearest: number | undefined;
-  for (const way of ways.at([e, n])) {
-    // the way's ends along the stretch and in from it
-    const [[p, inP], [q, inQ]] = [way.a, way.b].map(([x, y]) => [(x - e) * ue + (y - n) * un, ((y - n) * ue - (x - e) * un) * side]);
-    if (p * q > 0 || Math.abs(inQ - inP) > Math.abs(q - p) * Math.tan(ALONG_RAD) || p === q) {
-      continue;
-    }
-    const inward = Math.round(inP + ((inQ - inP) * p) / (p - q));
-    if (inward > 0 && inward < Math.min(nearest ?? Infinity, up.length) && up[inward] >= level) {
-      nearest = inward;
-    }
-  }
-  return nearest;
 }
 
 /**
@@ -285,13 +253,15 @@ export function stepAtWalls(
       return distance < step.footOut && h > step.foot ? h - (h - step.foot) * shareAt(step, t) : h;
     }
     // on the high side, up to the highest the stretches with the point on theirs take it: inside a corner, where the
-    // model smooths two walls' steps together, one's slope may be followed out along the other's; but where a way runs
-    // along the nearest's top, not to the higher ground the wall holds up farther along it
+    // model smooths two walls' steps together, one's slope may be followed out along the other's, but
+    // no higher than the nearest's wall holds it up
+    const holds = step.holds ?? Infinity;
     let raised = h;
-    for (const other of step.wayOnTop ? [step] : near) {
+    for (const other of near) {
       const at = other === step ? nearest : besideStep(other, e, n);
-      if (at.high && at.distance < other.topIn && h < other.top) {
-        raised = Math.max(raised, h + (other.top - h) * shareAt(other, at.t));
+      const top = Math.min(other.top, holds);
+      if (at.high && at.distance < other.topIn && h < top) {
+        raised = Math.max(raised, h + (top - h) * shareAt(other, at.t));
       }
     }
     return raised;

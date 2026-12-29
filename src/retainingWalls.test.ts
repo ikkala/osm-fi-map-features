@@ -1,12 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Point } from "./geometry.ts";
-import type { Barrier, Road } from "./osm.ts";
+import type { Barrier } from "./osm.ts";
 import { groundSteps, stepAtWalls, type GroundStep } from "./retainingWalls.ts";
 import { defined } from "./testing.ts";
 
+/** A wall whose height is not known */
 function wall(osm: string, line: Point[]): Barrier {
-  return { osm, kind: "retaining_wall", height: 1, line };
+  return { osm, kind: "retaining_wall", height: 1, heightEstimated: true, line };
+}
+
+/** The same with its height known */
+function known(osm: string, line: Point[], height: number): Barrier {
+  return { osm, kind: "retaining_wall", height, line };
 }
 
 // a wall along n = 0 holding up 84 in the north over 80 in the south, the model's slope from n = -4 to 2
@@ -106,35 +112,20 @@ test("a wall drawn round its body, one face there and the other back, has each f
   assert.deepEqual([...lows(1)], [1]);
 });
 
-// a wall along n = 0 holding up 83.5 over 81, on it a bench whose slope the model has too steep to be flat, and a bank up past it to 86 at n = 9
-const benched = (_e: number, n: number) => (n <= -2 ? 81 : n <= 1 ? 81 + ((n + 2) / 3) * 2.3 : n <= 4 ? 83.3 + (n - 1) * 0.21 : Math.min(86, 83.93 + (n - 4) * 0.42));
-const path = (line: Point[], more: Partial<Road> = {}): Road => ({ osm: "w9", kind: "footway", width: 2.5, layer: 0, bridge: false, tunnel: false, line, ...more });
-
-test("a way along a wall's top is where the ground it holds up ends, not the top of the bank past the way", () => {
-  const walls = [{ ...wall("w1", [[0, 0], [40, 0]]), height: 2 }];
-  const at = (roads: Road[], barriers = walls) => [1, 2, 3, 6].map((n) => round(stepAtWalls(benched, groundSteps(barriers, benched, roads))(20, n)));
-  const top = round(benched(20, 2));
-  const along = path([[-5, 2], [45, 2]]);
-  // level with the way up to it, and past it the bank as it is
-  const stepped = [top, top, round(benched(20, 3)), round(benched(20, 6))];
-  assert.deepEqual(at([along]), stepped);
-  assert.deepEqual(at([path([[45, 2], [-5, 2]])]), stepped);
-  assert.deepEqual(at([]), [86, 86, 86, 86]);
-  // a way across the wall's line, one on a bridge, and steps tell nothing of it
-  for (const other of [path([[20, -5], [20, 12]]), { ...along, bridge: true, deck: [90, 90] }, { ...along, kind: "steps" }]) {
-    assert.deepEqual(at([other]), at([]));
+test("a wall of a known height holds the ground up level with its top, the bank behind it as it is", () => {
+  // a wall along n = 0, the ground behind it a path near 82 and past it a bank, higher where e > 20
+  const banked = (e: number, n: number) => (n <= -2 ? 80 : n <= 1 ? 80 + ((n + 2) / 3) * 1.8 : n <= 4 ? 81.8 + (n - 1) * 0.1 : 82.1 + Math.min(n - 4, 4) * (e > 20 ? 1.5 : 0.5));
+  const ground = stepAtWalls(banked, groundSteps([known("w1", [[0, 0], [40, 0]], 1.8)], banked));
+  for (const e of [10, 18, 22, 30]) {
+    assert.deepEqual([-1, 0.5, 2, 3].map((n) => round(ground(e, n))), [80, 81.8, 81.9, 82]);
+    assert.equal(round(ground(e, 6)), round(banked(e, 6)));
   }
-  // nor one lower than the wall is high, on the slope the model makes of it, or where its height is not known
-  assert.deepEqual(at([along], [{ ...walls[0], height: 6 }]), at([]));
-  assert.deepEqual(at([along], [{ ...walls[0], heightEstimated: true }]), at([]));
-  // but one over half way up a wall too low to hold up all of the slope is on its top, which the model smooths lower
-  assert.deepEqual(at([along], [{ ...walls[0], height: 3 }]), stepped);
 });
 
-test("beside a way along a wall's top the ground is not raised to what the wall holds up past the way's end", () => {
-  const at = stepAtWalls(benched, groundSteps([{ ...wall("w1", [[0, 0], [40, 0]]), height: 2 }], benched, [path([[-5, 2], [20, 2]])]));
-  assert.equal(round(at(30, 3)), 86);
-  for (const e of [10, 15, 19]) {
-    assert.equal(round(at(e, 3)), round(benched(e, 3)));
-  }
+test("beside a wall of a known height the ground is not raised to what a higher wall it goes on as holds up", () => {
+  const high = (e: number, n: number) => (e < 20 ? Math.min(blurred(e, n), 82) : 80 + (blurred(e, n) - 80) * 2);
+  const walls = [known("w1", [[0, 0], [20, 0]], 2), known("w2", [[20, 0], [40, 0]], 8)];
+  const ground = stepAtWalls(high, groundSteps(walls, high));
+  assert.equal(round(ground(18, 1)), 82);
+  assert.equal(round(ground(30, 1)), 88);
 });

@@ -136,7 +136,7 @@ export function steppedGround(world: OsmWorld, ground: Ground, logger: Logger): 
   const { features } = world;
   let steps: GroundStep[] = [];
   ground.lay("walls", (below) => {
-    steps = groundSteps(features.barriers, below, features.roads);
+    steps = groundSteps(features.barriers, below);
     return stepAtWalls(below, steps);
   });
   const stepping = steps.filter((s) => s.footOut > 0 || s.topIn > 0);
