@@ -24,11 +24,11 @@
     "measure-storeys": "node scripts/measureStoreys.ts"
   },
   "dependencies": {
-    "earcut": "^3.2.3",
-    "highs": "1.15.4",
+    "earcut": "^3.3.0",
+    "highs": "1.16.1",
     "laz-perf": "^0.0.7",
     "polygon-clipping": "^0.15.7",
-    "proj4": "^2.22.0"
+    "proj4": "^2.23.1"
   },
   "devDependencies": {
     "@types/emscripten": "^1.41.6",
