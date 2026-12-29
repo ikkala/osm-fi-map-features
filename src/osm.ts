@@ -366,6 +366,8 @@ export interface Tree {
   trunk?: number;
   /** Meters across the crown (diameter_crown), when known */
   crown?: number;
+  /** It forks into several stems by the ground, as a tree register tells */
+  manyStemmed?: true;
   /** denotation=* in lower case: avenue, street, urban, natural_monument, ..., when OSM tells */
   denotation?: string;
   /** A tree on a bridge: the deck's height (m above sea level) it stands on */

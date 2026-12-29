@@ -1,5 +1,5 @@
 // Street and park trees from city tree registers: WFS point layers in the common Finnish parks register
-// format (Kasviryhma, Kasvilaji, Pituusluokka, Rungon_ymparys), fetched only for maps reaching their area.
+// format (Kasviryhma, Kasvilaji, Pituusluokka, Rungon_ymparys, Olotila), fetched only for maps reaching their area.
 import { fetchWfs, type CacheOptions } from "./cache.ts";
 import { field, optionalNumber, optionalString, pointFeatures } from "./json.ts";
 import type { GeoBox, TreeKind } from "./osm.ts";
@@ -56,6 +56,8 @@ export interface RegisterTree {
   genus?: string;
   /** Meters around the trunk at chest height, when measured */
   trunk?: number;
+  /** It forks into several stems by the ground */
+  manyStemmed?: true;
   /** Meters across the crown, when measured (laserTrees.ts) */
   crown?: number;
 }
@@ -101,6 +103,7 @@ export function parseTreeRegister(response: unknown): RegisterTree[] {
       ...(genus && { genus }),
       // centimeters in the register
       ...(kind !== "shrub" && circumference !== undefined && circumference > 0 && { trunk: circumference / 100 }),
+      ...(kind !== "shrub" && optionalString(field(properties, "Olotila")) === "MONIRUNKOINEN" && { manyStemmed: true as const }),
     });
   }
   return result;
