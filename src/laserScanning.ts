@@ -28,9 +28,9 @@ const MIN_ABOVE_SHARE = 0.8;
 /** The roof is the height under this share of the points over the ground, below what stands on a small part of it */
 const ROOF_SHARE = 0.98;
 /** LAS classes: ground and water, under no roof */
-const GROUND_CLASSES = new Set([2, 9]);
+export const GROUND_CLASSES = new Set([2, 9]);
 /** LAS classes: noise, left out */
-const NOISE_CLASSES = new Set([7, 18]);
+export const NOISE_CLASSES = new Set([7, 18]);
 /** Outlines are indexed in square cells this big (m) */
 const CELL_M = 25;
 /** Followed by the sheet, "<sheet>.json" */

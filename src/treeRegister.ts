@@ -51,9 +51,13 @@ export interface RegisterTree {
   longitude: number;
   kind: TreeKind;
   height: number;
+  /** The register has neither a height class nor a trunk to tell the height, the default for the kind */
+  heightGuessed?: true;
   genus?: string;
   /** Meters around the trunk at chest height, when measured */
   trunk?: number;
+  /** Meters across the crown, when measured (laserTrees.ts) */
+  crown?: number;
 }
 
 /**
@@ -93,6 +97,7 @@ export function parseTreeRegister(response: unknown): RegisterTree[] {
       latitude,
       kind,
       height: registerTreeHeight(heightClass, circumference, kind),
+      ...(!heightClass?.match(/^\d/) && !circumference && { heightGuessed: true as const }),
       ...(genus && { genus }),
       // centimeters in the register
       ...(kind !== "shrub" && circumference !== undefined && circumference > 0 && { trunk: circumference / 100 }),

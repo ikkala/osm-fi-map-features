@@ -23,8 +23,8 @@ test("parseTreeRegister reads the kind, height, genus and trunk of each plant", 
   });
   assert.deepEqual(parsed, [
     { longitude: 23.1, latitude: 61.1, kind: "broadleaved", height: 18, genus: "betula", trunk: 1.5 },
-    { longitude: 23.2, latitude: 61.2, kind: "conifer", height: 10 },
-    { longitude: 23.3, latitude: 61.3, kind: "shrub", height: 2, genus: "syringa" },
+    { longitude: 23.2, latitude: 61.2, kind: "conifer", height: 10, heightGuessed: true },
+    { longitude: 23.3, latitude: 61.3, kind: "shrub", height: 2, heightGuessed: true, genus: "syringa" },
   ]);
 });
 
