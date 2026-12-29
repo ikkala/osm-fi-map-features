@@ -89,7 +89,8 @@ and the map is only combined from them when it is built. `fileCache(dir)` keeps 
 register's `name`), `tampere-roof-tops-*.json` (a layer of 3D building parts by its `name`), and
 `mml-roof-colours-<e>_<n>.json` (the colours worked out from the orthophoto by outline, a file per square of the
 photo, so maps of different places keep theirs; the images are not kept), and `mml-laser-roofs-<sheet>.json` (the
-roofs worked out from the laser scanning by outline, a file per map sheet; the point clouds are not kept).
+roofs worked out from the laser scanning by outline, a file per map sheet; the point clouds are not kept)
+and `mml-laser-canopy-<sheet>.json` (for trees).
 
 `edits` (`readOsmEdits` or `parseOsmEdits` of OSM XML files) shows edits of the OSM data in the map before they are
 uploaded (`src/edits.ts`). Once uploaded, the edits are in the fetched data anyway and the file can go.
@@ -144,7 +145,7 @@ Where to look:
   `src/underbridges.ts` (ways under a deck), `src/stairs.ts` (staircases' landings).
 - Railways and tramways: `src/trackbeds.ts`; platforms `src/platforms.ts`; pitches and level paved areas
   `src/pitches.ts`.
-- Trees `src/forests.ts` and `src/treeRegister.ts`, street lamps `src/lamps.ts` (and along lit ways `src/litLamps.ts`), crossings, traffic signals and
+- Trees `src/forests.ts`, `src/treeRegister.ts`, `src/laserTrees.ts`, street lamps `src/lamps.ts` (and along lit ways `src/litLamps.ts`), crossings, traffic signals and
   gates `src/streets.ts`, fences and walls `src/barriers.ts`, playground equipment `src/playgrounds.ts`, bicycle
   parking `src/bicycleParking.ts`, street furniture and guard rails `src/streetFurniture.ts`, landmarks `src/landmarks.ts`, `src/seamarks.ts` and `src/rides.ts`.
 - People walking and cycling along each way (`footfall`, `cycling`): `src/footfall.ts`, with its constants in

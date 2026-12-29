@@ -34,9 +34,10 @@ import { fillLitWays } from "./litLamps.ts";
 import { landmarkQuery, moveLandmarksOffWays, parseLandmarks } from "./landmarks.ts";
 import { applyLaserShapes, type LaserRoofShape } from "./laserRoofShapes.ts";
 import { fetchLaserRoofs, LASER_ATTRIBUTION } from "./laserScanning.ts";
+import { fetchLaserTrees } from "./laserTrees.ts";
 import { splitByMeasuredParts } from "./measuredParts.ts";
 import { fetchRoofColours, ORTHO_ATTRIBUTION } from "./ortho.ts";
-import { bounds, LEVEL_HEIGHT_M, parseOsm, type Building, type GeoBox, type OsmElement, type OverpassResponse } from "./osm.ts";
+import { bounds, LEVEL_HEIGHT_M, parseOsm, type Building, type GeoBox, type OsmElement, type OverpassResponse, type Tree } from "./osm.ts";
 import { widenForParked } from "./parkedWidths.ts";
 import { openBuildings, openDoorways, openRailHalls, type ThroughBuildings } from "./passages.ts";
 import { pitchBoxes, setLevelTops } from "./pitches.ts";
@@ -605,7 +606,33 @@ export function footfallStage(world: OsmWorld, logger: Logger): void {
   logger.log(`cycling on ${cycling.ways} ways`);
 }
 
-/** The register trees, which replace OSM's where they overlap, and the trees on ways moved beside them. Returns the attributions. */
+/** The register trees' heights and crowns from the laser scanning, where it tells them, `osm` the trees OSM has among them. Whether any was measured. */
+async function measureTrees(trees: RegisterTree[], osm: Tree[], buildings: Building[], apiKey: string, sources: Sources, logger: Logger): Promise<boolean> {
+  const upright = trees.filter(({ kind }) => kind !== "shrub");
+  const known = upright.map((tree) => ({ at: toTm35fin(tree), ...(!tree.heightGuessed && { height: tree.height }) }));
+  // an OSM tree at a register tree is the same one
+  const others = mergeTrees(trees.map((tree) => ({ ...tree, point: sources.toMeters(tree.latitude, tree.longitude) })), osm)
+    .slice(trees.length)
+    .filter(({ kind }) => kind !== "shrub")
+    .map(({ point }) => ({ at: toTm35fin(sources.toGeo(point)), other: true }));
+  const [outlines, options] = mmlRequest(buildings, apiKey, sources, logger);
+  const { trees: measured, cached, fetched, failed } = await fetchLaserTrees([...known, ...others], outlines.map((outline, k) => ({ outline, height: buildings[k].height })), options);
+  let crowns = 0;
+  for (const [index, { height, crown }] of measured) {
+    upright[index].height = height;
+    if (crown !== undefined) {
+      upright[index].crown = crown;
+      crowns++;
+    }
+  }
+  logger.log(
+    `laser scanning: ${measured.size} of ${upright.length} register trees' heights measured, ${crowns} with their crowns ` +
+      `(${cached} sheets cached, ${fetched} fetched${failed > 0 ? `, ${failed} failed` : ""})`,
+  );
+  return measured.size > 0;
+}
+
+/** The register trees, measured, which replace OSM's where they overlap, and the trees on ways moved beside them. Returns the attributions. */
 export async function treeStage(world: OsmWorld, sources: Sources, treeSources: TreeRegisterSource[], logger: Logger): Promise<string[]> {
   const { features } = world;
   const attributions: string[] = [];
@@ -625,8 +652,17 @@ export async function treeStage(world: OsmWorld, sources: Sources, treeSources: 
     }
   }
   if (registerTrees.length > 0) {
+    if (sources.mmlApiKey) {
+      try {
+        if (await measureTrees(registerTrees, features.trees, features.buildings, sources.mmlApiKey, sources, logger)) {
+          attributions.push(LASER_ATTRIBUTION);
+        }
+      } catch (err) {
+        logger.warn(`warning: no trees from the laser scanning: ${messageOf(err)}`);
+      }
+    }
     features.trees = mergeTrees(
-      registerTrees.map(({ latitude, longitude, ...tree }) => ({ point: sources.toMeters(latitude, longitude), ...tree })),
+      registerTrees.map(({ latitude, longitude, heightGuessed: _, ...tree }) => ({ point: sources.toMeters(latitude, longitude), ...tree })),
       features.trees,
     );
     logger.log(`${osmTrees - (features.trees.length - registerTrees.length)} of ${osmTrees} OSM trees at a register tree`);
