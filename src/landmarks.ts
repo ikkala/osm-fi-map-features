@@ -73,6 +73,8 @@ export interface Pier {
   height?: number;
   /** surface=*, else material=*, in lower case (wood, concrete, ...), when OSM tells */
   surface?: string;
+  /** colour=*, when OSM tells */
+  colour?: string;
   /** mooring=* in lower case (yes, no, guest, private, cruise, ...), when OSM tells */
   mooring?: string;
   /** Meters: mooring:max_length=*, the longest boat that moors there, when OSM tells */
@@ -391,7 +393,7 @@ function addElement(result: Landmarks, tags: Record<string, string>, shape: Shap
         ...truthy({ outline, holes }),
         ...(tags.floating === "yes" && { floating: true }),
         ...(height !== undefined && { height }),
-        ...truthy({ surface, mooring }),
+        ...truthy({ surface, colour: tags.colour?.trim(), mooring }),
         ...(mooringLength !== undefined && { mooringLength }),
       });
     }
