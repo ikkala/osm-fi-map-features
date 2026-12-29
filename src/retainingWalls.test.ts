@@ -5,8 +5,14 @@ import type { Barrier } from "./osm.ts";
 import { groundSteps, stepAtWalls, type GroundStep } from "./retainingWalls.ts";
 import { defined } from "./testing.ts";
 
+/** A wall whose height is not known */
 function wall(osm: string, line: Point[]): Barrier {
-  return { osm, kind: "retaining_wall", height: 1, line };
+  return { osm, kind: "retaining_wall", height: 1, heightEstimated: true, line };
+}
+
+/** The same with its height known */
+function known(osm: string, line: Point[], height: number): Barrier {
+  return { osm, kind: "retaining_wall", height, line };
 }
 
 // a wall along n = 0 holding up 84 in the north over 80 in the south, the model's slope from n = -4 to 2
@@ -104,4 +110,22 @@ test("a wall drawn round its body, one face there and the other back, has each f
   const lows = (n: number) => new Set(steps.filter((s) => s.a[1] === n && s.b[1] === n).map((s) => s.low));
   assert.deepEqual([...lows(-1)], [-1]);
   assert.deepEqual([...lows(1)], [1]);
+});
+
+test("a wall of a known height holds the ground up level with its top, the bank behind it as it is", () => {
+  // a wall along n = 0, the ground behind it a path near 82 and past it a bank, higher where e > 20
+  const banked = (e: number, n: number) => (n <= -2 ? 80 : n <= 1 ? 80 + ((n + 2) / 3) * 1.8 : n <= 4 ? 81.8 + (n - 1) * 0.1 : 82.1 + Math.min(n - 4, 4) * (e > 20 ? 1.5 : 0.5));
+  const ground = stepAtWalls(banked, groundSteps([known("w1", [[0, 0], [40, 0]], 1.8)], banked));
+  for (const e of [10, 18, 22, 30]) {
+    assert.deepEqual([-1, 0.5, 2, 3].map((n) => round(ground(e, n))), [80, 81.8, 81.9, 82]);
+    assert.equal(round(ground(e, 6)), round(banked(e, 6)));
+  }
+});
+
+test("beside a wall of a known height the ground is not raised to what a higher wall it goes on as holds up", () => {
+  const high = (e: number, n: number) => (e < 20 ? Math.min(blurred(e, n), 82) : 80 + (blurred(e, n) - 80) * 2);
+  const walls = [known("w1", [[0, 0], [20, 0]], 2), known("w2", [[20, 0], [40, 0]], 8)];
+  const ground = stepAtWalls(high, groundSteps(walls, high));
+  assert.equal(round(ground(18, 1)), 82);
+  assert.equal(round(ground(30, 1)), 88);
 });

@@ -1,7 +1,8 @@
 // Retaining walls step the ground. The elevation model's grid smooths a wall into a slope several meters wide,
 // and the ways along its foot lean and wobble on it. Beside a retaining wall the ground is taken down to the
 // slope's foot on its low side and up to its top on the high side, as far out as the slope reaches, so the
-// ground steps at the wall.
+// ground steps at the wall. A wall holds up no ground over its own top: where its height is known, the slope going on
+// up from there is a bank's behind it.
 import { distancesAlong, pointKey, pushTo, type Point } from "./geometry.ts";
 import type { Barrier } from "./osm.ts";
 
@@ -45,6 +46,8 @@ export interface GroundStep {
   /** The slope's top, and how far in */
   top: number;
   topIn: number;
+  /** The wall's top, the highest it holds the ground up (m above sea level), where its height is known */
+  holds?: number;
   /** How much of the step is taken at a and at b: less toward a free end of the wall */
   shareA: number;
   shareB: number;
@@ -133,7 +136,10 @@ export function groundSteps(barriers: readonly Barrier[], heightAt: (e: number, 
       const low = (leans.get(legOf[s.segment]) ?? 0) < 0 ? 1 : -1;
       const [down, up] = low === 1 ? [s.left, s.right] : [s.right, s.left];
       const footOut = slopeEnd(down, -1, LEAD_M);
-      const topIn = slopeEnd(up, 1);
+      const holds = footOut === undefined || wall.heightEstimated ? undefined : down[footOut] + wall.height;
+      const slopeIn = slopeEnd(up, 1);
+      const over = holds === undefined ? -1 : up.findIndex((h) => h >= holds);
+      const topIn = slopeIn !== undefined && over >= 0 ? Math.min(slopeIn, over) : slopeIn;
       const stepped = footOut !== undefined && topIn !== undefined && up[topIn] - down[footOut] >= MIN_STEP_M;
       // a stretch with no step is kept with no reach, so the ground beside it is not taken for a stepped one's
       const step: GroundStep = {
@@ -141,7 +147,8 @@ export function groundSteps(barriers: readonly Barrier[], heightAt: (e: number, 
         a: s.a,
         b: s.b,
         low,
-        ...(stepped ? { foot: down[footOut], footOut, top: up[topIn], topIn } : { foot: 0, footOut: 0, top: 0, topIn: 0 }),
+        ...(stepped ? { foot: down[footOut], footOut, top: Math.min(up[topIn], holds ?? Infinity), topIn } : { foot: 0, footOut: 0, top: 0, topIn: 0 }),
+        ...(holds === undefined ? {} : { holds }),
         shareA: s.shareA,
         shareB: s.shareB,
       };
@@ -246,12 +253,15 @@ export function stepAtWalls(
       return distance < step.footOut && h > step.foot ? h - (h - step.foot) * shareAt(step, t) : h;
     }
     // on the high side, up to the highest the stretches with the point on theirs take it: inside a corner, where the
-    // model smooths two walls' steps together, one's slope may be followed out along the other's
+    // model smooths two walls' steps together, one's slope may be followed out along the other's, but
+    // no higher than the nearest's wall holds it up
+    const holds = step.holds ?? Infinity;
     let raised = h;
     for (const other of near) {
       const at = other === step ? nearest : besideStep(other, e, n);
-      if (at.high && at.distance < other.topIn && h < other.top) {
-        raised = Math.max(raised, h + (other.top - h) * shareAt(other, at.t));
+      const top = Math.min(other.top, holds);
+      if (at.high && at.distance < other.topIn && h < top) {
+        raised = Math.max(raised, h + (top - h) * shareAt(other, at.t));
       }
     }
     return raised;
