@@ -125,6 +125,16 @@ test("a way along a wall's top is where the ground it holds up ends, not the top
     assert.deepEqual(at([other]), at([]));
   }
   // nor one lower than the wall is high, on the slope the model makes of it, or where its height is not known
-  assert.deepEqual(at([along], [{ ...walls[0], height: 4 }]), at([]));
+  assert.deepEqual(at([along], [{ ...walls[0], height: 6 }]), at([]));
   assert.deepEqual(at([along], [{ ...walls[0], heightEstimated: true }]), at([]));
+  // but one over half way up a wall too low to hold up all of the slope is on its top, which the model smooths lower
+  assert.deepEqual(at([along], [{ ...walls[0], height: 3 }]), stepped);
+});
+
+test("beside a way along a wall's top the ground is not raised to what the wall holds up past the way's end", () => {
+  const at = stepAtWalls(benched, groundSteps([{ ...wall("w1", [[0, 0], [40, 0]]), height: 2 }], benched, [path([[-5, 2], [20, 2]])]));
+  assert.equal(round(at(30, 3)), 86);
+  for (const e of [10, 15, 19]) {
+    assert.equal(round(at(e, 3)), round(benched(e, 3)));
+  }
 });

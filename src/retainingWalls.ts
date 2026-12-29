@@ -49,6 +49,8 @@ export interface GroundStep {
   /** The slope's top, and how far in */
   top: number;
   topIn: number;
+  /** Whether a way runs there along the wall's top: the ground from it on is as the model has it */
+  wayOnTop?: boolean;
   /** How much of the step is taken at a and at b: less toward a free end of the wall */
   shareA: number;
   shareB: number;
@@ -140,8 +142,14 @@ export function groundSteps(barriers: readonly Barrier[], heightAt: (e: number, 
       const footOut = slopeEnd(down, -1, LEAD_M);
       const slopeIn = slopeEnd(up, 1);
       // only a height the wall is known to have tells that a way beside it is on its top, not on the smoothed slope
-      const way = slopeIn === undefined || footOut === undefined || wall.heightEstimated ? undefined : wayOnTop(ways, s, -low, up, down[footOut] + wall.height);
-      const topIn = way !== undefined && slopeIn !== undefined ? Math.min(way, slopeIn) : slopeIn;
+      const height = footOut === undefined || wall.heightEstimated ? undefined : wall.height;
+      const level = height === undefined || footOut === undefined ? Infinity : down[footOut] + height;
+      // where the slope goes on over the wall's height, it is a bank's too, and there, as where the slope has ended
+      // before the way, one over half way up the wall is on its top: the model has it lower, smoothed
+      const bank = slopeIn === undefined || up[slopeIn] >= level + MIN_STEP_M;
+      const half = wayOnTop(ways, s, -low, up, level - (height ?? 0) / 2);
+      const way = half !== undefined && (bank || half >= slopeIn) ? half : wayOnTop(ways, s, -low, up, level);
+      const topIn = way !== undefined && way <= (slopeIn ?? Infinity) ? way : slopeIn;
       const stepped = footOut !== undefined && topIn !== undefined && up[topIn] - down[footOut] >= MIN_STEP_M;
       // a stretch with no step is kept with no reach, so the ground beside it is not taken for a stepped one's
       const step: GroundStep = {
@@ -149,7 +157,7 @@ export function groundSteps(barriers: readonly Barrier[], heightAt: (e: number, 
         a: s.a,
         b: s.b,
         low,
-        ...(stepped ? { foot: down[footOut], footOut, top: up[topIn], topIn } : { foot: 0, footOut: 0, top: 0, topIn: 0 }),
+        ...(stepped ? { foot: down[footOut], footOut, top: up[topIn], topIn, wayOnTop: way !== undefined } : { foot: 0, footOut: 0, top: 0, topIn: 0 }),
         shareA: s.shareA,
         shareB: s.shareB,
       };
@@ -277,9 +285,10 @@ export function stepAtWalls(
       return distance < step.footOut && h > step.foot ? h - (h - step.foot) * shareAt(step, t) : h;
     }
     // on the high side, up to the highest the stretches with the point on theirs take it: inside a corner, where the
-    // model smooths two walls' steps together, one's slope may be followed out along the other's
+    // model smooths two walls' steps together, one's slope may be followed out along the other's; but where a way runs
+    // along the nearest's top, not to the higher ground the wall holds up farther along it
     let raised = h;
-    for (const other of near) {
+    for (const other of step.wayOnTop ? [step] : near) {
       const at = other === step ? nearest : besideStep(other, e, n);
       if (at.high && at.distance < other.topIn && h < other.top) {
         raised = Math.max(raised, h + (other.top - h) * shareAt(other, at.t));
