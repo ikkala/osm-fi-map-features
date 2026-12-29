@@ -136,6 +136,7 @@ async function canopies(
   result: LaserTreeResult,
 ): Promise<Map<string, Uint8Array>> {
   const found = new Map<string, Uint8Array>();
+  const toFetch: [string, Point][] = [];
   for (const [sheet, corner] of [...sheets].sort(([a], [b]) => (a < b ? -1 : 1))) {
     const key = `${CACHE_PREFIX}${sheet}.json`;
     const text = options.refresh ? undefined : await options.cache.get(key);
@@ -144,13 +145,19 @@ async function canopies(
     if (field(json, "version") === CACHE_VERSION && typeof cells === "string") {
       found.set(sheet, new Uint8Array(gunzipSync(Buffer.from(cells, "base64"))));
       result.cached++;
-      continue;
+    } else {
+      toFetch.push([sheet, corner]);
     }
+  }
+  if (toFetch.length > 0) {
+    options.log?.(`the laser scanning for the trees: ${sheets.size} sheets, ${result.cached} cached, ${toFetch.length} to fetch`);
+  }
+  for (const [i, [sheet, corner]] of toFetch.entries()) {
     try {
-      options.log?.(`fetching the laser scanning of sheet ${sheet} for its trees`);
+      options.log?.(`fetching the laser scanning of sheet ${sheet} for its trees (${i + 1} of ${toFetch.length})`);
       const bytes = await fetchLaserSheet(sheet, options.apiKey);
       const canopy = bytes ? await canopyOf((visit) => readLaz(bytes, visit), corner) : new Uint8Array(CELLS * CELLS).fill(UNSEEN);
-      await options.cache.put(key, JSON.stringify({ version: CACHE_VERSION, cells: gzipSync(canopy, { level: 9 }).toString("base64") }));
+      await options.cache.put(`${CACHE_PREFIX}${sheet}.json`, JSON.stringify({ version: CACHE_VERSION, cells: gzipSync(canopy, { level: 9 }).toString("base64") }));
       found.set(sheet, canopy);
       result.fetched++;
     } catch (err) {

@@ -59,6 +59,8 @@ test("a sheet whose fetch fails leaves out only the roofs needing it", async (t)
   assert.deepEqual([result.cached, result.fetched, result.failed], [1, 0, 1]);
   assert.deepEqual([...result.roofs], [[0, 104]]);
   assert.ok(logged.some((m) => /failed, its roofs left out: no network/.test(m)), logged.join("\n"));
+  assert.equal(logged[0], "the laser scanning for the roofs: 1 sheets to fetch for 1 roofs");
+  assert.match(logged[1], /^fetching the laser scanning of sheet \w+ for up to 1 roofs \(1 of 1\)$/);
   // nothing cached for it: fetched another time
   assert.equal(await cache.get(`mml-laser-roofs-${mapSheet(333010, 6822005)}.json`), undefined);
 });

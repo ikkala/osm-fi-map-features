@@ -341,9 +341,14 @@ export async function fetchLaserRoofs(
   const done = new Set<string>();
   const failed = new Set<string>();
   const next = () => pending.flatMap(({ needs }) => [...needs].sort()).find((sheet) => !done.has(sheet) && !failed.has(sheet));
-  for (let sheet = next(); sheet !== undefined; sheet = next()) {
+  const toFetch = new Set(pending.flatMap(({ needs }) => [...needs])).size;
+  if (toFetch > 0) {
+    const roofs = pending.reduce((sum, { missing }) => sum + missing.length, 0);
+    options.log?.(`the laser scanning for the roofs: ${toFetch} sheets to fetch for ${roofs} roofs`);
+  }
+  for (let sheet = next(), i = 1; sheet !== undefined; sheet = next(), i++) {
     const waiting = pending.filter(({ needs }) => needs.has(sheet)).reduce((sum, { missing }) => sum + missing.length, 0);
-    options.log?.(`fetching the laser scanning of sheet ${sheet} for up to ${waiting} roofs`);
+    options.log?.(`fetching the laser scanning of sheet ${sheet} for up to ${waiting} roofs (${i} of ${toFetch})`);
     let bytes: Uint8Array | undefined;
     try {
       bytes = await fetchLaserSheet(sheet, options.apiKey);
