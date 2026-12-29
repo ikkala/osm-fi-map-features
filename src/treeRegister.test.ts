@@ -15,14 +15,14 @@ test("parseTreeRegister reads the kind, height, genus and trunk of each plant", 
   const point = (lon: number, lat: number) => ({ type: "Point", coordinates: [lon, lat] });
   const parsed = parseTreeRegister({
     features: [
-      { geometry: point(23.1, 61.1), properties: { Kasviryhma: "Lehtipuu", Kasvilaji: "BETULA PENDULA (RAUDUSKOIVU)", Pituusluokka: "16 - 20m", Rungon_ymparys: 150 } },
+      { geometry: point(23.1, 61.1), properties: { Kasviryhma: "Lehtipuu", Kasvilaji: "BETULA PENDULA (RAUDUSKOIVU)", Pituusluokka: "16 - 20m", Rungon_ymparys: 150, Olotila: "MONIRUNKOINEN" } },
       { geometry: point(23.2, 61.2), properties: { Kasviryhma: "Havupuu", Kasvilaji: "HAVUPUU", Pituusluokka: "Ei tietoa", Rungon_ymparys: 0 } },
       { geometry: point(23.3, 61.3), properties: { Kasviryhma: "Lehtipensas", Kasvilaji: "SYRINGA VULGARIS (PIHASYREENI)" } },
       { geometry: null, properties: { Kasviryhma: "Lehtipuu" } },
     ],
   });
   assert.deepEqual(parsed, [
-    { longitude: 23.1, latitude: 61.1, kind: "broadleaved", height: 18, genus: "betula", trunk: 1.5 },
+    { longitude: 23.1, latitude: 61.1, kind: "broadleaved", height: 18, genus: "betula", trunk: 1.5, manyStemmed: true },
     { longitude: 23.2, latitude: 61.2, kind: "conifer", height: 10, heightGuessed: true },
     { longitude: 23.3, latitude: 61.3, kind: "shrub", height: 2, heightGuessed: true, genus: "syringa" },
   ]);
