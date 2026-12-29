@@ -26,6 +26,7 @@ import {
   footfallStage,
   gambrelStage,
   osmWorld,
+  pierStage,
   pitchStage,
   registerStage,
   roofColourStage,
@@ -388,6 +389,7 @@ export class MapBuilder {
     const fairways = await detailStage(world, sources, windowed, logger);
     let buildingGround: BuildingGround | undefined;
     if (shaped) {
+      pierStage(world, shaped.tunnelled, logger);
       buildingGround = buildingGroundStage(world, shaped.tunnelled, logger);
       attributions.push(...(await buildingHeightStage(world, sources, shaped.tunnelled, buildingGround, roofTopSources, logger)));
     }

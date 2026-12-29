@@ -142,7 +142,7 @@ Where to look:
   lid).
 - Bridges: `src/bridges.ts` (decks of spans and boardwalks, and steps telling a deck's height), `src/decks.ts`
   (bridge outlines as decks), `src/deckIndex.ts` (the decks' heights, and what is under or on one),
-  `src/underbridges.ts` (ways under a deck), `src/stairs.ts` (staircases' landings).
+  `src/underbridges.ts` (ways under), `src/stairs.ts` (landings), `src/pierDecks.ts` (piers').
 - Railways and tramways: `src/trackbeds.ts`; platforms `src/platforms.ts`; pitches and level paved areas
   `src/pitches.ts`.
 - Trees `src/forests.ts`, `src/treeRegister.ts`, `src/laserTrees.ts`, street lamps `src/lamps.ts` (and along lit ways `src/litLamps.ts`), crossings, traffic signals and

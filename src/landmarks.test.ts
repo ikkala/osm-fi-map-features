@@ -106,7 +106,7 @@ test("a landmark faces its direction, and tells when it is on a wall", () => {
 test("piers and dams as lines with a width or as outlines", () => {
   const found = parseLandmarks(
     [
-      way(1, [[0, 0], [0, 10]], { man_made: "pier", floating: "yes", surface: "wood" }),
+      way(1, [[0, 0], [0, 10]], { man_made: "pier", floating: "yes", height: "1.6 m", surface: "wood", colour: "grey" }),
       way(2, square(20, 0, 5), { man_made: "pier", name: "Laituri" }),
       way(3, [[40, 0], [50, 0]], { man_made: "pier", width: "3.5" }),
       way(4, [[60, 0], [70, 0]], { waterway: "dam" }),
@@ -116,11 +116,11 @@ test("piers and dams as lines with a width or as outlines", () => {
     ORIGIN,
   );
   assert.deepEqual(
-    found.piers.map((p) => [p.osm, p.width, p.outline?.length, p.floating, p.surface, p.name]),
+    found.piers.map((p) => [p.osm, p.width, p.outline?.length, p.floating, p.height, p.surface, p.colour, p.name]),
     [
-      ["w1", PIER_WIDTH_M, undefined, true, "wood", undefined],
-      ["w2", undefined, 4, undefined, undefined, "Laituri"],
-      ["w3", 3.5, undefined, undefined, undefined, undefined],
+      ["w1", PIER_WIDTH_M, undefined, true, 1.6, "wood", "grey", undefined],
+      ["w2", undefined, 4, undefined, undefined, undefined, undefined, "Laituri"],
+      ["w3", 3.5, undefined, undefined, undefined, undefined, undefined, undefined],
     ],
   );
   assert.deepEqual(
