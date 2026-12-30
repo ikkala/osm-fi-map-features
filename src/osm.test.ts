@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { inheritFromOutlines } from "./buildingParts.ts";
 import { openDoorways, openPassages, openRailHalls, passagesOnToWalls } from "./passages.ts";
 import { areaKind, compassDegrees, elementsWithin, fetchOverpass, meters, mergeOverpass, overpassQuery, overpassRefusal, type Building, type OverpassResponse, type Rail, type Road, type Tree } from "./osm.ts";
-import type { Point } from "./geometry.ts";
+import { crossing, type Point } from "./geometry.ts";
 import { inTunnel } from "./profile.ts";
 import { LocalProjection } from "./projection.ts";
 import { cutIntoTiles, tilePieces, tilesCovering, tilesCoveringAny } from "./tiles.ts";
@@ -1045,6 +1045,24 @@ test("a way through a building gets a room walled off from the building's inside
   const splitWalls = defined(split.passageRooms).flatMap((room) => room.walls);
   assert.ok(!splitWalls.some(([a, b]) => [a, b].some(([x, y]) => x > 14.9 && x < 16 && y > 4.4 && y < 5.2)), `walls ${splitWalls.map(round)}`);
   assert.ok(splitWalls.some(([a, b]) => a[0] === 25 && b[0] === 25 && a[1] - b[1] > 1.8), `walls ${splitWalls.map(round)}`);
+
+  // a way ending at a door's in the side wall, that one carried on out through the wall, and steps going on beside
+  // them: they part there, and the corner between the door's room and the steps' is walled on both its sides
+  const corner = building([[0, 0], [13.4, 0], [13.3, 6.2], [12.8, 8.8], [0, 6.8]]);
+  openPassages(
+    [corner],
+    [
+      { line: [[6.4, 5.7], [6.9, 6.4], [10.4, 6.9]], width: 1.8, height: 3 },
+      { line: [[10.4, 6.9], [10.2, 8.4]], width: 3.4, height: 4 },
+      { line: [[10.34, 7.4], [10.07, 9.4]], width: 3.4, height: 4 },
+      { line: [[13.3, 5.8], [6.5, 4.8]], width: 1.1, height: 3 },
+    ],
+  );
+  const cornerWalls = defined(corner.passageRooms).flatMap((room) => room.walls);
+  const intoCorner: [Point, Point][] = [[[10.2, 6.3], [11.4, 6.5]], [[10.2, 6.7], [11.4, 6.6]], [[11, 7.6], [11.4, 6.7]], [[11.6, 7.8], [11.8, 6.8]]];
+  for (const [from, to] of intoCorner) {
+    assert.ok(cornerWalls.some(([a, b]) => crossing(a, b, from, to, 0)), `${from} sees ${to} past the walls ${cornerWalls.map(round).join(" ")}`);
+  }
 
   // a tunnel in a cut under a building (no height) only opens its walls
   const station = building([[0, 0], [20, 0], [20, 10], [0, 10]]);

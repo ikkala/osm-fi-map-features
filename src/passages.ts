@@ -283,7 +283,8 @@ const BEHIND_WALL_M = 0.1;
  * lies in it. Rooms overlapping on the same side of a side wall, as a passage carried on through its building's
  * wall (passagesOnToWalls) over the passage's own, both keep it; the passage's end just inside the wall is open
  * where the carried-on room goes on out through the wall. Nor is a gap walled that is all within NEAR_ROOMS_M of
- * two other rooms, one at each end (a walk and steps beside it going on from a wider way's end).
+ * two other rooms, one at each end (a walk and steps beside it going on from a wider way's end; but not across an end
+ * from which they part).
  */
 function setRoomWalls(rooms: PassageRoom[]): void {
   const quads = rooms.map((room) =>
@@ -294,17 +295,24 @@ function setRoomWalls(rooms: PassageRoom[]): void {
     quads.flatMap((others, o) =>
       o !== r && others.some((quad) => pointInRing(p, quad) || nearestOnLine([...quad, quad[0]], p).distance <= NEAR_ROOMS_M) ? [o] : [],
     );
-  // a piece of wall all within NEAR_ROOMS_M of other rooms, its ends of different ones: a gap between them; not of a
-  // room over this one at the piece, on its side of it (the room is on the wall's right), which is no gap
-  const between = ([a, b]: [Point, Point], r: number) => {
+  // whether two rooms come within NEAR_ROOMS_M of each other
+  const together = (p: number, q: number) =>
+    [[p, q], [q, p]].some(([one, other]) => quads[one].some((quad) => quad.some((corner) => near(corner, one).includes(other))));
+  // a piece of wall all within NEAR_ROOMS_M of other rooms, its ends of different ones: a gap between them, across an
+  // end only where those are together; not of a room over this one at the piece, on its side of it (the room is on the
+  // wall's right), which is no gap, nor across an end of one starting a little farther in
+  const between = ([a, b]: [Point, Point], r: number, end: boolean) => {
     const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
     const steps = Math.ceil(length / (NEAR_ROOMS_M / 2));
     const at = (k: number): Point => [a[0] + ((b[0] - a[0]) * k) / steps, a[1] + ((b[1] - a[1]) * k) / steps];
-    const inside: Point = [(a[0] + b[0]) / 2 + ((b[1] - a[1]) / length) * BEHIND_WALL_M, (a[1] + b[1]) / 2 - ((b[0] - a[0]) / length) * BEHIND_WALL_M];
-    const over = new Set(quads.flatMap((others, o) => (o !== r && others.some((quad) => pointInRing(inside, quad)) ? [o] : [])));
+    const inside = (end ? [BEHIND_WALL_M, NEAR_ROOMS_M] : [BEHIND_WALL_M]).map((depth): Point => [
+      (a[0] + b[0]) / 2 + ((b[1] - a[1]) / length) * depth,
+      (a[1] + b[1]) / 2 - ((b[0] - a[0]) / length) * depth,
+    ]);
+    const over = new Set(quads.flatMap((others, o) => (o !== r && others.some((quad) => inside.some((p) => pointInRing(p, quad))) ? [o] : [])));
     const around = (p: Point) => near(p, r).filter((o) => !over.has(o));
     const [first, last] = [around(a), around(b)];
-    return first.some((p) => last.some((q) => q !== p)) && Array.from({ length: steps - 1 }, (_, k) => at(k + 1)).every((p) => around(p).length > 0);
+    return first.some((p) => last.some((q) => q !== p && (!end || together(p, q)))) && Array.from({ length: steps - 1 }, (_, k) => at(k + 1)).every((p) => around(p).length > 0);
   };
   rooms.forEach((room, r) => {
     const { sections, closed } = room;
@@ -342,7 +350,7 @@ function setRoomWalls(rooms: PassageRoom[]): void {
           [a[0] + (b[0] - a[0]) * t0, a[1] + (b[1] - a[1]) * t0],
           [a[0] + (b[0] - a[0]) * t1, a[1] + (b[1] - a[1]) * t1],
         ])
-        .filter((piece) => !between(piece, r));
+        .filter((piece) => !between(piece, r, end));
     });
   });
 }
