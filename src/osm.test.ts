@@ -1063,6 +1063,12 @@ test("a way through a building gets a room walled off from the building's inside
   for (const [from, to] of intoCorner) {
     assert.ok(cornerWalls.some(([a, b]) => crossing(a, b, from, to, 0)), `${from} sees ${to} past the walls ${cornerWalls.map(round).join(" ")}`);
   }
+  // and the corner's two walls go on past each other, so that no slit is left where they meet
+  const meeting = cornerWalls.filter(([a, b]) => [a, b].every(([x, y]) => x > 10 && x < 12.5 && y > 5.7 && y < 7.6));
+  assert.equal(meeting.length, 2);
+  const [[a, b], [c, d]] = meeting;
+  const past = [crossing(a, b, c, d, 0), crossing(c, d, a, b, 0)].map((hit) => defined(hit).at);
+  assert.ok(past.every((at) => at > 0.05 && at < 0.95), `cross at ${past}`);
 
   // a tunnel in a cut under a building (no height) only opens its walls
   const station = building([[0, 0], [20, 0], [20, 10], [0, 10]]);
