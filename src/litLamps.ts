@@ -3,8 +3,9 @@
 // lamps are not mapped. Tunnels, steps and indoor ways are left out, and so is a lamp that would stand in another
 // way's room (its width and ROOM_SIDE_M past its sides) at its way's layer or above: a tram's track beside the
 // street, on the ground or on the bridge they share, a carriageway beside a lit path, a railway's or a road's bridge
-// over the lit way, which the pole would stand through. The lamps get their heights and facing as OSM's do (lamps.ts).
-import { distancesAlong, distanceToSegment, grownRect, pointAt, RectGrid, type Point } from "./geometry.ts";
+// over the lit way, which the pole would stand through. Where its place beside a way on land is in the water, the lamp
+// stands on the way's left, or is left out where that is no better. The lamps get their heights and facing as OSM's do (lamps.ts).
+import { distancesAlong, distanceToSegment, grownRect, pointAt, polygonTest, RectGrid, type Point, type Polygon } from "./geometry.ts";
 import { bounds, DEFAULT_LAMP_HEIGHTS, type Rail, type Road, type StreetLamp } from "./osm.ts";
 import { inTunnel } from "./profile.ts";
 import { ROOM_SIDE_M, widthOf } from "./ways.ts";
@@ -19,8 +20,8 @@ const GRID_M = 50;
 /** Ways no lamp is put by */
 const UNLIT_KINDS = new Set(["steps", "corridor", "elevator", "platform", "proposed", "via_ferrata", "bus_stop"]);
 
-/** Puts lamps along the lit ways where OSM has none near, out of the other ways' and the rails' rooms; returns how many */
-export function fillLitWays(lamps: StreetLamp[], roads: Road[], rails: Rail[] = []): number {
+/** Puts lamps along the lit ways where OSM has none near, out of the other ways' and the rails' rooms and the water; returns how many */
+export function fillLitWays(lamps: StreetLamp[], roads: Road[], rails: Rail[] = [], water: Polygon[] = []): number {
   const lit = roads.filter((road) => road.lit && !inTunnel(road) && !UNLIT_KINDS.has(road.kind) && road.line.length >= 2);
   if (lit.length === 0) {
     return 0;
@@ -38,6 +39,11 @@ export function fillLitWays(lamps: StreetLamp[], roads: Road[], rails: Rail[] = 
   // another way's room at the lamp's way's layer (on the ground, or on the same bridge) or over it
   const inAnother = (p: Point, own: Road) =>
     ways.at(p).some(({ a, b, room, layer, way }) => way !== own && layer >= own.layer && distanceToSegment(p, a, b) < room);
+  const waters = new RectGrid<(point: Point) => boolean>(GRID_M, grownRect(over, GRID_M));
+  for (const polygon of water) {
+    waters.add(bounds(polygon.outer), polygonTest(polygon));
+  }
+  const inWater = (p: Point) => waters.at(p).some((test) => test(p));
   const cells = new Map<string, Point[]>();
   const key = (x: number, y: number) => `${x},${y}`;
   const add = (p: Point) => {
@@ -80,8 +86,11 @@ export function fillLitWays(lamps: StreetLamp[], roads: Road[], rails: Rail[] = 
         continue;
       }
       const out = road.width / 2 + KERB_M;
-      const point: Point = [middle[0] + (ey / step) * out, middle[1] - (ex / step) * out];
-      if (inAnother(point, road)) {
+      const beside = (side: number): Point => [middle[0] + (ey / step) * out * side, middle[1] - (ex / step) * out * side];
+      // a way over the water itself, on a bridge or a pier, has its lamps at its edge
+      const onLand = !inWater(middle);
+      const point = onLand && inWater(beside(1)) ? beside(-1) : beside(1);
+      if (inAnother(point, road) || (onLand && inWater(point))) {
         continue;
       }
       lamps.push({ point, height: DEFAULT_LAMP_HEIGHTS.unknown, heightEstimated: true, implied: true });

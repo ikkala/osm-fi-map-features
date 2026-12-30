@@ -71,3 +71,18 @@ test("a lit way under a railway's or a tramway's bridge gets no pole in the trac
   assert.equal(fillLitWays(underDeck, [path, deck]), fillLitWays([], [path]) - 1);
   assert.ok(underDeck.every((l) => Math.abs(l.point[0] - 105) >= deck.width / 2 + ROOM_SIDE_M));
 });
+
+test("a lit way by the water gets its lamps on its other side, none between two waters, and at its edge over the water", () => {
+  const shore = (minY: number, maxY: number) => ({ outer: [[-10, minY], [310, minY], [310, maxY], [-10, maxY]] as Point[], holes: [] });
+  const path = road("footway", [[0, 0], [300, 0]], { width: 2 });
+  const free = fillLitWays([], [path]);
+  const right = shore(-40, -1.2);
+  const lamps: StreetLamp[] = [];
+  assert.equal(fillLitWays(lamps, [path], [], [right]), free);
+  assert.ok(lamps.every((l) => Math.abs(l.point[1] - 1.5) < 1e-6), "on its left, on land");
+  assert.equal(fillLitWays([], [path], [], [right, shore(1.2, 40)]), 0);
+  // on a bridge or a pier the way itself is over the water
+  const over: StreetLamp[] = [];
+  assert.equal(fillLitWays(over, [path], [], [shore(-40, 40)]), free);
+  assert.ok(over.every((l) => Math.abs(l.point[1] + 1.5) < 1e-6), "on its right as elsewhere");
+});
