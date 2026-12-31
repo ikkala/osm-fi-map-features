@@ -399,7 +399,7 @@ export function setBridgeDecks<T extends BridgeLine>(
     if (length > APPROACH_STEP_M || ground === undefined || foot - ground < APPROACH_RISE_M || byEnd.has(key(far)) || onwards.length === 0 || !onwards.every((l) => onGround(l) && !telling(l) && l.deck === undefined)) {
       return undefined;
     }
-    const legs = onwards.map((l) => embankment({ line: l, atStart: key(l.line[0]) === key(far), length: 0, top: undefined }, foot, grade, heightAt));
+    const legs = onwards.map((l) => embankment({ line: l, atStart: key(l.line[0]) === key(far), length: 0, top: undefined }, foot, room.grade(l), heightAt));
     return legs.every((leg) => leg.length <= APPROACH_LEVEL_M && leg.length < lineLength(leg.line.line)) ? { length, foot, legs } : undefined;
   };
   for (const [k, end] of ends) {
@@ -413,7 +413,7 @@ export function setBridgeDecks<T extends BridgeLine>(
       const over = overDip(a, height);
       if (over) {
         raiseApproach(lines, { ...a, length: over.length }, height, heightAt, over.foot);
-        over.legs.forEach((leg) => raiseApproach(lines, leg, over.foot, heightAt));
+        over.legs.forEach((leg) => raiseApproach(lines, leg, over.foot, heightAt, over.foot - room.grade(leg.line) * leg.length));
       } else if (ramp.length > 0) {
         raiseApproach(lines, ramp, height, heightAt);
       }
