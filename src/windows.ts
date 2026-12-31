@@ -1,6 +1,7 @@
+import { partOutlines } from "./buildingParts.ts";
 import { FINNISH_DEFAULTS_MEASURED_IN_TAMPERE } from "./measuredDefaults.ts";
-import { inRect, orientedBox, pointInPolygon, ringArea, ringCentroid } from "./geometry.ts";
-import { bounds, type Building, type BuildingUse, type WindowStyle } from "./osm.ts";
+import { orientedBox, ringArea } from "./geometry.ts";
+import type { Building, BuildingUse, WindowStyle } from "./osm.ts";
 
 /** building=* values; other kinds are too varied to guess */
 const BY_KIND: Record<string, WindowStyle> = {
@@ -76,19 +77,14 @@ export function assignWindows(buildings: Building[]): number {
   const unusual = (b: Building) => special(b) || b.windowless === true || b.shelter !== undefined || b.material === "glass";
   const own = (b: Building): WindowStyle | undefined =>
     GENERIC_KINDS.has(b.kind) ? byUse(b) : BY_KIND[b.kind];
-  const outlines = buildings
-    .filter((b) => b.hasParts)
-    .map((b) => ({ polygon: b.polygon, box: bounds(b.polygon.outer), tower: tower(b), windows: unusual(b) ? undefined : own(b) }));
-  const around = (part: Building) => {
-    const centre = ringCentroid(part.polygon.outer);
-    return outlines.find(({ box, polygon }) => inRect(centre, box) && pointInPolygon(centre, polygon));
-  };
+  const outlines = partOutlines(buildings.filter((b) => b.part || b.hasParts));
   let count = 0;
   for (const b of buildings) {
-    const outline = b.part ? around(b) : undefined;
+    const outline = outlines.get(b);
     let windows: WindowStyle | undefined;
-    if (!b.hasParts && !unusual(b) && !(outline ? outline.tower : tower(b))) {
-      windows = b.part && GENERIC_KINDS.has(b.kind) && b.use === undefined ? outline?.windows : own(b);
+    if (!b.hasParts && !unusual(b) && !tower(outline ?? b)) {
+      const takesOutlines = b.part && GENERIC_KINDS.has(b.kind) && b.use === undefined;
+      windows = !takesOutlines ? own(b) : outline && !unusual(outline) ? own(outline) : undefined;
     }
     if (windows !== undefined) {
       b.windows = windows;

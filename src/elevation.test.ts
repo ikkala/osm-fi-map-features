@@ -99,3 +99,8 @@ test("elevationAt takes a point between two pieces' grids from the one with cell
   assert.equal(at(1013, 5002), undefined);
   assert.equal(elevationAt([west])(1007.5, 5002), 1007);
 });
+
+test("parseAsciiGrid refuses a text that ends in its header", () => {
+  assert.throws(() => parseAsciiGrid("Not found"), /not an ASCII grid/);
+  assert.throws(() => parseAsciiGrid("ncols 3\nnrows 2"), /not an ASCII grid/);
+});

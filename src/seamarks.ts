@@ -119,7 +119,7 @@ export function parseLight(tags: Record<string, string>): Light | undefined {
   const sectors = lights.flatMap(({ prefix, colour }) => {
     const from = number(tags[`${prefix}sector_start`]);
     const to = number(tags[`${prefix}sector_end`]);
-    return from !== undefined && to !== undefined ? [{ colour, from: from % 360, to: to % 360 }] : [];
+    return from !== undefined && to !== undefined && from % 360 !== to % 360 ? [{ colour, from: from % 360, to: to % 360 }] : [];
   });
   const height = positive(tags[`${first}height`]);
   return {

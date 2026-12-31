@@ -107,3 +107,22 @@ test("people cycle on cycleways and streets, not where bicycles may not go, and 
   estimateCycling([sidepath, plain], []);
   assert.ok(at(sidepath.cycling) > 0 && at(sidepath.cycling) < at(plain.cycling) / 4);
 });
+
+test("a tagged sidewalk is walked on where its street's carriageway is closed to walkers, but not on a private street", () => {
+  const street = (n: number, foot: string, extra: Partial<Road> = {}) => road(`w${n}`, "residential", [[0, n * 50], [100, n * 50]], { foot, ...extra });
+  const [sidepath, closed, untold, privately] = [
+    street(1, "use_sidepath", { sidewalks: "left" }),
+    street(2, "no", { sidewalks: "right" }),
+    street(3, "use_sidepath"),
+    street(4, "private", { sidewalks: "both" }),
+  ];
+  estimateFootfall([sidepath, closed, untold, privately], []);
+  assert.ok(sidepath.footfall && closed.footfall);
+  assert.deepEqual([untold.footfall, privately.footfall], [undefined, undefined]);
+});
+
+test("a sidewalk tagged on a kind of road otherwise not walked along has its walkers", () => {
+  const trunk = road("w1", "trunk", [[0, 0], [100, 0]], { sidewalks: "both" });
+  estimateFootfall([trunk], []);
+  assert.ok(trunk.footfall);
+});

@@ -109,13 +109,8 @@ export function setOutlineDecks<T extends DeckLine>(
     shaped.push({ outline, members, angle });
   }
   const done = new Set<T>(onOutlines);
-  const queue = [...heightsToMeet];
   const ground = (o: T) => !isBridge(o) && !o.deck && !o.floor && !o.lid && o.line.length >= 2;
-  for (let next = queue.shift(); next; next = queue.shift()) {
-    const [l, { start, end }] = next;
-    if (done.has(l)) {
-      continue;
-    }
+  for (const [l, { start, end }] of heightsToMeet) {
     done.add(l);
     // before its ramps are split off it with points of their own
     const mapped = l.line;
@@ -133,7 +128,7 @@ export function setOutlineDecks<T extends DeckLine>(
         const at = (x: Point) => (nearestOnLine(mapped, x).distance <= SHARED_M && nearestOnLine(ramp.line, x).distance <= TOUCH_M ? deckAt(ramp.line, ramp.heights, x) : undefined);
         const [s, e] = [at(p), at(q)];
         if (s !== undefined || e !== undefined) {
-          queue.push([o, { ...(s !== undefined && { start: s }), ...(e !== undefined && { end: e }) }]);
+          heightsToMeet.set(o, { ...(s !== undefined && { start: s }), ...(e !== undefined && { end: e }), ...heightsToMeet.get(o) });
         }
       }
     }

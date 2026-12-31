@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { inheritFromOutlines } from "./buildingParts.ts";
 import { openDoorways, openPassages, openRailHalls, passagesOnToWalls } from "./passages.ts";
-import { areaKind, compassDegrees, elementsWithin, fetchOverpass, meters, mergeOverpass, overpassQuery, overpassRefusal, type Building, type OverpassResponse, type Rail, type Road, type Tree } from "./osm.ts";
+import { areaKind, compassDegrees, elementsWithin, fetchOverpass, meters, mergeOverpass, number, overpassQuery, overpassRefusal, type Building, type OverpassResponse, type Rail, type Road, type Tree } from "./osm.ts";
 import { crossing, type Point } from "./geometry.ts";
 import { inTunnel } from "./profile.ts";
 import { LocalProjection } from "./projection.ts";
@@ -297,6 +297,24 @@ test("parseOsm keeps a ramp into a garage under a house in its tunnel, and the c
   assert.equal(corridor && inTunnel(corridor), false);
 });
 
+test("the ways indoors kept on from a tunnel's end are the same in any order of the elements", () => {
+  const tunnel: OverpassResponse["elements"][number] = { type: "way", id: 1, tags: { highway: "footway", tunnel: "yes", layer: "-1" }, geometry: [at(-50, 0), at(0, 0)] };
+  const indoors = (id: number, geometry: ReturnType<typeof at>[], level = "0"): OverpassResponse["elements"][number] => ({ type: "way", id, tags: { highway: "corridor", level }, geometry });
+  const kept = (elements: OverpassResponse["elements"]) => parseWorld([tunnel, ...elements], origin).features.roads.map((r) => `${r.osm} ${inTunnel(r)}`).sort();
+
+  const detour = indoors(2, [at(0, 0), at(0, 8), at(5, 8), at(5, 0)]);
+  const onward = [indoors(3, [at(5, 0), at(17, 0)]), indoors(4, [at(17, 0), at(25, 0)])];
+  const straight = indoors(5, [at(0, 0), at(5, 0)]);
+  const all = ["w1 true", "w2 false", "w3 false", "w4 false", "w5 false"];
+  assert.deepEqual(kept([detour, ...onward, straight]), all);
+  assert.deepEqual(kept([straight, detour, ...onward]), all);
+
+  const basement = indoors(6, [at(0, 0), at(20, 0)], "-1");
+  const groundFloor = indoors(7, [at(0, 0), at(0, 5)]);
+  assert.deepEqual(kept([basement, groundFloor]), ["w1 true", "w6 true"]);
+  assert.deepEqual(kept([groundFloor, basement]), ["w1 true", "w6 true"]);
+});
+
 test("parseOsm tells the ends of the ways indoors it leaves out, where a bridge may go into a building", () => {
   const { features, indoors } = parseWorld(
     [
@@ -501,6 +519,12 @@ test("meters parses OSM lengths", () => {
   assert.equal(meters("about 12"), undefined);
 });
 
+test("number parses the first of a list, and nothing from an empty value", () => {
+  assert.equal(number("3;4"), 3);
+  assert.equal(number(" 2,5 "), 2.5);
+  assert.deepEqual(["", " ", ";4", "many"].map(number), [undefined, undefined, undefined, undefined]);
+});
+
 test("areaKind prefers the first matching rule", () => {
   assert.equal(areaKind({ leisure: "park", natural: "water" }), "water");
   assert.equal(areaKind({ "area:highway": "footway" }), "paved");
@@ -565,6 +589,12 @@ test("tilesCoveringAny gives each tile of overlapping rectangles once, and tileP
   assert.deepEqual(tiles.map((t) => `${t.x}_${t.y}`), ["-1_-1", "0_-1", "1_-1", "-1_0", "0_0", "1_0", "2_0", "0_1", "1_1", "2_1"]);
   const pieces = tilePieces(tiles, 2);
   assert.deepEqual(pieces.map((piece) => piece.map((t) => `${t.x}_${t.y}`)), [["-1_-1"], ["0_-1", "1_-1"], ["-1_0"], ["0_0", "1_0", "0_1", "1_1"], ["2_0", "2_1"]]);
+});
+
+test("a line along a tile's edge is in the tile east or north of it, as a point there is", () => {
+  const names = (rect: Parameters<typeof tilesCovering>[0]) => tilesCovering(rect, 100).map((t) => `${t.x}_${t.y}`);
+  assert.deepEqual(names({ minX: 100, minY: 20, maxX: 100, maxY: 120 }), ["1_0", "1_1"]);
+  assert.deepEqual(names({ minX: 20, minY: -100, maxX: 80, maxY: -100 }), ["0_-1"]);
 });
 
 test("overpassQuery asks for every area rule key", () => {
@@ -1170,6 +1200,21 @@ test("a square drawn as a multipolygon is paved ground with its holes, and an ar
   );
   assert.equal(features.roads.length, 0);
   assert.ok(overpassQuery({ south: 61, west: 23, north: 62, east: 24 }).includes("relation[highway][type=multipolygon]"));
+});
+
+test("a road's area tagged as another paved ground too is one area, telling both", () => {
+  const { features } = parseWorld(
+    [
+      { type: "way", id: 1, tags: { highway: "pedestrian", area: "yes", place: "square", surface: "sett" }, geometry: square(0, 0, 20) },
+      { type: "way", id: 2, tags: { highway: "service", area: "yes", amenity: "parking" }, geometry: square(30, 0, 20) },
+      { type: "way", id: 3, tags: { highway: "pedestrian", area: "yes", leisure: "park" }, geometry: square(60, 0, 20) },
+    ],
+    origin,
+  );
+  assert.deepEqual(
+    features.areas.map((a) => [a.osm, a.kind, a.surface, a.parking === true, a.carriageway === true]),
+    [["w1", "paved", "sett", false, false], ["w2", "paved", undefined, true, true], ["w3", "paved", undefined, false, false], ["w3", "grass", undefined, false, false]],
+  );
 });
 
 test("parts take the frame and roof material of their outline", () => {

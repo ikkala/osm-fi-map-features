@@ -110,13 +110,10 @@ export function tilePieces(tiles: TileKey[], pieceTiles: number): TileKey[][] {
 }
 
 function tileRange(rect: Rect, size: number): Rect {
+  const minX = Math.floor(rect.minX / size);
+  const minY = Math.floor(rect.minY / size);
   // a rectangle ending exactly on a tile edge does not reach into the next tile
-  return {
-    minX: Math.floor(rect.minX / size),
-    minY: Math.floor(rect.minY / size),
-    maxX: Math.ceil(rect.maxX / size) - 1,
-    maxY: Math.ceil(rect.maxY / size) - 1,
-  };
+  return { minX, minY, maxX: Math.max(minX, Math.ceil(rect.maxX / size) - 1), maxY: Math.max(minY, Math.ceil(rect.maxY / size) - 1) };
 }
 
 function clippedHeights(

@@ -78,21 +78,25 @@ class PointGrid {
   }
 
   near(point: Point, distance: number): boolean {
-    return this.at(point, distance) !== undefined;
+    return this.nearest(point, distance) !== undefined;
   }
 
-  at(point: Point, distance: number): Point | undefined {
+  nearest(point: Point, distance: number): Point | undefined {
     const [x, y] = point;
+    let best: Point | undefined;
+    let bestDistance = distance;
     for (let i = Math.floor((x - distance) / this.#cell); i <= Math.floor((x + distance) / this.#cell); i++) {
       for (let j = Math.floor((y - distance) / this.#cell); j <= Math.floor((y + distance) / this.#cell); j++) {
         for (const p of this.#cells.get(`${i},${j}`) ?? []) {
-          if (Math.hypot(p[0] - x, p[1] - y) < distance) {
-            return p;
+          const d = Math.hypot(p[0] - x, p[1] - y);
+          if (d < bestDistance) {
+            best = p;
+            bestDistance = d;
           }
         }
       }
     }
-    return undefined;
+    return best;
   }
 }
 
@@ -106,7 +110,7 @@ export function mergeTrees(register: Tree[], osm: Tree[]): Tree[] {
   return [
     ...register,
     ...osm.filter((tree) => {
-      const at = grid.at(tree.point, SAME_TREE_M);
+      const at = grid.nearest(tree.point, SAME_TREE_M);
       const same = at && byPoint.get(at);
       if (same && tree.denotation && !same.denotation) {
         same.denotation = tree.denotation;

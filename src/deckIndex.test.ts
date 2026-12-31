@@ -37,6 +37,15 @@ test("the deck over a point is a bridge way's over its layer, as far as its edge
   assert.equal(index.over([30.5, 0], 0), undefined);
 });
 
+test("a narrow bridge way going on from a wide one is over the points past the wide one's end", () => {
+  const wide = road("w1", [[-20, 0], [0, 0]], { layer: 1, bridge: true, width: 14, deck: [100, 100] });
+  const narrow = road("w2", [[0, 0], [40, 0]], { layer: 1, bridge: true, width: 3, deck: [100, 104], roomUnder: 3 });
+  const index = new DeckIndex([wide, narrow]);
+  assert.deepEqual(index.over([1, 0], 0), { deck: 100.1, osm: "w2", taggedRoom: 3 });
+  assert.equal(index.over([-1, 6], 0)?.osm, "w1");
+  assert.equal(index.over([1, 6], 0), undefined);
+});
+
 test("an outline's deck as built is over its points, the lower where a bridge way's is there too, and none where it leaves the outline open", () => {
   const outline = { osm: "w9", polygon: { outer: square(-5), holes: [] } };
   const built: BridgeDeck[] = [{ osm: "w9", vertices: square(-5).slice(0, 3), triangles: [0, 1, 2], heights: [99, 99, 99] }];

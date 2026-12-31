@@ -1,3 +1,4 @@
+import { partOutlines } from "./buildingParts.ts";
 import { inRect, pointInPolygon, rectsMeet, ringCentroid, type Point, type Polygon, type Ring } from "./geometry.ts";
 import { bounds, LEVEL_HEIGHT_M, type Area, type Building, type Entrance } from "./osm.ts";
 import { platformTopAt } from "./platforms.ts";
@@ -36,20 +37,12 @@ export function setBuildingBases(
     const base = atDoor === undefined ? top : Math.max(range.low, Math.min(top, atDoor));
     return Math.max(base, highestLidUnder(b, lids));
   };
-  const outlines = buildings.filter((b) => b.hasParts).map((b) => ({ b, box: bounds(b.polygon.outer), entrances: [...(b.entrances ?? [])] }));
-  const outlineOf = (part: Building) => {
-    const centre = ringCentroid(part.polygon.outer);
-    return outlines.find(({ b: o, box }) => inRect(centre, box) && pointInPolygon(centre, o.polygon));
-  };
-  const partOutline = new Map<Building, (typeof outlines)[number]>();
-  for (const b of buildings) {
-    const outline = b.part ? outlineOf(b) : undefined;
-    if (outline) {
-      partOutline.set(b, outline);
-      outline.entrances.push(...(b.entrances ?? []));
-    }
+  const outlines = partOutlines(buildings.filter((b) => b.part || b.hasParts));
+  const outlineEntrances = new Map(buildings.filter((b) => b.hasParts).map((b) => [b, [...(b.entrances ?? [])]]));
+  for (const [part, outline] of outlines) {
+    outlineEntrances.get(outline)?.push(...(part.entrances ?? []));
   }
-  const outlineBases = new Map(outlines.map((o) => [o, baseOf(o.b, o.entrances)]));
+  const outlineBases = new Map([...outlineEntrances].map(([outline, entrances]) => [outline, baseOf(outline, entrances)]));
   const drawn = buildings.filter((b) => !b.hasParts).map((b) => ({ b, box: bounds(b.polygon.outer) }));
   const floating = (b: Building) => {
     const centre = ringCentroid(b.polygon.outer);
@@ -75,8 +68,8 @@ export function setBuildingBases(
       }
       continue;
     }
-    const outline = partOutline.get(b) ?? outlines.find((o) => o.b === b);
-    const base = outline ? outlineBases.get(outline) : baseOf(b, b.entrances ?? []);
+    const outline = outlines.get(b) ?? b;
+    const base = outlineBases.has(outline) ? outlineBases.get(outline) : baseOf(b, b.entrances ?? []);
     if (base !== undefined) {
       b.base = base;
       const low = lowestGround(b.polygon, lowAt);

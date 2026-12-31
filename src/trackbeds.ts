@@ -209,8 +209,10 @@ function setChainBed(
   const tram = TRAMWAYS.has(chain[0].rail.kind);
   if (tram) {
     // the lowest ceiling along a point's segments on either side, so that the bed between the points stays under it too
-    const layer = chain[0].rail.layer;
-    const ceilings = samples.map((s) => ({ d: s.d, c: ceilingAt(pointAt(line, along, s.d), layer) }));
+    const ceilings = chain.flatMap(({ rail }, k) => {
+      const [from, to] = spans[k];
+      return samples.filter((s) => s.d >= along[from] && s.d <= along[to]).map((s) => ({ d: s.d, c: ceilingAt(pointAt(line, along, s.d), rail.layer) }));
+    });
     const ceiling = along.map((d, i) => {
       const from = along[Math.max(0, i - 1)];
       const to = along[Math.min(along.length - 1, i + 1)];

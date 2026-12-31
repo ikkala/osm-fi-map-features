@@ -24,6 +24,7 @@ test("fitStoreys leaves out one-storey buildings and storey counts of few buildi
   const few = [{ storeys: 8, year: 1930, height: 60 }];
   const fit = fitStoreys([...buildings(1930, 3.4, 3), ...halls, ...few], 1920, 1946);
   assert.ok(fit && Math.abs(fit.storey - 3.4) < 0.01);
+  assert.equal(fit.buildings, 30);
   const ofOneStoreyCount = buildings(1930, 3.4, 3).filter((s) => s.storeys === 3);
   assert.equal(fitStoreys(ofOneStoreyCount, 1920, 1946), undefined);
   assert.equal(fitStoreys(buildings(1930, 3.4, 3), 1950, 1960), undefined);

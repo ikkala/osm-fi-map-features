@@ -60,7 +60,7 @@ export function solveFloors(
   deckOver?: (p: Point, layer: number) => { deck: number } | undefined,
 ): { floors: number; known: number; basements: Road[]; conflicts: FloorConflict[] } {
   const { tunnels, nodes, through, heightAt } = network;
-  const { beside, under } = pairOverlappingRooms(tunnels, nodes, through);
+  const { beside, under } = pairOverlappingRooms(network);
   const groups = touching(network, [...beside, ...under]);
   const basements = groups.filter(({ keys }) => keys.some((k) => nodes.get(k)?.inBuilding)).flatMap(({ ways }) => ways.filter(isRoad));
   const boundOf = (cost: number, bound: FloorConflict["bound"], lower: boolean) => ([k, v]: [string, number]): FloorBound =>
@@ -76,6 +76,7 @@ export function solveFloors(
   ];
   nodes.forEach((node) => (node.floor = node.portal ?? Infinity));
   const { count: knownAt, straight } = holdKnown(nodes, through, known);
+  lowerCarParksToEntrances(nodes);
   floorBounds.push(...[...straight].map(([k, { from, to, share }]): FloorBound => ({ cost: ROOM_COST, bound: "known", k, terms: [[k, 1], [from, share - 1], [to, -share]], lower: 0, upper: 0 })));
   floorBounds.push(...[...nodes].filter(([, node]) => node.portal !== undefined && !node.known).map(([k, node]): [string, number] => [k, node.floor]).map(boundOf(PORTAL_COST, "portal", true)));
   floorBounds.push(...beside.filter(([p, q]) => p !== q && !(nodes.get(p)?.known && nodes.get(q)?.known)).map(([p, q]): FloorBound => ({ cost: HARD_COST, bound: "hall", k: p, terms: [[p, 1], [q, -1]], lower: 0, upper: 0 })));
@@ -154,7 +155,8 @@ function bends(line: Point[]): { k: string; terms: [string, number][]; allowed: 
 }
 
 /** Pairs of points' keys, in `under` the lower tunnel's first */
-function pairOverlappingRooms(tunnels: Way[], nodes: Map<string, TunnelNode>, through: Map<string, Way[]>): { beside: [string, string][]; under: [string, string][] } {
+function pairOverlappingRooms(network: TunnelNetwork): { beside: [string, string][]; under: [string, string][] } {
+  const { tunnels, nodes, through } = network;
   const beside: [string, string][] = [];
   const under: [string, string][] = [];
   const rooms = tunnels.map((way) => ({ way, halfWidth: widthOf(way) / 2 + ROOM_SIDE_M, box: bounds(way.line), points: [...way.line] }));
@@ -168,9 +170,9 @@ function pairOverlappingRooms(tunnels: Way[], nodes: Map<string, TunnelNode>, th
       if (a === b || (a.way.layer === b.way.layer && !first) || !rectsMeet(a.box, b.box, reach)) {
         continue;
       }
-      const edges = branch ? hallEdges(a.way, b.way, reach, nodes, through) : [];
+      const edges = branch ? hallEdges(a.way, b.way, reach, network) : [];
       for (const p of [...a.points, ...edges]) {
-        const q = through.get(pointKey(p))?.includes(b.way) ? undefined : besideOn(b.way, p, reach, nodes, through);
+        const q = through.get(pointKey(p))?.includes(b.way) ? undefined : besideOn(b.way, p, reach, network);
         const [kp, kq] = [pointKey(p), q && pointKey(q)];
         if (kq === undefined) {
           continue;
@@ -215,7 +217,7 @@ function branchesAt(tunnels: Way[], nodes: Map<string, TunnelNode>, through: Map
   return branches;
 }
 
-function hallEdges(a: Way, b: Way, reach: number, nodes: Map<string, TunnelNode>, through: Map<string, Way[]>): Point[] {
+function hallEdges(a: Way, b: Way, reach: number, network: TunnelNetwork): Point[] {
   const inside = (x: Point) => nearestOnLine(b.line, x).distance < reach;
   const line = [...a.line];
   const edges: Point[] = [];
@@ -227,8 +229,8 @@ function hallEdges(a: Way, b: Way, reach: number, nodes: Map<string, TunnelNode>
       const middle = (into + out) / 2;
       [into, out] = inside(at(middle)) ? [middle, out] : [into, middle];
     }
-    const beside = inside(p) !== inside(q) && besideOn(b, at(into), reach, nodes, through, false) !== undefined;
-    const edge = beside ? besideOn(a, at(into), Infinity, nodes, through) : undefined;
+    const beside = inside(p) !== inside(q) && besideOn(b, at(into), reach, network, false) !== undefined;
+    const edge = beside ? besideOn(a, at(into), Infinity, network) : undefined;
     edges.push(...(edge ? [edge] : []));
   }
   return edges;
@@ -257,7 +259,7 @@ function touching(network: TunnelNetwork, pairs: [string, string][]): { keys: st
 }
 
 /** None past the line's ends: a way going on from it is not beside it. `add`: a point missing there goes into the line. */
-function besideOn(way: Way, p: Point, reach: number, nodes: Map<string, TunnelNode>, through: Map<string, Way[]>, add = true): Point | undefined {
+function besideOn(way: Way, p: Point, reach: number, { nodes, through, levels }: TunnelNetwork, add = true): Point | undefined {
   const line = way.line;
   const { point, distance, segment } = nearestOnLine(line, p);
   const [a, c] = [line[segment], line[segment + 1]];
@@ -277,7 +279,16 @@ function besideOn(way: Way, p: Point, reach: number, nodes: Map<string, TunnelNo
   line.splice(segment + 1, 0, point);
   na.next = na.next.map((n) => (n.key === pointKey(c) ? { key: pointKey(point), length: off(a) } : n));
   nc.next = nc.next.map((n) => (n.key === pointKey(a) ? { key: pointKey(point), length: off(c) } : n));
-  nodes.set(pointKey(point), { p: point, next: [{ key: pointKey(a), length: off(a) }, { key: pointKey(c), length: off(c) }], neededDepth: Math.min(na.neededDepth, nc.neededDepth), halfWidth: Math.min(na.halfWidth, nc.halfWidth), floor: Infinity });
+  nodes.set(pointKey(point), {
+    p: point,
+    next: [{ key: pointKey(a), length: off(a) }, { key: pointKey(c), length: off(c) }],
+    neededDepth: Math.min(na.neededDepth, nc.neededDepth),
+    halfWidth: Math.min(na.halfWidth, nc.halfWidth),
+    storeys: levels.get(way),
+    houseGround: na.houseGround === undefined || nc.houseGround === undefined ? undefined : Math.min(na.houseGround, nc.houseGround),
+    carParkFloor: na.carParkFloor,
+    floor: Infinity,
+  });
   through.set(pointKey(point), [way]);
   return point;
 }
@@ -347,6 +358,16 @@ function underFootings(buildings: Building[], network: TunnelNetwork, basements:
     }
   }
   return found;
+}
+
+function lowerCarParksToEntrances(nodes: Map<string, TunnelNode>): void {
+  const fixed = [...nodes].filter(([, node]) => node.portal !== undefined || node.known).map(([k, node]): [string, number] => [k, node.floor]);
+  const lowestFixed = leastCosts(nodes, fixed, () => 0);
+  for (const [k, node] of nodes) {
+    if (node.carParkFloor !== undefined) {
+      node.carParkFloor = Math.min(node.carParkFloor, lowestFixed.get(k) ?? Infinity);
+    }
+  }
 }
 
 function holdKnown(nodes: Map<string, TunnelNode>, through: Map<string, Way[]>, known: readonly KnownFloor[]): { count: number; straight: Map<string, Straight> } {

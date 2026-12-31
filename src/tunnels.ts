@@ -6,7 +6,6 @@ import { inTunnel, offStructures, profileOf } from "./profile.ts";
 import { bounds, LANE_WIDTH_M, type Building, type MapFeatures, type Opening, type Road } from "./osm.ts";
 import { BORED_TUNNEL_CLEARANCE_M, isRoad, MIN_ROAD_CLEARANCE_M, ROOF_THICKNESS_M, ROOM_SIDE_M, STAIRS_GRADE, TUNNEL_GRADE, userOf, WALKWAYS, widthOf, type Way } from "./ways.ts";
 
-/** A lower maxheight=* is a mistake in the data */
 export const CAR_PARK_CLEARANCE_M = 2.5;
 /** Enough for the ground's surface, smoothed between the model's points, to stay over the roof */
 export const COVER_M = 0.3;
@@ -264,6 +263,7 @@ export interface TunnelNetwork {
   tunnels: Way[];
   nodes: Map<string, TunnelNode>;
   through: Map<string, Way[]>;
+  levels: ReadonlyMap<Way, number[]>;
   walls: PortalWall[];
   /** The ground, raised to the walls */
   heightAt: (e: number, n: number) => number | undefined;
@@ -277,7 +277,7 @@ export function tunnelNetwork(features: MapFeatures, modelAt: (e: number, n: num
   fitCarParks(tunnels, nodes, through);
   const walls = portalWalls(features.roads, tunnels, nodes, modelAt);
   const heightAt = raiseToWalls(modelAt, portalWallsAt(walls));
-  return { tunnels, nodes, through, walls, heightAt };
+  return { tunnels, nodes, through, levels, walls, heightAt };
 }
 
 function linkPoints(tunnels: Way[], levels: ReadonlyMap<Way, number[]>): { nodes: Map<string, TunnelNode>; through: Map<string, Way[]> } {

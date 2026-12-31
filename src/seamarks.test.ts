@@ -116,3 +116,8 @@ test("a sequence starting dark goes round to start lit; a period longer than it 
   assert.deepEqual(lightPhases("Fl", undefined, 5, "(1)+1+(1)+1"), [1, 1, 1, 2]);
   assert.deepEqual(lightPhases("Fl", undefined, 5, "about a second"), [0.5, 4.5]);
 });
+
+test("a light whose sector goes round the whole circle has no sectors", () => {
+  const light = defined(parseLight({ "seamark:light:colour": "white", "seamark:light:sector_start": "0", "seamark:light:sector_end": "360" }));
+  assert.equal(light.sectors, undefined);
+});

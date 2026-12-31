@@ -3,7 +3,7 @@
 // areas tagged ground=levelled, whose outlines' nodes have the ground's height there (ele, in the elevation model's
 // system) and which may have an ease of their own (m; 0 where the ground steps at the outline, as at a wall).
 import { LocalProjection, type GeoPoint } from "./projection.ts";
-import type { Point } from "./geometry.ts";
+import { distanceToRing, type Point } from "./geometry.ts";
 import { readText, type TextSource } from "./text.ts";
 
 const POINT_SPACING_M = 2;
@@ -104,18 +104,6 @@ function inside(outline: readonly Point[], [e, n]: Point): boolean {
   return result;
 }
 
-function fromEdge(outline: readonly Point[], [e, n]: Point): number {
-  let best = Infinity;
-  for (let i = 0; i < outline.length - 1; i++) {
-    const [ae, an] = outline[i];
-    const de = outline[i + 1][0] - ae;
-    const dn = outline[i + 1][1] - an;
-    const t = Math.min(1, Math.max(0, ((e - ae) * de + (n - an) * dn) / (de * de + dn * dn)));
-    best = Math.min(best, Math.hypot(ae + de * t - e, an + dn * t - n));
-  }
-  return best;
-}
-
 /** From the model's height at a point to the levelled one: inside an area, a surface between the heights along its outline */
 export function levelGround(areas: readonly LevelledArea[]): (point: Point, height: number) => number {
   return (point, height) => {
@@ -131,7 +119,7 @@ export function levelGround(areas: readonly LevelledArea[]): (point: Point, heig
         sum += w * h;
         weights += w;
       }
-      const share = ease > 0 ? Math.min(1, fromEdge(outline, point) / ease) : 1;
+      const share = ease > 0 ? Math.min(1, distanceToRing(point, outline) / ease) : 1;
       return height + (sum / weights - height) * share;
     }
     return height;

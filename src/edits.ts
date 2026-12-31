@@ -167,7 +167,7 @@ export function applyOsmEdits(elements: OsmElement[], edits: OsmEdit[], addNew: 
     }
   }
   if (addNew) {
-    result.push(...edits.filter((edit) => edit.action === "create").map((edit) => edit.element));
+    result.push(...edits.filter((edit) => edit.action === "create").map(({ element }) => (element.type === "way" && element.geometry ? { ...element, center: centre(element.geometry) } : element)));
     for (const [k, edit] of changes) {
       const node = edit.element;
       if (edit.action === "modify" && !found.has(k) && node.type === "node" && node.lat !== undefined && Object.keys(node.tags ?? {}).length > 0) {

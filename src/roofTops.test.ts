@@ -123,6 +123,23 @@ test("applyRoofTops leaves out a roof too steep for its building, and buildings 
   assert.deepEqual([narrow.height, narrow.roofShape, half.height], [3.6, undefined, 6.4]);
 });
 
+test("applyRoofTops leaves out a top too high over the storeys for any roof, though the roof's height is tagged", () => {
+  const tagged = building(0, 20, 10, { levels: 2, height: 9, roofShape: "gabled", roofAngle: 0, roofHeight: 3, roofShapeEstimated: undefined });
+  const taggedSteep = building(100, 20, 10, { levels: 2, height: 21, roofShape: "gabled", roofAngle: 0, roofHeight: 15, roofShapeEstimated: undefined });
+  const match = applyRoofTops([tagged, taggedSteep], [part(0, 0, 20, 10, 40), part(100, 0, 20, 10, 21.5)]);
+  assert.deepEqual([match.heights, match.rejected], [1, 1]);
+  assert.deepEqual([tagged.height, tagged.roofHeight, toTenth(taggedSteep.height)], [9, 3, 21.5]);
+});
+
+test("applyRoofTops gives a roof of a tagged height the laser scanning's roof where the top is too high for it", () => {
+  const tagged = (x: number) => building(x, 20, 10, { levels: 2, height: 20, roofShape: "gabled", roofAngle: 0, roofHeight: 3, roofShapeEstimated: undefined });
+  const [scanned, scannedTooHigh] = [tagged(0), tagged(100)];
+  const roofs = new Map([[scanned, BASE + 9.5], [scannedTooHigh, BASE + 30]]);
+  const match = applyRoofTops([scanned, scannedTooHigh], [part(0, 0, 20, 10, 40), part(100, 0, 20, 10, 40)], (b) => roofs.get(b));
+  assert.deepEqual([match.heights, match.lowered, match.rejected], [1, 1, 1]);
+  assert.deepEqual([toTenth(scanned.height), scanned.roofHeight, scannedTooHigh.height], [9.5, 3, 20]);
+});
+
 test("applyRoofTops measures a building without storeys, its guessed roof at most half of it", () => {
   const church = building(0, 30, 15, { kind: "church", height: 13.5, heightEstimated: true, heightByType: true, roofShape: "gabled", roofAngle: 0, roofHeight: 6, roofHeightEstimated: true });
   const shed = building(100, 4, 3, { kind: "shed", height: 3, heightEstimated: true });

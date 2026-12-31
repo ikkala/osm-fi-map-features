@@ -142,11 +142,11 @@ function kindFactors(roads: Road[], mode: Mode): { factors: Map<Road, number>; s
       } else if (road.sidewalks === "none" || road.sidewalks === "separate") {
         factor = 0;
       } else if (road.sidewalks !== undefined) {
-        factor = (factor || TAGGED_SIDEWALK_FACTOR) * (road.sidewalks === "both" ? 1 : 0.5);
+        factor *= road.sidewalks === "both" ? 1 : 0.5;
       } else if (beside() || UNWALKED_UNLESS_TAGGED.has(road.kind)) {
         factor = 0;
       }
-    } else if (!walkway && mode === "walking" && road.sidewalks !== undefined && road.sidewalks !== "none" && road.sidewalks !== "separate" && !inTunnel(road)) {
+    } else if (!walkway && access !== "private" && mode === "walking" && road.sidewalks !== undefined && road.sidewalks !== "none" && road.sidewalks !== "separate" && !inTunnel(road)) {
       factor = TAGGED_SIDEWALK_FACTOR * (road.sidewalks === "both" ? 1 : 0.5);
     }
     factors.set(road, factor);

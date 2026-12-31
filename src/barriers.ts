@@ -106,7 +106,8 @@ export function leaveOutOnDecks(features: MapFeatures, heightAt: (e: number, n: 
     const lengths = distancesAlong(barrier.line);
     const total = lengths[lengths.length - 1];
     const cuts: [number, number][] = [];
-    for (let d = 0; d <= total; d += SAMPLE_M) {
+    const samplesAlongM = Array.from({ length: Math.ceil(total / SAMPLE_M) + 1 }, (_, i) => Math.min(i * SAMPLE_M, total));
+    for (const d of samplesAlongM) {
       const [p] = between(barrier.line, lengths, d, d);
       const [from] = between(barrier.line, lengths, Math.max(0, d - SAMPLE_M / 2), Math.max(0, d - SAMPLE_M / 2));
       const [to] = between(barrier.line, lengths, Math.min(total, d + SAMPLE_M / 2), Math.min(total, d + SAMPLE_M / 2));

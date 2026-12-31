@@ -91,7 +91,20 @@ test("an entrance new in the local edits, or newly tagged on a node of them, is 
   assert.ok(lines.some((line) => line.startsWith("2 OSM entrances") && line.includes("2 on a building")), lines.join("\n"));
 });
 
-test("playground equipment and bicycle parkings new in the local edits are in the map", async (t) => {
+test("a map whose build failed is built when asked again", async (t) => {
+  let down = true;
+  t.mock.method(globalThis, "fetch", async (input: string | URL) =>
+    down || String(input) !== DEFAULT_OVERPASS_URL ? new Response("", { status: 500 }) : new Response('{"elements":[]}'),
+  );
+  const area = { south: 61.5001, west: 23.7501, north: 61.501, east: 23.751 };
+  const logger = { log: () => {}, warn: () => {} };
+  const builder = new MapBuilder({ origin, area, tileSizeM: 250, cache: memoryCache(), logger, roofTops: [], treeRegisters: [] });
+  await assert.rejects(builder.info(), /500/);
+  down = false;
+  assert.equal((await builder.info()).tiles.length, 1);
+});
+
+test("playground equipment, bicycle parkings and businesses new in the local edits are in the map", async (t) => {
   const projection = new LocalProjection(origin);
   const at = (east: number, north: number) => {
     const g = projection.toGeo([east, north]);
@@ -107,10 +120,13 @@ test("playground equipment and bicycle parkings new in the local edits are in th
   const edits: OsmEdit[] = [
     { action: "create", element: { type: "node", id: -1, ...at(50, 50), tags: { playground: "swing" } } },
     { action: "create", element: { type: "way", id: -2, tags: { amenity: "bicycle_parking" }, geometry: stands } },
+    { action: "create", element: { type: "node", id: -3, ...at(60, 50), tags: { shop: "kiosk" } } },
+    { action: "create", element: { type: "way", id: -4, tags: { building: "yes", amenity: "cafe" }, geometry: stands } },
   ];
   const lines: string[] = [];
   const logger = { log: (line: string) => lines.push(line), warn: () => {} };
   await new MapBuilder({ origin, area, tileSizeM: 250, cache: memoryCache(), logger, edits, roofTops: [], treeRegisters: [] }).info();
   assert.ok(lines.some((line) => line.startsWith("1 pieces of playground equipment")), lines.join("\n"));
   assert.ok(lines.some((line) => line.startsWith("1 bicycle parkings")), lines.join("\n"));
+  assert.ok(lines.some((line) => line.startsWith("2 OSM businesses")), lines.join("\n"));
 });

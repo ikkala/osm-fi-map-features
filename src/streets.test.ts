@@ -217,3 +217,10 @@ test("leaveOutOnDecks leaves out a barrier across a bridge's way where it lands,
     [["w2", [-10, -1.5]], ["w2", [1.5, 10]], ["w3", [-10, 10]], ["w4", [1, 1]]],
   );
 });
+
+test("leaveOutOnDecks leaves out a barrier on a deck up to its end, whatever its length", () => {
+  const bridge = road("w1", "primary", [[-50, 0], [50, 0]], { bridge: true, deck: [104, 104] });
+  const map = features([bridge], [fence("w2", [[0, 1], [10.9, 1]])]);
+  leaveOutOnDecks(map, () => 100);
+  assert.deepEqual(map.barriers, []);
+});

@@ -244,6 +244,17 @@ test("a way on the ground ending on a ramp meets it in turn", () => {
   assert.equal(stairs.deck[stairs.deck.length - 1], 98);
 });
 
+test("a way on the ground from one ramp to another meets both", () => {
+  const { road, footway } = ways();
+  const west: DeckLine = { bridge: false, line: [[-40, 5], [-5, 5], [0, 5]] };
+  const east: DeckLine = { bridge: false, line: [[100, 5], [105, 5], [140, 5]] };
+  const link: DeckLine = { bridge: false, line: [[-5, 5], [-5, 60], [105, 60], [105, 5]] };
+  const lines = [road, footway, west, link, east];
+  setOutlineDecks([outline], lines, () => 98, () => 0.08);
+  const heightsAt = ([e, n]: Point) => lines.flatMap(({ line, deck }) => line.flatMap((p, i) => (deck && p[0] === e && p[1] === n ? [round(deck[i])] : [])));
+  assert.deepEqual([heightsAt([-5, 5]), heightsAt([105, 5])], [[99.6, 99.6], [99.6, 99.6]]);
+});
+
 test("a way on the ground ending under a ramp, with a node of its own just beside the ramp's line, stays on the ground", () => {
   const { road, footway } = ways();
   const stairs: DeckLine = { bridge: false, line: [[-30, 5], [0, 5]] };

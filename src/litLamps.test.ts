@@ -103,3 +103,10 @@ test("a lit way on a wider bridge outline gets its lamps at the deck's edge, on 
     assert.ok(beside.length > 0 && beside.every((l) => Math.abs(l.point[1] + 1.75) < 1e-6));
   }
 });
+
+test("no lamp is put on the track of a railway tunnel built at the ground", () => {
+  const street = road("residential", [[0, 0], [300, 0]]);
+  const track: Rail = { osm: "w2", kind: "rail", layer: 0, bridge: false, tunnel: true, line: [[0, -5.5], [300, -5.5]] };
+  assert.ok(fillLitWays([], [street], [track]) > 0);
+  assert.equal(fillLitWays([], [street], [{ ...track, atGrade: true }]), 0);
+});

@@ -131,7 +131,9 @@ export class DeckIndex {
   /** The deck over a point of a way on the layer, the lower of a bridge way's and an outline's */
   over(p: Point, layer: number, margin = UNDER_SIDE_M): DeckOver | undefined {
     const [e, n] = p;
-    let nearest: { d: number; deck: number; osm: string; pastEnds: boolean; taggedRoom?: number } | undefined;
+    let nearest: { d: number; deck: number; osm: string } | undefined;
+    let within: DeckOver | undefined;
+    let nearestWithinD = 0;
     for (const index of this.#nearSpans({ minX: e, minY: n, maxX: e, maxY: n })) {
       const span = this.#spans[index];
       if (span.layer <= layer || span.deck.length === 0 || !inside(grow(span.box, OUTLINE_REACH_M), p)) {
@@ -144,16 +146,18 @@ export class DeckIndex {
         const t = ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / Math.max(1e-12, (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2);
         const pastEnds = (i === 0 && t < 0) || (i === last && t > 1);
         if (!nearest || d < nearest.d) {
-          nearest = { d, deck: deckAt(span.line, span.deck, p), osm: span.osm, pastEnds, ...(span.taggedRoom !== undefined && { taggedRoom: span.taggedRoom }) };
+          nearest = { d, deck: deckAt(span.line, span.deck, p), osm: span.osm };
+        }
+        if (!pastEnds && (within ? d < nearestWithinD : d <= 0)) {
+          within = { deck: deckAt(span.line, span.deck, p), osm: span.osm, ...(span.taggedRoom !== undefined && { taggedRoom: span.taggedRoom }) };
+          nearestWithinD = d;
         }
       }
     }
-    const tagged = nearest?.taggedRoom !== undefined ? { taggedRoom: nearest.taggedRoom } : {};
-    const within = nearest && nearest.d <= 0 && !nearest.pastEnds ? { deck: nearest.deck, osm: nearest.osm, ...tagged } : undefined;
     if (this.#built) {
       // an outline's deck is over the ways under its layer, as a bridge's is
       const piece = layer < 1 ? this.built(p) : undefined;
-      return piece && (!within || piece.deck < within.deck) ? { ...piece, ...(within && tagged) } : within;
+      return piece && (!within || piece.deck < within.deck) ? { ...within, ...piece } : within;
     }
     if (!nearest || nearest.d > OUTLINE_REACH_M) {
       return undefined;

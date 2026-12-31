@@ -64,7 +64,7 @@ class ProtobufMessage {
     let value = 0;
     let scale = 1;
     for (;;) {
-      const byte = this.#bytes[this.#at++];
+      const byte = this.#bytes[this.#advance(1)];
       value += (byte & 0x7f) * scale;
       if (byte < 0x80) {
         return value;
@@ -73,23 +73,39 @@ class ProtobufMessage {
     }
   }
 
-  signed(): number {
+  int64(): number {
+    let value = 0n;
+    for (let shift = 0n; ; shift += 7n) {
+      const byte = this.#bytes[this.#advance(1)];
+      value |= BigInt(byte & 0x7f) << shift;
+      if (byte < 0x80) {
+        return Number(BigInt.asIntN(64, value));
+      }
+    }
+  }
+
+  zigzag(): number {
     const n = this.varint();
     return n % 2 === 1 ? -(n + 1) / 2 : n / 2;
   }
 
   bytes(): Uint8Array {
-    const length = this.varint();
-    const start = this.#at;
-    this.#at += length;
+    const start = this.#advance(this.varint());
     return this.#bytes.subarray(start, this.#at);
   }
 
   message(): ProtobufMessage {
-    const length = this.varint();
-    const start = this.#at;
-    this.#at += length;
+    const start = this.#advance(this.varint());
     return new ProtobufMessage(this.#bytes, start, this.#at);
+  }
+
+  #advance(byteCount: number): number {
+    const start = this.#at;
+    if (start + byteCount > this.#bytes.length) {
+      throw new Error("PBF: the file is cut short");
+    }
+    this.#at += byteCount;
+    return start;
   }
 
   /** A repeated field's numbers may come packed or one at a time */
@@ -108,12 +124,11 @@ class ProtobufMessage {
     if (this.wireType === 0) {
       this.varint();
     } else if (this.wireType === 1) {
-      this.#at += 8;
+      this.#advance(8);
     } else if (this.wireType === 2) {
-      const length = this.varint();
-      this.#at += length;
+      this.#advance(this.varint());
     } else if (this.wireType === 5) {
-      this.#at += 4;
+      this.#advance(4);
     } else {
       throw new Error(`PBF: unknown wire type ${this.wireType}`);
     }
@@ -121,7 +136,7 @@ class ProtobufMessage {
 }
 
 const unsigned = (m: ProtobufMessage) => m.varint();
-const signed = (m: ProtobufMessage) => m.signed();
+const signed = (m: ProtobufMessage) => m.zigzag();
 
 class GrowingColumn {
   #values = new Float64Array(1024);
@@ -252,9 +267,9 @@ export function readOsmPbf(file: Uint8Array): OsmData {
       } else if (block.field === 17) {
         granularity = block.varint();
       } else if (block.field === 19) {
-        latOffset = block.signed();
+        latOffset = block.int64();
       } else if (block.field === 20) {
-        lonOffset = block.signed();
+        lonOffset = block.int64();
       } else {
         block.skip();
       }
@@ -281,11 +296,11 @@ export function readOsmPbf(file: Uint8Array): OsmData {
           const keys: number[] = [];
           const values: number[] = [];
           while (node.next()) {
-            if (node.field === 1) id = node.signed();
+            if (node.field === 1) id = node.zigzag();
             else if (node.field === 2) node.numbers(keys, unsigned);
             else if (node.field === 3) node.numbers(values, unsigned);
-            else if (node.field === 8) la = node.signed();
-            else if (node.field === 9) lo = node.signed();
+            else if (node.field === 8) la = node.zigzag();
+            else if (node.field === 9) lo = node.zigzag();
             else node.skip();
           }
           addNode(id, la, lo, tagsOf(strings, keys, values));

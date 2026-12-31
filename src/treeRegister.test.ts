@@ -39,3 +39,15 @@ test("inGeoBox leaves out the points outside the box, such as a register tree wi
   const inside = { latitude: 61.5, longitude: 23.76 };
   assert.deepEqual(inGeoBox([inside, { latitude: 0, longitude: 53.256414 }, { latitude: 61.5, longitude: 23.8 }], box), [inside]);
 });
+
+test("a register tree's height is marked guessed wherever it is its kind's default", () => {
+  const plant = (properties: Record<string, unknown>) => ({ geometry: { type: "Point", coordinates: [23.1, 61.1] }, properties });
+  const parsed = parseTreeRegister({
+    features: [
+      plant({ Kasviryhma: "Lehtipensas", Rungon_ymparys: 20 }),
+      plant({ Kasviryhma: "Lehtipuu", Pituusluokka: "7 metriä" }),
+      plant({ Kasviryhma: "Lehtipuu", Rungon_ymparys: 150 }),
+    ],
+  });
+  assert.deepEqual(parsed.map(({ heightGuessed }) => heightGuessed), [true, true, undefined]);
+});

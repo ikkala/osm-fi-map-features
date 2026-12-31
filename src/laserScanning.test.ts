@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { againOnNetworkError, download, fetchLaserRoofs, mapSheet, roofOf } from "./laserScanning.ts";
+import { test, type TestContext } from "node:test";
+import { againOnNetworkError, download, fetchLaserRoofs, fetchLaserSheet, mapSheet, roofOf } from "./laserScanning.ts";
 import { memoryCache } from "./cache.ts";
 import type { Polygon } from "./geometry.ts";
 import { outlineKey } from "./ortho.ts";
@@ -58,6 +58,42 @@ test("a sheet whose fetch fails leaves out only the roofs needing it", async (t)
   assert.match(logged[1], /^fetching the laser scanning of sheet \w+ for up to 1 roofs \(1 of 1\)$/);
   const cachedOfFailed = await cache.get(`mml-laser-roofs-${mapSheet(333010, 6822005)}.json`);
   assert.equal(cachedOfFailed, undefined);
+});
+
+const jobAnswer = (init?: RequestInit) =>
+  init?.method === "POST" ? Response.json({ links: [{ rel: "self", href: "https://example.com/job" }] }, { status: 201 }) : undefined;
+
+async function afterWaits<T>(t: TestContext, work: Promise<T>): Promise<PromiseSettledResult<T>> {
+  let settled = false;
+  const result = Promise.allSettled([work]).finally(() => {
+    settled = true;
+  });
+  while (!settled) {
+    t.mock.timers.runAll();
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  return (await result)[0];
+}
+
+test("a sheet's job whose results the service fails to give tells so", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) =>
+    jobAnswer(init) ?? (url.endsWith("/results") ? new Response("timeout", { status: 504 }) : Response.json({ status: "successful" })),
+  );
+  const result = await afterWaits(t, fetchLaserSheet("M4212G1", "-"));
+  assert.ok(result.status === "rejected");
+  assert.match(String(result.reason), /^Error: laser scanning job for M4212G1 gave no LAZ file/);
+});
+
+test("a sheet's job is polled again after a gateway's timeout, not once the service refuses", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const answers = [new Response("timeout", { status: 504 }), new Response("timeout"), new Response("no such job", { status: 404 })];
+  let polls = 0;
+  t.mock.method(globalThis, "fetch", async (_url: string, init?: RequestInit) => jobAnswer(init) ?? answers[Math.min(polls++, 2)].clone());
+  const result = await afterWaits(t, fetchLaserSheet("M4212G1", "-"));
+  assert.ok(result.status === "rejected");
+  assert.match(String(result.reason), /laser scanning job for M4212G1 failed \(404\): no such job/);
+  assert.equal(polls, 3);
 });
 
 test("a download cut off midway goes on from where it was cut", async (t) => {

@@ -402,7 +402,7 @@ export async function detailStage(world: OsmWorld, sources: Sources, after: Wind
   }
   // businesses after the entrances they show at
   try {
-    const { response, cached } = await sources.overpass("OSM businesses", businessQuery);
+    const { response, cached } = await sources.overpass("OSM businesses", businessQuery, true, false);
     const businesses = parseBusinesses(response.elements, origin);
     const placed = placeBusinesses(features.buildings, businesses, features.roads);
     logger.log(
@@ -482,14 +482,10 @@ export interface BuildingGround {
 export function buildingGroundStage(world: OsmWorld, tunnelled: Tunnelled, logger: Logger): BuildingGround {
   const { features } = world;
   const water = features.areas.filter((a) => a.kind === "water").map((a) => a.polygon);
-  const dams = (features.dams ?? []).flatMap((d) => {
-    const line = d.outline ?? d.line;
-    return line ? [line] : [];
-  });
   const { ground } = tunnelled;
   let walls: GroundStep[] = [];
   ground.lay("buildings", (below) => {
-    walls = buildingSteps(features.buildings, [...features.roads, ...features.rails], below, water, dams);
+    walls = buildingSteps(features.buildings, [...features.roads, ...features.rails], below, water, features.dams);
     return stepAtWalls(below, walls);
   });
   logger.log(`${new Set(walls.map((s) => s.wall)).size} buildings step the ground outside their walls, in ${walls.length} stretches`);
@@ -706,7 +702,7 @@ export function waterRouteStage(world: OsmWorld, fairways: Fairway[], tiles: Til
 /** The elevation model has the water's surface uneven */
 export async function waterStage(world: OsmWorld, sources: Sources, after: BuildingGround, logger: Logger): Promise<WaterLevels | undefined> {
   try {
-    const { response, cached } = await sources.overpass("OSM waterways", waterwayQuery);
+    const { response, cached } = await sources.overpass("OSM waterways", waterwayQuery, true, false);
     const lines = parseWaterways(response.elements, sources.origin);
     const water = setWaterLevels(world.features.areas, lines, after.ground.at("buildings"));
     after.ground.lay("water", (below) => (e, n) => water.levelAt([e, n]) ?? below(e, n));

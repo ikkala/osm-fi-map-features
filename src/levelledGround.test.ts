@@ -58,3 +58,8 @@ test("the levelled ground reads from a stream as from a text", async () => {
   const level = await readLevelledGround(stream, ORIGIN);
   near(level([20, 20], 110), 102, 0.1);
 });
+
+test("two nodes at one place in an outline leave its ground as it is without the other", () => {
+  const twice = SQUARE.replace("<node id='-5'", "<node id='-8' lat='61.50035874' lon='23.75'><tag k='ele' v='100' /></node>\n  <node id='-5'").replace("<nd ref='-2' />", "<nd ref='-2' /><nd ref='-8' />");
+  near(levelGround(parseLevelledGround(twice, ORIGIN))([1, 20], 110), levelGround(parseLevelledGround(SQUARE, ORIGIN))([1, 20], 110), 0.05);
+});

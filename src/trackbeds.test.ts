@@ -107,6 +107,17 @@ test("a tramway's bed under a deck leaves a tram its room there, rounded down to
   assert.deepEqual([bed[0], bed[bed.length - 1]], [100, 100]);
 });
 
+test("each of the tramways meeting end to end passes under the decks over its own layer", () => {
+  const bedUnderDeck = (firstLayer: number) => {
+    const first = rail("w1", [[0, 0], [100, 0]], { kind: "light_rail", layer: firstLayer });
+    const second = rail("w2", [[100, 0], [300, 0]], { kind: "light_rail" });
+    setTrackBeds([first, second], () => 100, ([e], layer) => (layer < 1 && Math.abs(e - 200) <= 3 ? 99 : undefined));
+    return Math.min(...defined(second.bed));
+  };
+  assert.ok(bedUnderDeck(0) <= 99 + 1e-6);
+  assert.equal(bedUnderDeck(1), bedUnderDeck(0));
+});
+
 test("a tramway branching off another's middle ends at that one's bed there", () => {
   const main = rail("w1", [[0, 0], [100, 0], [200, 0]], { kind: "light_rail" });
   const branch = rail("w2", [[100, 0], [150, 30]], { kind: "light_rail" });

@@ -121,3 +121,8 @@ test("moveTreesOffWays moves a tree standing on a way to beside it, and leaves o
   const trees = moveTreesOffWays([onPath, beside, overTunnel, squeezed, trunkOverEdge], [path, tunnel, other], []);
   assert.deepEqual(trees.map((t) => t.point), [[5, 1 + 0.5], [5, 3], [5, 10], [10, 1 + 0.5]]);
 });
+
+test("mergeTrees gives a denotation to the nearest register tree", () => {
+  const merged = mergeTrees([tree(3.9, 0), tree(0.2, 0)], [{ ...tree(0.1, 0), denotation: "avenue" }]);
+  assert.deepEqual(merged.map((t) => t.denotation), [undefined, "avenue"]);
+});

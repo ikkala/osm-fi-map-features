@@ -1,4 +1,5 @@
 import { distanceToSegment, grownRect, pointInPolygon, polygonTest, RectGrid, rectsMeet, ringEdges, type Point, type Polygon, type Rect } from "./geometry.ts";
+import type { Dam } from "./landmarks.ts";
 import { bounds, type Building } from "./osm.ts";
 import { FLAT_M, MIN_STEP_M, BUILDING_WALL_REACH_M, slopeEnd, STRETCH_M, type GroundStep } from "./retainingWalls.ts";
 
@@ -30,30 +31,14 @@ export function buildingSteps(
   ways: readonly Way[],
   heightAt: (e: number, n: number) => number | undefined,
   water: readonly Polygon[] = [],
-  dams: readonly Point[][] = [],
+  dams: readonly Pick<Dam, "line" | "outline">[] = [],
 ): GroundStep[] {
   const waters = index(water.map((polygon) => ({ item: polygonTest(polygon), box: bounds(polygon.outer) })), WATER_CELL_M);
   const wet = (p: Point) => waters.near({ minX: p[0], minY: p[1], maxX: p[0], maxY: p[1] }, 0).some((inside) => inside(p));
-  const damPoints = index(
-    dams.flatMap((line) =>
-      line.flatMap((p, i) => {
-        const q = line[(i + 1) % line.length];
-        const count = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / STRETCH_M));
-        return Array.from({ length: count }, (_, k): Point => [p[0] + ((q[0] - p[0]) * k) / count, p[1] + ((q[1] - p[1]) * k) / count]);
-      }),
-    ).map((p) => ({ item: p, box: { minX: p[0], minY: p[1], maxX: p[0], maxY: p[1] } })),
-  );
-  const stairs = index(
-    ways
-      .filter((way) => way.kind === "steps")
-      .flatMap((way) => way.line.slice(1).map((q, i) => ({ item: [way.line[i], q] satisfies [Point, Point], box: bounds([way.line[i], q]) }))),
-  );
   // steps within a slope's reach climb it: the slope is the ground's
-  const climbed = (p: Point, reach: number) =>
-    stairs.near({ minX: p[0], minY: p[1], maxX: p[0], maxY: p[1] }, reach).some(([a, b]) => distanceToSegment(p, a, b) <= reach);
+  const climbed = nearSegments(ways.filter((way) => way.kind === "steps").flatMap((way) => lineSegments(way.line)));
   // a dam within a slope's reach stands on its ground
-  const damNear = (p: Point, reach: number) =>
-    damPoints.near({ minX: p[0], minY: p[1], maxX: p[0], maxY: p[1] }, reach).some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) <= reach);
+  const damNear = nearSegments(dams.flatMap(({ line, outline }) => (outline ? ringEdges(outline) : lineSegments(line ?? []))));
   const outlines = buildings.filter((b) => !b.part);
   const byOutline = index(outlines.map((b) => ({ item: b, box: bounds(b.polygon.outer) })));
   // a part in no outline stands on its own walls
@@ -140,6 +125,13 @@ function footOf(at: (d: number) => number | undefined, inside: number | undefine
     }
   }
   return undefined;
+}
+
+const lineSegments = (line: readonly Point[]) => line.slice(1).map((q, i): [Point, Point] => [line[i], q]);
+
+function nearSegments(segments: [Point, Point][]): (p: Point, reach: number) => boolean {
+  const indexed = index(segments.map((segment) => ({ item: segment, box: bounds(segment) })));
+  return (p, reach) => indexed.near({ minX: p[0], minY: p[1], maxX: p[0], maxY: p[1] }, reach).some(([a, b]) => distanceToSegment(p, a, b) <= reach);
 }
 
 function throughPoints(polygon: Polygon, segments: { p: Point; q: Point; half: number }[]): { at: Point; reach: number }[] {

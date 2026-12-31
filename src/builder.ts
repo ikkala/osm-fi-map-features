@@ -84,7 +84,6 @@ export interface MapOptions {
   treeRegisters?: TreeRegisterSource[];
   /** The 3D building parts to take measured roof tops from, of those that cover the area; ROOF_TOP_SOURCES by default */
   roofTops?: RoofTopSource[];
-  /** Local edits of the OSM data, not uploaded (yet), applied to what is fetched; new businesses and waterways are not added */
   edits?: OsmEdit[];
   /**
    * Tunnels' floors known at points, from plans or surveys (the height of the way's surface, m, in the elevation
@@ -212,7 +211,10 @@ export class MapBuilder {
   }
 
   #build(): Promise<Built> {
-    this.#built ??= this.#buildArea();
+    this.#built ??= this.#buildArea().catch((err: unknown) => {
+      this.#built = undefined;
+      throw err;
+    });
     return this.#built;
   }
 

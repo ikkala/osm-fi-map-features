@@ -36,7 +36,7 @@ export function fillLitWays(lamps: StreetLamp[], roads: Road[], rails: Rail[] = 
   }
   const over = bounds(lit.flatMap((road) => road.line));
   const ways = new RectGrid<{ a: Point; b: Point; room: number; layer: number; way: Road | Rail }>(GRID_M, grownRect(over, GRID_M));
-  for (const way of [...roads.filter((road) => !inTunnel(road)), ...rails.filter((rail) => !rail.tunnel)]) {
+  for (const way of [...roads, ...rails].filter((w) => !inTunnel(w))) {
     const room = widthOf(way) / 2 + ROOM_SIDE_M;
     for (let i = 0; i + 1 < way.line.length; i++) {
       const [a, b] = [way.line[i], way.line[i + 1]];

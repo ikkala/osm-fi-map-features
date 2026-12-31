@@ -308,8 +308,12 @@ class Graph {
       })
       .sort((x, y) => x.a - y.a || x.b - y.b);
     const harbours: WaterRoutes["harbours"] = {};
-    for (const [id, { node, name }] of [...entries].sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))) {
-      harbours[id] = { node: index.get(node) ?? 0, ...(name && { name }) };
+    for (const [id, { node: entry, name }] of [...entries].sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))) {
+      const node = index.get(entry);
+      if (node === undefined) {
+        throw new Error(`the harbour ${id} has its entry on no route`);
+      }
+      harbours[id] = { node, ...(name && { name }) };
     }
     return { nodes, edges, harbours };
   }
@@ -471,7 +475,10 @@ function startOf(key: number, from: Map<number, number | { node: number }>): num
   while (typeof at === "number") {
     at = from.get(at);
   }
-  return at?.node ?? -1;
+  if (at === undefined) {
+    throw new Error("a path on the water starts at no node");
+  }
+  return at.node;
 }
 
 /** Straightened: from each turn on to the farthest point it sees */

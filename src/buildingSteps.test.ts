@@ -38,9 +38,17 @@ test("a wall over a bank down to the water steps nothing", () => {
 });
 
 test("a wall with a dam within its slope's reach steps nothing there", () => {
-  const steps = buildingSteps([building("w1", box)], [], hill, [], [[[20, -3], [20, -10]]]);
+  const steps = buildingSteps([building("w1", box)], [], hill, [], [{ line: [[20, -3], [20, -10]] }]);
   const middles = steps.filter((s) => s.a[1] === 0 && s.b[1] === 0).map((s) => (s.a[0] + s.b[0]) / 2);
   assert.ok(middles.length > 0 && middles.every((e) => Math.abs(e - 20) > 4));
+});
+
+test("a dam's line is open between its ends, its outline closed", () => {
+  const roundTheFront: Point[] = [[-10, -2], [-10, -40], [50, -40], [50, -2]];
+  const count = (dams: { line?: Point[]; outline?: Point[] }[]) => buildingSteps([building("w1", box)], [], hill, [], dams).length;
+  assert.ok(count([]) > 0);
+  assert.equal(count([{ line: roundTheFront }]), count([]));
+  assert.equal(count([{ outline: roundTheFront }]), 0);
 });
 
 test("a wall with steps climbing its slope steps nothing there", () => {

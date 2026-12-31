@@ -95,6 +95,28 @@ test("refuses files that need what it cannot read", () => {
   assert.throws(() => readOsmPbf(history), /HistoricalInformation/);
 });
 
+test("a block's offsets, either side of zero, move its nodes", () => {
+  const int64 = (field: number, n: bigint) => {
+    const groups = BigInt.asUintN(64, n).toString(2).padStart(70, "0").match(/.{7}/g) ?? [];
+    return [...key(field, 0), ...groups.reverse().map((bits, i) => parseInt(bits, 2) | (i < 9 ? 128 : 0))];
+  };
+  const node = bytes(1, [...number(1, zigzag(5)), ...number(8, zigzag(3)), ...number(9, zigzag(-3))]);
+  const data = [...primitiveBlock(strings(), [node]), ...int64(19, 61500000000n), ...int64(20, -23750000000n)];
+  const { nodes } = readOsmPbf(Uint8Array.from(block("OSMData", data, false)));
+  assert.deepEqual([nodes.lat[0], nodes.lon[0]], [615000003, -237500003]);
+});
+
+test("refuses a file cut short anywhere but between blocks", () => {
+  const first = block("OSMHeader", header(["OsmSchema-V0.6"]), false);
+  const whole = Uint8Array.from([...first, ...block("OSMData", primitiveBlock(strings(), [bytes(1, number(1, zigzag(5)))]), false)]);
+  assert.equal(readOsmPbf(whole).nodes.ids.length, 1);
+  for (let length = 1; length < whole.length; length++) {
+    if (length !== first.length) {
+      assert.throws(() => readOsmPbf(whole.slice(0, length)), `cut to ${length} bytes`);
+    }
+  }
+});
+
 test("indexOf finds ids by halving", () => {
   const ids = Float64Array.from([2, 5, 9, 2 ** 40]);
   assert.equal(indexOf(ids, 9), 2);

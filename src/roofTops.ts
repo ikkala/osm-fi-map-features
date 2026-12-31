@@ -141,19 +141,21 @@ export function applyRoofTops(buildings: Building[], parts: MeasuredPart[], lase
     const rectangular = b.polygon.holes.length === 0 && Math.abs(ringArea(b.polygon.outer)) >= GUESS_MIN_FILL * box.length * box.width;
     const riseOf = (top: number) => (b.levels === undefined ? undefined : top - b.levels * storeyHeight(b));
     const pitched = (rise: number | undefined): rise is number => rise !== undefined && rise > FINNISH_DEFAULTS_MEASURED_IN_TAMPERE.flatRoofRiseM && !b.roofShape;
+    const roofHeightTagged = b.roofShape !== undefined && !b.roofHeightEstimated;
+    const highestRise = roofHeightTagged ? Math.max(maxRise, b.roofHeight ?? 0) : maxRise;
     // a later building's top this far over its storeys is mostly a machine room's, on a flat roof
     const rejects = (rise: number | undefined) =>
-      b.roofShape && b.roofHeightEstimated
-        ? rise !== undefined && rise > maxRise + SLACK_M
+      b.roofShape
+        ? rise !== undefined && rise > highestRise + SLACK_M
         : pitched(rise) && (!b.roofShapeEstimated || !old || !rectangular || rise > maxRise + SLACK_M);
-    if (rejects(riseOf(median(fitting)))) {
-      result.rejected++;
-      continue;
-    }
     const roof = laserRoof?.(b);
     const lowered = roof !== undefined && b.levels !== undefined && roof - base >= lowest && median(fitting) > roof - base + OVER_ROOF_M;
     const top = lowered ? roof - base : median(fitting);
     const rise = riseOf(top);
+    if (rejects(roofHeightTagged ? rise : riseOf(median(fitting)))) {
+      result.rejected++;
+      continue;
+    }
     if (b.roofShape && b.roofHeightEstimated) {
       // the storeys tell the eaves too roughly to make a guessed roof lower
       b.roofHeight = Math.min(Math.max(b.roofHeight ?? 0, Math.min(rise ?? 0, maxRise)), top / 2);

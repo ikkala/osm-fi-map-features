@@ -1,6 +1,7 @@
-import { createHash } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { setTimeout } from "node:timers/promises";
 import { field, items } from "./json.ts";
 import type { GeoBox } from "./osm.ts";
 
@@ -20,9 +21,33 @@ export function fileCache(dir: string): SourceCache {
     },
     async put(key, text) {
       await mkdir(dir, { recursive: true });
-      await writeFile(path.join(dir, key), text);
+      const file = path.join(dir, key);
+      const unfinished = `${file}.${randomUUID()}.tmp`;
+      try {
+        await writeFile(unfinished, text);
+        await replaceFile(unfinished, file);
+      } catch (err) {
+        await rm(unfinished, { force: true });
+        throw err;
+      }
     },
   };
+}
+
+const REPLACE_ATTEMPTS = 20;
+const REPLACE_RETRY_MS = 25;
+
+async function replaceFile(from: string, to: string): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await rename(from, to);
+    } catch (err) {
+      if (field(err, "code") !== "EPERM" || attempt === REPLACE_ATTEMPTS) {
+        throw err;
+      }
+      await setTimeout(REPLACE_RETRY_MS);
+    }
+  }
 }
 
 export function memoryCache(): SourceCache {

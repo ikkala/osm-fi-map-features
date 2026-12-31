@@ -989,12 +989,12 @@ export function parseOsm(elements: OsmElement[], origin: GeoPoint): ParseResult 
         continue;
       }
       const closed = isClosed(element.geometry ?? []);
-      const polygon = () => orientRings({ outer: points, holes: [] });
+      const polygon = orientRings({ outer: points, holes: [] });
       // dedupe leaves out a closed way's last point, which its line needs
       const line = closed && points.length >= 3 ? [...points, points[0]] : points;
       const road = finishedRoadTags(tags);
       if (road.highway && closed && road.area === "yes") {
-        addArea(features, osm, "paved", polygon(), { surface: road.surface, carriageway: forVehicles(road.highway) });
+        addArea(features, osm, "paved", polygon, { surface: road.surface, carriageway: forVehicles(road.highway) });
       } else if (road.highway && DEFAULT_ROAD_WIDTHS_M[road.highway] !== undefined) {
         const width = roadWidth(road);
         const walkway = WALKWAYS.has(road.highway);
@@ -1062,7 +1062,7 @@ export function parseOsm(elements: OsmElement[], origin: GeoPoint): ParseResult 
         kerbs.push({ osm, line });
       }
       if (closed && points.length >= 3) {
-        addPolygonFeature(features, bridgeOutlines, playgrounds, pitches, floodlit, osm, tags, polygon());
+        addPolygonFeature(features, bridgeOutlines, playgrounds, pitches, floodlit, osm, tags, polygon);
       }
     } else if (element.type === "relation" && tags.type === "multipolygon") {
       const osm = `r${element.id}`;
@@ -1072,7 +1072,7 @@ export function parseOsm(elements: OsmElement[], origin: GeoPoint): ParseResult 
       }
       const road = finishedRoadTags(tags);
       // a multipolygon is an area without area=yes, but one of services or a rest area is not a road's
-      const square = road.highway !== undefined && DEFAULT_ROAD_WIDTHS_M[road.highway] !== undefined && areaKind(tags) !== "paved";
+      const square = road.highway !== undefined && DEFAULT_ROAD_WIDTHS_M[road.highway] !== undefined;
       for (const polygon of polygons) {
         if (square) {
           addArea(features, osm, "paved", polygon, { surface: road.surface, carriageway: forVehicles(road.highway) });
@@ -1098,40 +1098,46 @@ export function parseOsm(elements: OsmElement[], origin: GeoPoint): ParseResult 
       }
     }
   }
-  const kept = new Set<Road>();
-  for (let grown = true; grown; ) {
-    grown = false;
-    for (const r of indoorWays) {
-      const ends = [r.line[0], r.line[r.line.length - 1]].map(pointKey);
+  const leftOut = new Map(indoorWays.map((r) => [r, [r.line[0], r.line[r.line.length - 1]].map(pointKey)]));
+  const nearestIndoors = () => {
+    let nearest: { r: Road; ends: string[]; from: number; intoBasement: boolean } | undefined;
+    for (const [r, ends] of leftOut) {
       const from = Math.min(...ends.map((k) => reachedM.get(k) ?? Infinity));
-      if (kept.has(r) || from >= INDOOR_REACH_M || (overGround(r) && ends.some((k) => basements.has(k)))) {
+      if (from >= INDOOR_REACH_M || (overGround(r) && ends.some((k) => basements.has(k)))) {
         continue;
       }
-      kept.add(r);
-      grown = true;
-      const to = from + lineLength(r.line);
+      const intoBasement = belowGround(r) && ends.some((k) => undergroundEnds.has(k));
+      if (!nearest || from < nearest.from || (from === nearest.from && intoBasement && !nearest.intoBasement)) {
+        nearest = { r, ends, from, intoBasement };
+      }
+    }
+    return nearest;
+  };
+  for (let next = nearestIndoors(); next; next = nearestIndoors()) {
+    const { r, ends, from, intoBasement } = next;
+    leftOut.delete(r);
+    const to = from + lineLength(r.line);
+    for (const k of ends) {
+      reachedM.set(k, Math.min(reachedM.get(k) ?? Infinity, to));
+    }
+    features.roads.push(r);
+    if (intoBasement) {
+      r.tunnel = true;
       for (const k of ends) {
-        reachedM.set(k, Math.min(reachedM.get(k) ?? Infinity, to));
+        undergroundEnds.add(k);
+        basements.add(k);
       }
-      features.roads.push(r);
-      if (belowGround(r) && ends.some((k) => undergroundEnds.has(k))) {
-        r.tunnel = true;
-        for (const k of ends) {
-          undergroundEnds.add(k);
-          basements.add(k);
-        }
-        continue;
-      }
-      const height = WALKWAYS.has(r.kind) ? WALKWAY_PASSAGE_HEIGHT_M : PASSAGE_HEIGHT_M;
-      const outward = reachedM.get(ends[1]) === 0 && reachedM.get(ends[0]) !== 0 ? [...r.line].reverse() : r.line;
-      const line = from === 0 ? withoutStart(outward, OUT_OF_TUNNEL_M) : outward;
-      if (line.length >= 2) {
-        passages.push({ line, width: r.width, height });
-      }
+      continue;
+    }
+    const height = WALKWAYS.has(r.kind) ? WALKWAY_PASSAGE_HEIGHT_M : PASSAGE_HEIGHT_M;
+    const outward = reachedM.get(ends[1]) === 0 && reachedM.get(ends[0]) !== 0 ? [...r.line].reverse() : r.line;
+    const line = from === 0 ? withoutStart(outward, OUT_OF_TUNNEL_M) : outward;
+    if (line.length >= 2) {
+      passages.push({ line, width: r.width, height });
     }
   }
 
-  const indoorEnds = new Set(indoorWays.filter((r) => !kept.has(r)).flatMap((r) => [pointKey(r.line[0]), pointKey(r.line[r.line.length - 1])]));
+  const indoorEnds = new Set([...leftOut.values()].flat());
 
   return {
     features,
@@ -1216,12 +1222,13 @@ function addPolygonFeature(features: MapFeatures, bridgeOutlines: BridgeOutline[
 
 function addArea(features: MapFeatures, osm: string, kind: AreaKind, polygon: Polygon, extra: Pick<Area, "cover" | "leafType" | "surface" | "flowing" | "parking" | "carriageway"> = {}): void {
   const { cover, leafType, surface, flowing, parking, carriageway } = extra;
-  features.areas.push({
-    osm,
-    kind,
-    ...truthy({ cover, leafType, surface, flowing, parking, carriageway }),
-    polygon,
-  });
+  const details = truthy({ cover, leafType, surface, flowing, parking, carriageway });
+  const last = features.areas[features.areas.length - 1];
+  if (last && last.polygon === polygon && last.kind === kind) {
+    Object.assign(last, details);
+  } else {
+    features.areas.push({ osm, kind, ...details, polygon });
+  }
 }
 
 /** A road under construction is mostly there, and in use between works */
@@ -1286,7 +1293,6 @@ const LAMP_MOUNTS = new Map<string, LampMount>([
   ["straight_mast", "straight"],
   ["cast_steel_mast", "straight"],
   ["angled_mast", "angled"],
-  ["bent_mast", "angled"],
   ["high_mast", "high"],
   ["wall", "wall"],
   ["wall_mounted", "wall"],
@@ -1819,8 +1825,9 @@ export function number(value: string | undefined): number | undefined {
   if (value === undefined) {
     return undefined;
   }
-  const n = Number(value.split(";")[0].trim().replace(",", "."));
-  return Number.isFinite(n) ? n : undefined;
+  const first = value.split(";")[0].trim();
+  const n = Number(first.replace(",", "."));
+  return first !== "" && Number.isFinite(n) ? n : undefined;
 }
 
 export function shapeOf(element: OsmElement, toPoint: (at: LatLon) => Point): { osm: string; points: Point[]; closed: boolean } | undefined {

@@ -57,6 +57,12 @@ test("an outline over parts of clearly different heights becomes an outline with
   assert.deepEqual(new Set(parts.map((p) => p.osm)), new Set(["w1:1", "w1:2", "w1:3"]));
 });
 
+test("the parts do not take the outline's gambrel or round roof", () => {
+  const { parts } = splitByMeasuredParts([outline({ roofGambrel: true }), outline({ roofRound: true })], [part(0, 20, 6), part(20, 20, 22)]);
+  assert.equal(parts.length, 4);
+  assert.ok(parts.every((p) => p.roofGambrel === undefined && p.roofRound === undefined));
+});
+
 test("an outline's entrances go to the parts they are on, and leave the outline", () => {
   const b = outline({ entrances: [{ at: [5, 0], kind: "main" }, { at: [36, 10], kind: "yes" }] });
   const { parts } = splitByMeasuredParts([b], [part(0, 15, 9), part(15, 25, 24)]);

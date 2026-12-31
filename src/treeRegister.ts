@@ -59,8 +59,12 @@ export interface RegisterTree {
   crown?: number;
 }
 
-/** A height class is such as "11 - 15m" or "30m ->" */
 export function registerTreeHeight(heightClass: string | undefined, circumferenceCm: number | undefined, kind: TreeKind): number {
+  return toldHeight(heightClass, circumferenceCm, kind) ?? DEFAULT_HEIGHTS_M[kind];
+}
+
+/** A height class is such as "11 - 15m" or "30m ->" */
+function toldHeight(heightClass: string | undefined, circumferenceCm: number | undefined, kind: TreeKind): number | undefined {
   const range = heightClass?.match(/^(\d+)\s*-\s*(\d+)\s*m/);
   if (range) {
     return (Number(range[1]) + Number(range[2])) / 2;
@@ -73,7 +77,7 @@ export function registerTreeHeight(heightClass: string | undefined, circumferenc
     // a rough height-from-diameter rule for city trees
     return Math.min(25, 3 + (circumferenceCm / Math.PI) * 0.35);
   }
-  return DEFAULT_HEIGHTS_M[kind];
+  return undefined;
 }
 
 export function parseTreeRegister(response: unknown): RegisterTree[] {
@@ -92,7 +96,7 @@ export function parseTreeRegister(response: unknown): RegisterTree[] {
       latitude,
       kind,
       height: registerTreeHeight(heightClass, circumferenceCm, kind),
-      ...(!heightClass?.match(/^\d/) && !circumferenceCm && { heightGuessed: true as const }),
+      ...(toldHeight(heightClass, circumferenceCm, kind) === undefined && { heightGuessed: true as const }),
       ...(genus && { genus }),
       ...(kind !== "shrub" && circumferenceCm !== undefined && circumferenceCm > 0 && { trunk: circumferenceCm / 100 }),
       ...(kind !== "shrub" && optionalString(field(properties, "Olotila")) === "MONIRUNKOINEN" && { manyStemmed: true as const }),

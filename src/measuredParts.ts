@@ -324,7 +324,7 @@ function moveEntrancesToParts(b: Building, parts: Building[]): void {
 
 function partOf(b: Building, polygon: Polygon, height: number, k: number): Building {
   const part: Building = { ...b, osm: `${b.osm}:${k}`, part: true, hasParts: false, polygon, height };
-  for (const key of ["roofShape", "roofGambrel", "roofHeight", "roofHeightEstimated", "roofAngle", "roofLevels", "heightEstimated", "heightByType", "heightFromLevels", "passages", "passageRooms", "entrances", "businesses", "name"] as const) {
+  for (const key of ["roofShape", "roofGambrel", "roofRound", "roofHeight", "roofHeightEstimated", "roofAngle", "roofLevels", "heightEstimated", "heightByType", "heightFromLevels", "passages", "passageRooms", "entrances", "businesses", "name"] as const) {
     delete part[key];
   }
   part.roofShapeEstimated = true;

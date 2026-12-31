@@ -48,6 +48,16 @@ test("setBuildingBases gives parts the base of their building", () => {
   assert.deepEqual([outline.base, low.base, high.base], [106, 106, 106]);
 });
 
+test("setBuildingBases gives a part in nested outlines the base of the smallest, whichever comes first", () => {
+  const around = square(0, 40, { hasParts: true });
+  const inner = square(20, 10, { hasParts: true });
+  const part = square(22, 5, { part: true });
+  for (const buildings of [[around, inner, part], [inner, around, part]]) {
+    setBuildingBases(buildings, heightAt);
+    assert.deepEqual([around.base, inner.base, part.base], [106, 115, 115]);
+  }
+});
+
 test("setBuildingBases gives a building and each part its own lowest ground, along holes too, as its low", () => {
   const outline = square(0, 30, { hasParts: true });
   const low = square(0, 5, { part: true });

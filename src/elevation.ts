@@ -55,7 +55,7 @@ export function parseAsciiGrid(text: string): ElevationGrid {
       break;
     }
     header.set(match[1].toLowerCase(), Number(match[2]));
-    pos = end + 1;
+    pos = end < 0 ? text.length : end + 1;
   }
   const cols = header.get("ncols");
   const rows = header.get("nrows");

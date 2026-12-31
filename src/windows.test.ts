@@ -64,6 +64,16 @@ test("assignWindows gives parts of unknown kind the windows of their outline", (
   assert.equal(outside.windows, undefined);
 });
 
+test("assignWindows gives a part in nested outlines the windows of the smallest, whichever comes first", () => {
+  const around = square(0, 40, { kind: "office", hasParts: true });
+  const inner = square(0, 20, { kind: "apartments", hasParts: true });
+  const part = square(2, 5, { part: true });
+  for (const buildings of [[around, inner, part], [inner, around, part]]) {
+    assignWindows(buildings);
+    assert.equal(part.windows, "apartments");
+  }
+});
+
 test("assignWindows leaves out special buildings, the parts in them and slender ones, but not an ordinary one's slender parts", () => {
   const tower = square(0, 20, { hasParts: true, special: true, use: "public" });
   const shaft = square(5, 10, { part: true, height: 130, use: "public" });

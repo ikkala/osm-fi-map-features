@@ -34,7 +34,7 @@ function median(values: number[]): number {
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
-function lineThroughMedians(samples: StoreySample[]): { rise: number; storey: number } | undefined {
+function lineThroughMedians(samples: StoreySample[]): Pick<StoreyFit, "rise" | "storey" | "buildings"> | undefined {
   const byStoreys = new Map<number, number[]>();
   for (const s of samples) {
     if (s.storeys >= MIN_STOREYS) {
@@ -54,7 +54,7 @@ function lineThroughMedians(samples: StoreySample[]): { rise: number; storey: nu
     return undefined;
   }
   const storey = sum((p) => p.w * (p.n - n) * (p.h - h)) / spread;
-  return { rise: h - storey * n, storey };
+  return { rise: h - storey * n, storey, buildings: w };
 }
 
 /** So that a measurement gives the same interval every time */
@@ -85,7 +85,7 @@ export function fitStoreys(samples: StoreySample[], from: number, until: number)
   }
   storeys.sort((a, b) => a - b);
   const at = (share: number) => storeys[Math.min(storeys.length - 1, Math.floor(share * storeys.length))];
-  return { from, until, storey: fit.storey, low: at(0.05), high: at(0.95), rise: fit.rise, buildings: built.length };
+  return { from, until, ...fit, low: at(0.05), high: at(0.95) };
 }
 
 /** Their storeys say little of their height: a house's are counted variously, under roofs of every pitch */

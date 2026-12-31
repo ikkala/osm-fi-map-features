@@ -113,13 +113,15 @@ export async function readLaz(bytes: Uint8Array, visit: (easting: number, northi
 
 const RETRIES = 3;
 
-async function jsonOf(url: string, auth: Record<string, string>): Promise<unknown> {
-  try {
-    const res = await fetch(url, { headers: { ...auth, accept: "application/json" } });
-    return res.ok ? await res.json() : undefined;
-  } catch {
-    return undefined;
+const TRANSIENT_CLIENT_ERRORS = new Set([408, 429]);
+
+async function jsonOf(url: string, auth: Record<string, string>, what: string): Promise<unknown> {
+  const res = await fetch(url, { headers: { ...auth, accept: "application/json" } }).catch(() => undefined);
+  if (res && res.status >= 400 && res.status < 500 && !TRANSIENT_CLIENT_ERRORS.has(res.status)) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`${what} failed (${res.status}): ${text.slice(0, 500)}`);
   }
+  return res?.ok ? res.json().catch(() => undefined) : undefined;
 }
 
 /**
@@ -164,10 +166,11 @@ export async function fetchLaserSheet(sheet: string, apiKey: string): Promise<Ui
   if (!started.ok || jobUrl === undefined) {
     throw new Error(`laser scanning request for ${sheet} failed (${started.status}): ${JSON.stringify(job)?.slice(0, 500)}`);
   }
+  const what = `laser scanning job for ${sheet}`;
   let status: unknown;
   for (let poll = 0; poll < JOB_POLLS; poll++) {
     // a gateway's timeout is no JSON: polled again
-    status = (await jsonOf(jobUrl, auth)) ?? { status: "running" };
+    status = (await jsonOf(jobUrl, auth, what)) ?? { status: "running" };
     if (field(status, "status") !== "accepted" && field(status, "status") !== "running") {
       break;
     }
@@ -178,18 +181,18 @@ export async function fetchLaserSheet(sheet: string, apiKey: string): Promise<Ui
     if (message.startsWith("data not found")) {
       return undefined;
     }
-    throw new Error(`laser scanning job for ${sheet} ended ${String(field(status, "status"))}: ${message}`);
+    throw new Error(`${what} ended ${String(field(status, "status"))}: ${message}`);
   }
-  let results = await jsonOf(`${jobUrl}/results`, auth);
+  let results = await jsonOf(`${jobUrl}/results`, auth, what);
   for (let retry = 1; retry <= RETRIES && results === undefined; retry++) {
     await new Promise((resolve) => setTimeout(resolve, JOB_POLL_MS * retry));
-    results = await jsonOf(`${jobUrl}/results`, auth);
+    results = await jsonOf(`${jobUrl}/results`, auth, what);
   }
   const path = items(field(results, "results"))
     .map((result) => optionalString(field(result, "path")))
     .find((href) => href?.endsWith(".laz"));
   if (path === undefined) {
-    throw new Error(`laser scanning job for ${sheet} gave no LAZ file: ${JSON.stringify(results).slice(0, 500)}`);
+    throw new Error(`${what} gave no LAZ file: ${JSON.stringify(results)?.slice(0, 500)}`);
   }
   return download(path, auth, `laser scanning download for ${sheet}`);
 }

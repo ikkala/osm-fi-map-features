@@ -68,12 +68,12 @@ function sheetCorner([e, n]: Point): Point {
   return [down(e, SHEET_GRID_CORNER[0]), down(n, SHEET_GRID_CORNER[1])];
 }
 
-function visitNeighbours(k: number, side: number, visit: (k: number, steps: number) => void): void {
+function visitNeighbours(k: number, side: number, visit: (k: number) => void): void {
   const [x, y] = [k % side, Math.floor(k / side)];
   for (let dy = -1; dy <= 1; dy++) {
     for (let dx = -1; dx <= 1; dx++) {
       if ((dx !== 0 || dy !== 0) && x + dx >= 0 && x + dx < side && y + dy >= 0 && y + dy < side) {
-        visit(k + dy * side + dx, Math.hypot(dx, dy));
+        visit(k + dy * side + dx);
       }
     }
   }
