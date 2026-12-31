@@ -8,7 +8,6 @@ import { fillOverUnderpasses } from "./underpasses.ts";
 const road = (kind: string, line: Point[], extra: Partial<Road> = {}): Road => ({ osm: `w-${kind}`, kind, line, width: 6, layer: 0, bridge: false, tunnel: false, ...extra });
 const tunnel = (line: Point[], kind = "cycleway") => road(kind, line, { layer: -1, tunnel: true, width: 3 });
 const over = road("trunk", [[0, -60], [0, 60]]);
-/** An embankment climbing gently north, a gully 3 m deep along the tunnel (east) through it, its sides rising 1 m in 2 */
 const slope = (n: number) => 20 + n * 0.03;
 const gully = (_e: number, n: number) => slope(n) - Math.max(0, 3 - Math.max(0, Math.abs(n) - 2) / 2);
 const near = (a: number | undefined, b: number, by = 0.15) => assert.ok(Math.abs(defined(a) - b) <= by, `${a} is not ${b}`);

@@ -29,14 +29,12 @@ test("where OSM maps lamps along it, a lit way gets none more there; an unlit wa
   ]);
   assert.equal(added, 0);
   assert.equal(lamps.length, mapped.length);
-  // half of it mapped: the rest lit by lamps put there
-  const half = [...mapped];
-  assert.ok(fillLitWays(half, [road("footway", [[0, 0], [200, 0]], { width: 2 })]) >= 3);
-  assert.ok(half.slice(mapped.length).every((l) => l.point[0] > 110 && Math.abs(l.point[1] + 1.5) < 1e-6), "past the mapped ones, beside the path's edge");
+  const halfMapped = [...mapped];
+  assert.ok(fillLitWays(halfMapped, [road("footway", [[0, 0], [200, 0]], { width: 2 })]) >= 3);
+  assert.ok(halfMapped.slice(mapped.length).every((l) => l.point[0] > 110 && Math.abs(l.point[1] + 1.5) < 1e-6), "past the mapped ones, beside the path's edge");
 });
 
-test("no lamp is put on another way or a rail's track beside the lit one", () => {
-  // a lit path along a street on its right, and a lit street with a tram's track along its right edge
+test("no lamp is put on another way or a rail's track beside the lit one, on the ground or on a bridge they share", () => {
   const lamps: StreetLamp[] = [];
   const path = road("footway", [[0, 0], [300, 0]], { width: 2 });
   const street = road("residential", [[0, -6], [300, -6]], { osm: "w2", lit: undefined });
@@ -44,7 +42,6 @@ test("no lamp is put on another way or a rail's track beside the lit one", () =>
   const lit = road("residential", [[0, 100], [300, 100]], { osm: "w4" });
   assert.equal(fillLitWays(lamps, [path, street, lit], [tram]), 0);
   assert.ok(fillLitWays([], [lit]) > 0, "without the track, the lit street gets its lamps");
-  // on a bridge they share, too; a track under it is no matter
   const bridged = { ...lit, bridge: true, layer: 1 };
   assert.equal(fillLitWays([], [bridged], [{ ...tram, bridge: true, layer: 1 }]), 0);
   assert.ok(fillLitWays([], [bridged], [tram]) > 0);
@@ -53,7 +50,6 @@ test("no lamp is put on another way or a rail's track beside the lit one", () =>
 test("a lit way under a railway's or a tramway's bridge gets no pole in the tracks' room, nor under a road's deck", () => {
   const room = (rail: Rail) => widthOf(rail) / 2 + ROOM_SIDE_M;
   const across = (osm: string, kind: string, x: number): Rail => ({ osm, kind, layer: 1, bridge: true, tunnel: false, line: [[x, -50], [x, 50]] });
-  // a lit street, and a lit path beside a track along it, both on the ground under the bridges
   const street = road("residential", [[0, 0], [300, 0]]);
   const rails = [across("w5", "rail", 75), across("w6", "tram", 165), across("w7", "light_rail", 255)];
   const free = fillLitWays([], [street]);
@@ -81,10 +77,9 @@ test("a lit way by the water gets its lamps on its other side, none between two 
   assert.equal(fillLitWays(lamps, [path], [], [right]), free);
   assert.ok(lamps.every((l) => Math.abs(l.point[1] - 1.5) < 1e-6), "on its left, on land");
   assert.equal(fillLitWays([], [path], [], [right, shore(1.2, 40)]), 0);
-  // on a bridge or a pier the way itself is over the water
-  const over: StreetLamp[] = [];
-  assert.equal(fillLitWays(over, [path], [], [shore(-40, 40)]), free);
-  assert.ok(over.every((l) => Math.abs(l.point[1] + 1.5) < 1e-6), "on its right as elsewhere");
+  const overWater: StreetLamp[] = [];
+  assert.equal(fillLitWays(overWater, [path], [], [shore(-40, 40)]), free);
+  assert.ok(overWater.every((l) => Math.abs(l.point[1] + 1.5) < 1e-6), "on its right as elsewhere");
 });
 
 test("a lit way on a wider bridge outline gets its lamps at the deck's edge, on the deck, not beside itself in its middle", () => {
@@ -101,7 +96,7 @@ test("a lit way on a wider bridge outline gets its lamps at the deck's edge, on 
   const byWater: StreetLamp[] = [];
   fillLitWays(byWater, [path], [], [{ outer: [[20, -40], [310, -40], [310, 40], [20, 40]], holes: [] }, { outer: [[-10, -40], [20, -40], [20, -3], [-10, -3]], holes: [] }], [outline(-4)]);
   assert.deepEqual(byWater, lamps);
-  // a deck hardly wider than the way, one whose edge is far from it, and a way under the bridge: beside the way as elsewhere
+  // beside the way: a deck hardly wider than it, one whose edge is far from it, and a way under the bridge
   for (const [way, over] of [[path, outline(-1.5)], [path, outline(-20)], [{ ...path, bridge: false, layer: 0, deck: undefined }, outline(-4)]] as const) {
     const beside: StreetLamp[] = [];
     fillLitWays(beside, [way], [], [], [over]);

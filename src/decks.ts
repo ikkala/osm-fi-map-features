@@ -1,7 +1,4 @@
-// Bridge outlines (man_made=bridge) as decks: the bridge ways on an outline follow one straight profile
-// (from the highest of their decks at one end to that at the other), the ways leading on meet it, and the
-// outline is triangulated in short pieces with the deck's heights so the area between the ways, and trees and
-// lamps on it, have a deck.
+// The ways on a bridge's outline (man_made=bridge) share one deck, which also covers the area between them.
 import { crests, deckAt, pointAlong, rounded, upperHull } from "./bridges.ts";
 import { dedupe, distancesAlong, distanceToSegment, lineCrossings, nearestOnLine, nearestOnSegment, nearestPlace, orientedBox, pointInPolygon, pointInRing, rectsMeet, ringArea, triangulate, type Point, type Polygon, type Rect, type Ring } from "./geometry.ts";
 import { DeckIndex } from "./deckIndex.ts";
@@ -9,7 +6,6 @@ import { bounds, type BridgeDeck, type BridgeOutline } from "./osm.ts";
 import { isBridge } from "./profile.ts";
 import { GRADE, RAIL_WIDTH_M, WALKWAYS } from "./ways.ts";
 
-/** A road or railway: a bridge's (bridge, deck) or not */
 export interface DeckLine {
   bridge: boolean;
   line: Point[];
@@ -18,53 +14,30 @@ export interface DeckLine {
   floor?: number[];
 }
 
-/** A way is on an outline when at least this share of its length is inside it */
 const ON_OUTLINE_SHARE = 0.5;
-/** Lines are sampled this often (m) */
 const SAMPLE_M = 1;
-/** A ramp reaches a way's end this near (m) it, and the ends of ways leading on this near each other join */
 const TOUCH_M = 0.5;
-/** A way's end this near (m) a way on an outline, or one ramping to it, meets it, at a node they share: a way passing
- * under the bridge or its stairs may have a node of its own just beside their line */
+/** Only at a node they share: a way passing under a bridge may have a node of its own just beside the bridge's line */
 const SHARED_M = 0.01;
-/** A way on an outline reaching on past it at most this far (m) has the deck to its end */
-const END_REACH_M = 5;
-/** A way leading on meets a deck less than this (m) off as it is */
-const MEET_M = 0.05;
-/** A way on the ground leading on ramps to a deck with a point this often (m) */
+const MAX_REACH_PAST_OUTLINE_M = 5;
+const MEET_TOLERANCE_M = 0.05;
 const RAMP_STEP_M = 2;
-/** The highest deck within this (m) of an end is the deck's height there, and past the ends it goes on at its slope
- * over this much more (m) */
 const END_M = 2;
 const END_SLOPE_M = 10;
-/** The ways on an outline run mostly one way when their directions add up to this share of their length (1: all one way) */
-const WAYS_ALIGNED = 0.7;
-/** The ways on an outline get a point at least this often (m), so their decks follow the bridge's */
+const MIN_ALIGNED_SHARE = 0.7;
 const LINE_STEP_M = 5;
-/** The pieces of an outline are this long (m) along the bridge */
 const PIECE_M = 4;
-/** A corner of a piece this near (m) the line between the corners before and after it is left out */
 const STRAIGHT_M = 0.001;
-/** Triangles steeper than this (rise over run) are left out: slivers that would stand on edge */
+/** Steeper triangles are slivers that would stand on edge */
 const MAX_DECK_SLOPE = 1;
-/** A landmark this near (m) a deck stands on it: a work on a bridge's side is mapped on its outline */
+/** A work on a bridge's side is mapped on its outline */
 const LANDMARK_NEAR_M = 1;
-/** A node's landmark moves at most this far (m) to where this much of the deck is all round it */
 const LANDMARK_MOVE_M = 2;
 const LANDMARK_ROOM_M = 1;
-/** The places looked at for it are this far (m) apart */
 const LANDMARK_STEP_M = 0.1;
-/** A deck's way this near (m) a landmark's level is at it */
 const LANDMARK_LEVEL_M = 1.5;
 
-/**
- * Unifies the decks of the bridge ways on each outline into one straight deck, and has the ways leading on from
- * them meet it: a way with a deck (an approach) is tilted to it, and a way on the ground gets a ramp split off it
- * (a deck up to it, or a floor in a cut down to it) no steeper than gradeOf (a road's GRADE unless given), pushed onto lines. heightAt takes
- * meters east / north; without it the ways on the ground are left as they are. Past the ends of the ways on an
- * outline its deck follows the ways leading on, and leaves out where they are on the ground. Returns the outlines'
- * deck pieces and how many ways were on them.
- */
+/** Also changes the lines, and splits ramps off those leading on, which go onto `lines`; none without `heightAt` */
 export function setOutlineDecks<T extends DeckLine>(
   outlines: BridgeOutline[],
   lines: T[],
@@ -72,9 +45,8 @@ export function setOutlineDecks<T extends DeckLine>(
   gradeOf: (line: T) => number = () => GRADE.vehicles,
 ): { decks: BridgeDeck[]; ways: number } {
   const decks: BridgeDeck[] = [];
-  const on = new Set<T>();
+  const onOutlines = new Set<T>();
   const outlined: { outline: BridgeOutline; members: T[] }[] = [];
-  // every line is looked at for each outline and ramp
   const boxOf = lineBoxes();
   for (const outline of outlines) {
     const box = bounds(outline.polygon.outer);
@@ -88,15 +60,14 @@ export function setOutlineDecks<T extends DeckLine>(
     if (members.length > 0) {
       outlined.push({ outline, members });
       for (const m of members) {
-        on.add(m);
+        onOutlines.add(m);
       }
     }
   }
-  // the ends of the ways leading on, and the deck heights they are to meet
-  const meets = new Map<T, { start?: number; end?: number }>();
+  const heightsToMeet = new Map<T, { start?: number; end?: number }>();
   const shaped: { outline: BridgeOutline; members: T[]; angle: number }[] = [];
   for (const { outline, members } of outlined) {
-    const angle = waysAngle(members, outline.polygon) ?? orientedBox(outline.polygon.outer).angle;
+    const angle = waysAngleRad(members, outline.polygon) ?? orientedBox(outline.polygon.outer).angle;
     const u: Point = [Math.cos(angle), Math.sin(angle)];
     const along = (p: Point) => p[0] * u[0] + p[1] * u[1];
     const profile = deckProfile(members, outline.polygon, along);
@@ -118,7 +89,7 @@ export function setOutlineDecks<T extends DeckLine>(
     }
     const box = bounds(outline.polygon.outer);
     for (const l of lines) {
-      if (on.has(l) || l.lid || l.floor || l.line.length < 2) {
+      if (onOutlines.has(l) || l.lid || l.floor || l.line.length < 2) {
         continue;
       }
       if (!rectsMeet(boxOf(l.line), box, TOUCH_M)) {
@@ -131,15 +102,14 @@ export function setOutlineDecks<T extends DeckLine>(
       for (const [which, p] of ends) {
         const m = members.find((m) => m.deck && nearestOnLine(m.line, p).distance <= SHARED_M);
         if (m?.deck) {
-          meets.set(l, { ...meets.get(l), [which]: deckAt(m.line, m.deck, p) });
+          heightsToMeet.set(l, { ...heightsToMeet.get(l), [which]: deckAt(m.line, m.deck, p) });
         }
       }
     }
     shaped.push({ outline, members, angle });
   }
-  // the ways leading on meet the decks, and the ways on the ground ending on their ramps meet those in turn
-  const done = new Set<T>(on);
-  const queue = [...meets];
+  const done = new Set<T>(onOutlines);
+  const queue = [...heightsToMeet];
   const ground = (o: T) => !isBridge(o) && !o.deck && !o.floor && !o.lid && o.line.length >= 2;
   for (let next = queue.shift(); next; next = queue.shift()) {
     const [l, { start, end }] = next;
@@ -147,10 +117,10 @@ export function setOutlineDecks<T extends DeckLine>(
       continue;
     }
     done.add(l);
-    // the way as mapped, before its ramps are split off it with points of their own
+    // before its ramps are split off it with points of their own
     const mapped = l.line;
-    const crosses = (ramp: Point[]) => lines.some((o) => o !== l && ground(o) && crossesAway(ramp, o.line));
-    for (const ramp of meet(lines, l, start, end, heightAt, gradeOf(l), crosses)) {
+    const crosses = (ramp: Point[]) => lines.some((o) => o !== l && ground(o) && crossesAwayFromEnds(ramp, o.line));
+    for (const ramp of meetDecks(lines, l, start, end, heightAt, gradeOf(l), crosses)) {
       const box = bounds(ramp.line);
       for (const o of lines) {
         if (done.has(o) || !ground(o)) {
@@ -169,10 +139,9 @@ export function setOutlineDecks<T extends DeckLine>(
     }
   }
 
-  // the pieces, with the deck of the nearest way at their corners; past the ends of the ways on the outline, that of
-  // the ways leading on, and none over those on the ground (an outline also over the embankment between two bridges)
+  // an outline may also be over the embankment between two bridges, where the way between them is on the ground
   for (const { outline, members, angle } of shaped) {
-    const onward = leadingOn(lines, members, on, bounds(outline.polygon.outer), boxOf);
+    const onward = leadingOn(lines, members, onOutlines, bounds(outline.polygon.outer), boxOf);
     const decked = [...members, ...onward.filter((o) => o.deck)];
     const bare = onward.filter((o) => !o.deck);
     const deckOf = (p: Point) => {
@@ -208,10 +177,9 @@ export function setOutlineDecks<T extends DeckLine>(
       }
     }
   }
-  return { decks, ways: on.size };
+  return { decks, ways: onOutlines.size };
 }
 
-/** bounds() of lines, each line's points once */
 function lineBoxes(): (line: Point[]) => Rect {
   const boxes = new WeakMap<Point[], Rect>();
   return (line) => {
@@ -224,13 +192,9 @@ function lineBoxes(): (line: Point[]) => Rect {
   };
 }
 
-/**
- * The ways leading on from the ways on an outline, over its box: those ending on them, and on from those end to end
- * (past an approach or a ramp split off before), not those on outlines or tunnels under lids
- */
-function leadingOn<T extends DeckLine>(lines: T[], members: T[], on: Set<T>, box: Rect, boxOf: (line: Point[]) => Rect): T[] {
+function leadingOn<T extends DeckLine>(lines: T[], members: T[], onOutlines: Set<T>, box: Rect, boxOf: (line: Point[]) => Rect): T[] {
   const near = lines.filter((l) => {
-    if (on.has(l) || l.lid || l.line.length < 2) {
+    if (onOutlines.has(l) || l.lid || l.line.length < 2) {
       return false;
     }
     const b = boxOf(l.line);
@@ -249,7 +213,7 @@ function leadingOn<T extends DeckLine>(lines: T[], members: T[], on: Set<T>, box
   return onward;
 }
 
-/** The nearest of the ways to p, and whether p is past one of its ends (off it, nearest to an end) */
+/** `past`: p is past one of the way's ends */
 function nearestOf<T extends DeckLine>(ways: T[], p: Point): { way: T; past: boolean } | undefined {
   let best: { way: T; distance: number; point: Point } | undefined;
   for (const way of ways) {
@@ -266,8 +230,7 @@ function nearestOf<T extends DeckLine>(ways: T[], p: Point): { way: T; past: boo
   return { way, past: distance > 1e-9 && (at(way.line[0]) || at(way.line[way.line.length - 1])) };
 }
 
-/** Whether two lines cross away from where one ends on the other (a junction) */
-function crossesAway(a: Point[], b: Point[]): boolean {
+function crossesAwayFromEnds(a: Point[], b: Point[]): boolean {
   const ab = bounds(a);
   const bb = bounds(b);
   if (bb.maxX < ab.minX || bb.minX > ab.maxX || bb.maxY < ab.minY || bb.minY > ab.maxY) {
@@ -277,11 +240,6 @@ function crossesAway(a: Point[], b: Point[]): boolean {
   return lineCrossings(a, b).some((x) => !ends.some((p) => Math.hypot(p[0] - x[0], p[1] - x[1]) <= TOUCH_M));
 }
 
-/**
- * A way's deck on an outline: the profile at its points inside it, and outside straight between the points inside
- * around, or, where it reaches on past the outline more than END_REACH_M, from the last point inside to its own deck
- * (own) at its end
- */
 function straightened(line: Point[], own: number[], inside: boolean[], profile: (p: Point) => number): number[] {
   const along = distancesAlong(line);
   const deck = line.map(profile);
@@ -299,12 +257,12 @@ function straightened(line: Point[], own: number[], inside: boolean[], profile: 
     }
   }
   const end = line.length - 1;
-  if (along[first] > END_REACH_M) {
+  if (along[first] > MAX_REACH_PAST_OUTLINE_M) {
     for (let i = 0; i < first; i++) {
       deck[i] = between(i, 0, own[0], first, deck[first]);
     }
   }
-  if (along[end] - along[last] > END_REACH_M) {
+  if (along[end] - along[last] > MAX_REACH_PAST_OUTLINE_M) {
     for (let i = last + 1; i <= end; i++) {
       deck[i] = between(i, last, deck[last], end, own[end]);
     }
@@ -312,13 +270,8 @@ function straightened(line: Point[], own: number[], inside: boolean[], profile: 
   return deck;
 }
 
-/**
- * Has a way leading on meet a deck at its start and or end: one with a deck is tilted to it; one on the ground gets
- * a ramp split off it at each end, from the deck to the ground no steeper than grade (steeper where the way is too
- * short for both): a deck where the deck is over the ground at the way's end, else a floor in a cut. A ramp that
- * would cross another way is not made. Returns the ramps made, with their heights.
- */
-function meet<T extends DeckLine>(
+/** `start` and `end` are the heights the way is to meet at its ends. Returns the ramps split off it. */
+function meetDecks<T extends DeckLine>(
   lines: T[],
   l: T,
   start: number | undefined,
@@ -333,7 +286,7 @@ function meet<T extends DeckLine>(
   if (deck) {
     const a = start === undefined ? 0 : start - deck[0];
     const b = end === undefined ? 0 : end - deck[deck.length - 1];
-    if (Math.abs(a) > MEET_M || Math.abs(b) > MEET_M) {
+    if (Math.abs(a) > MEET_TOLERANCE_M || Math.abs(b) > MEET_TOLERANCE_M) {
       l.deck = deck.map((h, i) => h + a + ((b - a) * along[i]) / (length || 1));
     }
     return [];
@@ -341,14 +294,14 @@ function meet<T extends DeckLine>(
   if (!heightAt || length <= 0) {
     return [];
   }
-  // how far each ramp reaches: from the deck to the ground at the way's end, at the grade
   const reach = (target: number | undefined, p: Point) => {
     const ground = heightAt(...p);
-    return target === undefined || ground === undefined || Math.abs(target - ground) <= MEET_M ? 0 : Math.abs(target - ground) / grade;
+    return target === undefined || ground === undefined || Math.abs(target - ground) <= MEET_TOLERANCE_M ? 0 : Math.abs(target - ground) / grade;
   };
   let a = reach(start, l.line[0]);
   let b = reach(end, l.line[l.line.length - 1]);
   if (a + b > length) {
+    // too short for both ramps at the grade: they are steeper
     [a, b] = [(length * a) / (a + b), (length * b) / (a + b)];
   }
   if (a > 0 && crosses(part(l.line, along, 0, a, 0))) {
@@ -376,7 +329,6 @@ function meet<T extends DeckLine>(
     }
     const line = part(l.line, along, from, to, RAMP_STEP_M);
     const ground = line.map((p) => heightAt(...p) ?? target);
-    // from the deck at the way's end to the ground at the ramp's other end
     const [h0, h1] = atStart ? [target, ground[ground.length - 1]] : [ground[0], target];
     const pieceAlong = distancesAlong(line);
     const total = pieceAlong[pieceAlong.length - 1] || 1;
@@ -409,7 +361,7 @@ function meet<T extends DeckLine>(
   return ramps;
 }
 
-/** The part of a line from `from` to `to` meters along it (along: its points' distances), with a point every step (0: its own) */
+/** With a `step` of 0, only the line's own points */
 function part(line: Point[], along: number[], from: number, to: number, step: number): Point[] {
   const at = (d: number): Point => pointAlong(line, Math.min(d, along[along.length - 1])) ?? line[line.length - 1];
   const points: Point[] = [at(from)];
@@ -424,11 +376,10 @@ function part(line: Point[], along: number[], from: number, to: number, step: nu
 }
 
 /**
- * The way the ways on an outline run (radians, either way along them), weighted by their lengths inside it: a bridge
- * may be wider than long (a wide road over a narrow one), so its outline's shape does not tell. Undefined where they
- * do not run mostly one way (WAYS_ALIGNED; a junction on a bridge), or have no length inside it.
+ * A bridge may be wider than long (a wide road over a narrow one), so its outline's shape does not tell which way it
+ * runs. Undefined where its ways do not run mostly one way, as at a junction on a bridge.
  */
-function waysAngle(members: DeckLine[], polygon: Polygon): number | undefined {
+function waysAngleRad(members: DeckLine[], polygon: Polygon): number | undefined {
   // doubled angles, so a way and the same way reversed add up
   let [c, s, total] = [0, 0, 0];
   for (const m of members) {
@@ -444,13 +395,9 @@ function waysAngle(members: DeckLine[], polygon: Polygon): number | undefined {
       }
     }
   }
-  return total > 0 && Math.hypot(c, s) >= WAYS_ALIGNED * total ? Math.atan2(s, c) / 2 : undefined;
+  return total > 0 && Math.hypot(c, s) >= MIN_ALIGNED_SHARE * total ? Math.atan2(s, c) / 2 : undefined;
 }
 
-/**
- * The deck's height by meters along the bridge: the upper hull of its ways' decks, straight where they are and bending
- * one way only where they rise to a crest, rounded there as a bridge's (see setBridgeDecks), and on straight past its ends
- */
 function deckProfile(members: DeckLine[], polygon: Polygon, along: (p: Point) => number): (t: number) => number {
   const points: { t: number; h: number }[] = [];
   for (const m of members) {
@@ -464,7 +411,7 @@ function deckProfile(members: DeckLine[], polygon: Polygon, along: (p: Point) =>
     }
   }
   if (points.length === 0) {
-    // the ways only cross the outline's corners: their ends' heights
+    // the ways only cross the outline's corners
     for (const m of members) {
       const deck = m.deck;
       if (deck) {
@@ -472,7 +419,7 @@ function deckProfile(members: DeckLine[], polygon: Polygon, along: (p: Point) =>
       }
     }
   }
-  // at each end the highest deck within END_M of it, so a way ending a little short and lower does not bend it
+  // the highest deck near each end, so that a way ending a little short and lower does not bend it
   const t0 = Math.min(...points.map((p) => p.t));
   const t1 = Math.max(...points.map((p) => p.t));
   const first = Math.max(...points.filter((p) => p.t <= t0 + END_M).map((p) => p.h));
@@ -484,18 +431,15 @@ function deckProfile(members: DeckLine[], polygon: Polygon, along: (p: Point) =>
   if (t1 - t0 < 1e-9) {
     return () => first;
   }
-  // past the ends, on at the slope over END_SLOPE_M (or the whole deck) inside them
   const reach = Math.min(END_SLOPE_M, t1 - t0);
   const [before, after] = [(on(t0 + reach) - first) / reach, (last - on(t1 - reach)) / reach];
   return (t) => (t < t0 ? first + before * (t - t0) : t > t1 ? last + after * (t - t1) : on(t));
 }
 
-/** Whether a line is on a bridge's outline: ON_OUTLINE_SHARE of its length inside it (lineBox, box: their bounds) */
 export function onOutline(line: Point[], polygon: Polygon, lineBox: Rect = bounds(line), box: Rect = bounds(polygon.outer)): boolean {
   return lineBox.maxX >= box.minX && lineBox.minX <= box.maxX && lineBox.maxY >= box.minY && lineBox.minY <= box.maxY && insideShare(line, polygon) >= ON_OUTLINE_SHARE;
 }
 
-/** The share of a line's length inside a polygon */
 function insideShare(line: Point[], polygon: Polygon): number {
   let inside = 0;
   let total = 0;
@@ -510,7 +454,6 @@ function insideShare(line: Point[], polygon: Polygon): number {
   return total > 0 ? inside / total : 0;
 }
 
-/** Points along a line every SAMPLE_M, and its last point */
 function samples(line: Point[]): Point[] {
   const result: Point[] = [];
   for (let d = 0; ; d += SAMPLE_M) {
@@ -524,7 +467,6 @@ function samples(line: Point[]): Point[] {
   return result;
 }
 
-/** A line with points added so no segment is longer than step */
 function densify(line: Point[], step: number): Point[] {
   const result: Point[] = [line[0]];
   for (let i = 1; i < line.length; i++) {
@@ -538,16 +480,12 @@ function densify(line: Point[], step: number): Point[] {
   return result;
 }
 
-/**
- * A polygon cut across its length (angle) into pieces `length` meters long, as triangles. Its triangles
- * are cut and rejoined rather than the polygon itself, which would leave slivers over notches.
- */
+/** Cuts the polygon's triangles and joins them again: cutting the polygon itself would leave slivers over notches */
 function acrossPieces(polygon: Polygon, angle: number, length: number): { vertices: Point[]; triangles: number[] }[] {
   const [c, s] = [Math.cos(angle), Math.sin(angle)];
-  // turned so the length runs along x
-  const turn = ([x, y]: Point): Point => [x * c + y * s, -x * s + y * c];
-  const back = ([x, y]: Point): Point => [x * c - y * s, x * s + y * c];
-  const corners = [polygon.outer, ...polygon.holes].flat().map(turn);
+  const turnedAlongX = ([x, y]: Point): Point => [x * c + y * s, -x * s + y * c];
+  const turnedBack = ([x, y]: Point): Point => [x * c - y * s, x * s + y * c];
+  const corners = [polygon.outer, ...polygon.holes].flat().map(turnedAlongX);
   const all = triangulate(polygon);
   const xs = corners.map(([x]) => x);
   const [minX, maxX] = [Math.min(...xs), Math.max(...xs)];
@@ -574,7 +512,7 @@ function acrossPieces(polygon: Polygon, angle: number, length: number): { vertic
     const triangles: number[] = [];
     for (const part of joined(piece)) {
       const first = vertices.length;
-      vertices.push(...[part.outer, ...part.holes].flat().map(back));
+      vertices.push(...[part.outer, ...part.holes].flat().map(turnedBack));
       triangles.push(...triangulate(part).map((k) => first + k));
     }
     if (triangles.length > 0) {
@@ -584,10 +522,6 @@ function acrossPieces(polygon: Polygon, angle: number, length: number): { vertic
   return pieces;
 }
 
-/**
- * A convex ring cut at x = at, keeping the side above or below. The crossing is computed from the side's
- * ends in a fixed order, so neighbouring triangles get the same point.
- */
 function clipBetween(ring: Ring, at: number, above: boolean): Ring {
   const keep = ([x]: Point) => (above ? x >= at : x <= at);
   const result: Ring = [];
@@ -597,6 +531,7 @@ function clipBetween(ring: Ring, at: number, above: boolean): Ring {
       result.push(p);
     }
     if (keep(p) !== keep(q)) {
+      // the ends in a fixed order, so that neighbouring triangles get the same crossing to the last bit
       const [a, b] = p[0] < q[0] || (p[0] === q[0] && p[1] < q[1]) ? [p, q] : [q, p];
       result.push([at, a[1] + ((b[1] - a[1]) * (at - a[0])) / (b[0] - a[0])]);
     }
@@ -604,7 +539,7 @@ function clipBetween(ring: Ring, at: number, above: boolean): Ring {
   return dedupe(result);
 }
 
-/** Counter-clockwise convex pieces joined into polygons by dropping shared sides; clockwise rings are holes */
+/** Pieces and outer rings are counter-clockwise, holes clockwise */
 function joined(pieces: Ring[]): Polygon[] {
   const key = ([x, y]: Point) => `${x.toFixed(6)},${y.toFixed(6)}`;
   const sides = new Map<string, [Point, Point]>();
@@ -619,7 +554,7 @@ function joined(pieces: Ring[]): Polygon[] {
       }
     }
   }
-  // sides by where they start; several may start at one point (two rings touching there)
+  // several sides may start at one point, where two rings touch
   const from = new Map<string, [Point, Point][]>();
   for (const side of sides.values()) {
     from.set(key(side[0]), [...(from.get(key(side[0])) ?? []), side]);
@@ -648,7 +583,6 @@ function joined(pieces: Ring[]): Polygon[] {
   return outers.map((outer) => ({ outer, holes: holes.filter((hole) => pointInRing(hole[0], outer)) }));
 }
 
-/** A ring without the corners it goes straight through (where the cuts of its triangles met) */
 function withoutStraights(ring: Ring): Ring {
   let result = ring;
   for (let changed = true; changed && result.length > 3; ) {
@@ -664,7 +598,7 @@ function withoutStraights(ring: Ring): Ring {
   return result;
 }
 
-/** How steep the plane through three points [east, north, height] is: rise over run, Infinity for an upright one */
+/** Rise over run of the plane through three points [east, north, height] */
 function slope([a, b, c]: number[][]): number {
   const [ux, uy, uz] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
   const [vx, vy, vz] = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
@@ -691,7 +625,6 @@ function barycentric(p: Point, a: Point, b: Point, c: Point): [number, number, n
   return [wa, wb, 1 - wa - wb];
 }
 
-/** The nearest point of the pieces of the decks to p within `within` (m): p itself on one */
 function nearestOnDecks(decks: IndexedDeck[], p: Point, within: number): { point: Point; distance: number } | undefined {
   let best: { point: Point; distance: number } | undefined;
   for (const { deck, box } of decks) {
@@ -719,20 +652,15 @@ function nearestOnDecks(decks: IndexedDeck[], p: Point, within: number): { point
 
 const ROUND: Point[] = Array.from({ length: 8 }, (_, k) => [Math.cos((k * Math.PI) / 4), Math.sin((k * Math.PI) / 4)]);
 
-/** A way for vehicles or a track on a deck, which a landmark there keeps LANDMARK_ROOM_M clear of */
-interface ClearWay {
+interface VehicleWay {
   line: Point[];
   deck: number[];
   half: number;
   box: ReturnType<typeof bounds>;
 }
 
-/**
- * Where a node's landmark at p stands and the deck's height there: the nearest place within LANDMARK_MOVE_M with
- * LANDMARK_ROOM_M of the deck all round it, clear of the ways (the middle of those as near, straight in from an edge),
- * else `near`, a point of a deck, when it is clear of them; undefined when neither is
- */
-function landmarkPlace(decks: DeckIndex, ways: ClearWay[], p: Point, near: Point): { point: Point; height: number } | undefined {
+/** `near` is the deck's point nearest p, for a landmark that finds no place with room all round it */
+function landmarkPlace(decks: DeckIndex, ways: VehicleWay[], p: Point, near: Point): { point: Point; height: number } | undefined {
   const clear = (q: Point, height: number) =>
     ways.every((w) => {
       const { point, distance } = nearestOnLine(w.line, q);
@@ -757,12 +685,8 @@ function landmarkPlace(decks: DeckIndex, ways: ClearWay[], p: Point, near: Point
 type Standing = { point: Point; base?: number }[];
 
 /**
- * Stands trees, lamps and playground equipment without a base yet on the bridge decks they are on, and landmarks on
- * those they are on or within LANDMARK_NEAR_M of: a node's moved onto the deck clear of the roads for vehicles and
- * the railways on it (landmarkPlace), and left out where it has no such place (a work on a bridge's side, by its
- * track); one with an outline gets the base only when its point is on the deck. Returns how many of each, and how
- * many landmarks were left out (aside). A bicycle parking gets one only with a layer over the ground's: one in a
- * bridge's outline without is as often under it.
+ * A landmark with no place on the deck clear of its traffic, a work on the bridge's side by its track, is taken out of
+ * `landmarks` and counted in `aside`. A bicycle parking without a layer is as often under the bridge as on it.
  */
 export function standOnDecks(
   decks: BridgeDeck[],
@@ -787,7 +711,7 @@ export function standOnDecks(
     }
     return count;
   };
-  const ways: ClearWay[] = [];
+  const ways: VehicleWay[] = [];
   for (const { kind, width, line, deck } of roads) {
     if (deck && !WALKWAYS.has(kind)) {
       ways.push({ line, deck, half: width / 2, box: bounds(line) });

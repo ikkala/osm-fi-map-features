@@ -33,10 +33,9 @@ test("cellRandom is the same for the same cell and spread over 0 .. 1", () => {
   assert.ok(Math.abs(mean - 0.5) < 0.05, `mean ${mean}`);
 });
 
-test("plantForests fills woods sparsely, the same way every time, only inside the area", () => {
+test("plantForests fills woods sparsely, the same way every time and where the map ends in the middle, only inside the area", () => {
   const first = features({ areas: [wood(0, 0, 90)] });
   const count = plantForests(first, EVERYWHERE);
-  // one tree per 9 m cell at most, some cells empty
   assert.ok(count > 50 && count <= 100, `${count} trees`);
   assert.equal(first.trees.length, count);
   assert.ok(first.trees.every(({ point: [e, n] }) => e > 0 && e < 90 && n > 0 && n < 90));
@@ -44,7 +43,6 @@ test("plantForests fills woods sparsely, the same way every time, only inside th
   const again = features({ areas: [wood(0, 0, 90)] });
   plantForests(again, EVERYWHERE);
   assert.deepEqual(again.trees, first.trees);
-  // the same trees where the map ends in the middle of the wood
   const half = features({ areas: [wood(0, 0, 90)] });
   plantForests(half, { minX: 0, minY: 0, maxX: 45, maxY: 90 });
   const west = first.trees.filter((t) => t.point[0] < 45);
@@ -94,7 +92,7 @@ test("plantForests keeps off roads, buildings, water and existing trees", () => 
 });
 
 test("plantForests keeps off a lake far larger than the area without covering all of it", () => {
-  // hundreds of kilometres across: a grid over all of it would not fit in memory
+  // a grid over all of it would not fit in memory
   const lake: Area = { osm: "r1", kind: "water", polygon: { outer: square(45, -500_000, 1_000_000), holes: [] } };
   const map = features({ areas: [wood(0, 0, 90), lake] });
   plantForests(map, { minX: 0, minY: 0, maxX: 90, maxY: 90 });
@@ -117,11 +115,9 @@ test("moveTreesOffWays moves a tree standing on a way to beside it, and leaves o
   const onPath: Tree = { point: [5, 0.4], kind: "broadleaved", height: 10 };
   const beside: Tree = { point: [5, 3], kind: "broadleaved", height: 10 };
   const overTunnel: Tree = { point: [5, 10], kind: "broadleaved", height: 10 };
-  // between two paths 2.2 m apart there is no room
   const other: Road = { ...path, osm: "w3", line: [[0, -2.2], [20, -2.2]] };
   const squeezed: Tree = { point: [15, -0.8], kind: "broadleaved", height: 10 };
-  // just beyond the edge, its trunk on the path
-  const atEdge: Tree = { point: [10, 1.2], kind: "broadleaved", height: 10 };
-  const trees = moveTreesOffWays([onPath, beside, overTunnel, squeezed, atEdge], [path, tunnel, other], []);
+  const trunkOverEdge: Tree = { point: [10, 1.2], kind: "broadleaved", height: 10 };
+  const trees = moveTreesOffWays([onPath, beside, overTunnel, squeezed, trunkOverEdge], [path, tunnel, other], []);
   assert.deepEqual(trees.map((t) => t.point), [[5, 1 + 0.5], [5, 3], [5, 10], [10, 1 + 0.5]]);
 });

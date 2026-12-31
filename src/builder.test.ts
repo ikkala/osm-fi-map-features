@@ -10,7 +10,6 @@ const origin = { latitude: 61.5, longitude: 23.75 };
 
 test("a map of several boxes has the tiles touching any of them, each once", () => {
   const projection = new LocalProjection(origin);
-  // two boxes of about 150 x 150 m, overlapping in the tile 0_0, and a third far off
   const box = (east: number, north: number) => {
     const sw = projection.toGeo([east, north]);
     const ne = projection.toGeo([east + 150, north + 150]);
@@ -28,7 +27,6 @@ test("a map needs an area and whole tiles for its fetch pieces", () => {
 });
 
 test("a map fetched in pieces asks two at a time, telling each piece fetched and none cached", async (t) => {
-  // Overpass answers with nothing in a moment, the registers not at all
   let asking = 0;
   let mostAtOnce = 0;
   t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
@@ -41,7 +39,6 @@ test("a map fetched in pieces asks two at a time, telling each piece fetched and
     return new Response('{"elements":[]}');
   });
   const projection = new LocalProjection(origin);
-  // the tiles 0_0, 1_0 and 2_0, a piece each
   const sw = projection.toGeo([10, 10]);
   const ne = projection.toGeo([650, 150]);
   const area = { south: sw.latitude, west: sw.longitude, north: ne.latitude, east: ne.longitude };
@@ -59,7 +56,7 @@ test("a map fetched in pieces asks two at a time, telling each piece fetched and
     ["OSM elements: piece 1 of 3 fetched", "OSM elements: piece 2 of 3 fetched", "OSM elements: piece 3 of 3 fetched"],
   );
   assert.ok(told.map(pieceOf).includes("OSM entrances: piece 3 of 3 fetched"));
-  // six Overpass queries and the building register, which fails, of 3 pieces each
+  // one of 24: seven Overpass queries and the building register, which fails, of 3 pieces each
   assert.match(told[0], /^\[  4 %\] /);
   assert.match(told[told.length - 1], /^\[100 %\] /);
   assert.equal(mostAtOnce, 2);
@@ -72,7 +69,6 @@ test("an entrance new in the local edits, or newly tagged on a node of them, is 
     const g = projection.toGeo([east, north]);
     return { lat: g.latitude, lon: g.longitude };
   };
-  // a building 20 m by 10 m; Overpass knows no entrance
   const corners = [at(100, 100), at(120, 100), at(120, 110), at(100, 110), at(100, 100)];
   t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
     if (String(input) !== DEFAULT_OVERPASS_URL) {
@@ -101,7 +97,6 @@ test("playground equipment and bicycle parkings new in the local edits are in th
     const g = projection.toGeo([east, north]);
     return { lat: g.latitude, lon: g.longitude };
   };
-  // Overpass knows none
   t.mock.method(globalThis, "fetch", async (input: string | URL) =>
     String(input) === DEFAULT_OVERPASS_URL ? new Response('{"elements":[]}') : new Response("", { status: 500 }),
   );

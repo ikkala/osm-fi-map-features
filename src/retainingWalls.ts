@@ -1,43 +1,26 @@
-// Retaining walls step the ground. The elevation model's grid smooths a wall into a slope several meters wide,
-// and the ways along its foot lean and wobble on it. Beside a retaining wall the ground is taken down to the
-// slope's foot on its low side and up to its top on the high side, as far out as the slope reaches, so the
-// ground steps at the wall. A wall holds up no ground over its own top: where its height is known, the slope going on
-// up from there is a bank's behind it.
 import { distancesAlong, pointKey, pushTo, type Point } from "./geometry.ts";
 import type { Barrier } from "./osm.ts";
 
-/** A wall is looked at in stretches this long at most (m) */
 export const STRETCH_M = 1;
-/** The slope is followed out from a building's wall this far at most on either side (m), a meter at a time (buildingSteps) */
-export const REACH_M = 8;
-/** And from a retaining wall's this far: the model smooths a high one's step over more, wider still where two meet */
-const WALL_REACH_M = 12;
-/** The slope ends where the ground climbs or falls less than this a meter, over two meters */
+export const BUILDING_WALL_REACH_M = 8;
+/** The model smooths a high wall's step over more, wider still where two meet */
+const RETAINING_WALL_REACH_M = 12;
+/** A meter out: a slope climbs or falls at least this much */
 export const FLAT_M = 0.2;
-/** A stretch steps the ground only where its sides differ at least this much (m) */
 export const MIN_STEP_M = 0.5;
-/** A wall turning more than this (rad) between two of its segments starts another leg, which has its own low side */
 const LEG_TURN_RAD = Math.PI / 3;
-/** At a wall's free end the step eases in over this length (m) */
+const LOW_SIDE_LOOK_M = 3;
 const EASE_M = 4;
-/**
- * A stretch whose slope reaches over OVERREACH_M further in, to a top over RISE_M higher, than stretches of its wall
- * (or of walls joined to it) within BESIDE_M on both sides has ground rising on behind the wall (m)
- */
 const OVERREACH_M = 2;
 const RISE_M = 1;
 const BESIDE_M = 15;
-/** Level ground on a wall's low side this far out (m) before the model's slope starts is the wall's foot too */
+/** A wall may be drawn a little behind the model's edge, level ground on its low side before the slope starts */
 const LEAD_M = 3;
-/**
- * A stretch stepped alone, those before and after it on its wall not, whose foot is this far out or farther (m), has
- * the foot of a bank going on past the wall
- */
+/** A stretch stepped alone on its wall, its foot farther out, has the foot of a bank going on past the wall */
 const LONE_FOOT_M = 6;
-/** Stretches are looked up in squares this big (m) */
 const CELL_M = 16;
 
-/** A stretch of a retaining wall, from a to b, with the ground it holds up on one side and down on the other */
+/** A stretch of a wall, from a to b */
 export interface GroundStep {
   /** The wall's OSM element */
   wall: string;
@@ -45,27 +28,26 @@ export interface GroundStep {
   b: Point;
   /** The low side: 1 on the left going from a to b, -1 on the right */
   low: 1 | -1;
-  /** The slope's foot (m above sea level), and how far out from the wall it is (m): 0 where the model has no step */
+  /** The slope's foot, m above sea level */
   foot: number;
+  /** From the wall (m): 0, as topIn, where the ground is left as it is */
   footOut: number;
-  /** The slope's top, and how far in */
+  /** The slope's top, m above sea level */
   top: number;
   topIn: number;
-  /** The wall's top, the highest it holds the ground up (m above sea level), where its height is known */
+  /** The wall's own top (m above sea level), where its height is known: it holds up no ground over that */
   holds?: number;
-  /** How much of the step is taken at a and at b: less toward a free end of the wall */
+  /** The share of the step taken at a: less toward a free end of the wall */
   shareA: number;
   shareB: number;
 }
 
-/** A stretch's slope where the ground is left as it is */
 const NO_STEP = { foot: 0, footOut: 0, top: 0, topIn: 0 };
 const isStepped = (step: GroundStep) => step.footOut > 0 || step.topIn > 0;
 
-/** The stretches of the retaining walls, with the slopes the elevation model has at them (none where it has no step) */
+/** The elevation model's grid smooths a wall into a slope several meters wide, on which the ways along it would lean */
 export function groundSteps(barriers: readonly Barrier[], heightAt: (e: number, n: number) => number | undefined): GroundStep[] {
   const walls = barriers.filter((b) => b.kind === "retaining_wall" && b.line.length >= 2);
-  // ends shared by two walls are no free ends
   const ends = new Map<string, number>();
   for (const wall of walls) {
     for (const p of [wall.line[0], wall.line[wall.line.length - 1]]) {
@@ -73,7 +55,6 @@ export function groundSteps(barriers: readonly Barrier[], heightAt: (e: number, 
     }
   }
   const free = (p: Point) => (ends.get(pointKey(p)) ?? 0) < 2;
-  // walls joined end to end make one line
   const joined = walls.map((_, i) => i);
   const root = (i: number): number => (joined[i] === i ? i : (joined[i] = root(joined[i])));
   const endOf = new Map<string, number>();
@@ -88,8 +69,7 @@ export function groundSteps(barriers: readonly Barrier[], heightAt: (e: number, 
     }
   }
   const steps: GroundStep[] = [];
-  // the stepped stretches' heights on the high side, by the line of walls they are on
-  const rising = new Map<number, { step: GroundStep; up: number[] }[]>();
+  const steppedByLine = new Map<number, { step: GroundStep; up: number[] }[]>();
   for (const [w, wall] of walls.entries()) {
     const line = wall.line;
     const lengths = distancesAlong(line);
@@ -112,7 +92,7 @@ export function groundSteps(barriers: readonly Barrier[], heightAt: (e: number, 
         const mid: Point = [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2];
         const out = (side: number) => {
           const heights: number[] = [];
-          for (let d = 0; d <= WALL_REACH_M; d++) {
+          for (let d = 0; d <= RETAINING_WALL_REACH_M; d++) {
             const h = heightAt(mid[0] - un * side * d, mid[1] + ue * side * d);
             if (h === undefined) {
               break;
@@ -124,10 +104,8 @@ export function groundSteps(barriers: readonly Barrier[], heightAt: (e: number, 
         stretches.push({ a: p0, b: p1, left: out(1), right: out(-1), shareA: share(lengths[i - 1] + length * t0), shareB: share(lengths[i - 1] + length * t1), segment: i });
       }
     }
-    // the low side is each of the wall's legs', from the ground a few meters out along it: a wall drawn round its
-    // body, its faces one way and back, holds up the ground on a side of each face of its own. A leg ends where the
-    // wall turns more than LEG_TURN_RAD.
-    const near = (heights: number[]) => heights[Math.min(heights.length - 1, 3)];
+    // each leg between sharp turns has its own low side: a wall may be drawn round its body, its faces one way and back
+    const near = (heights: number[]) => heights[Math.min(heights.length - 1, LOW_SIDE_LOOK_M)];
     const legOf = [0, 0];
     for (let i = 2; i < line.length; i++) {
       const [a, b, c] = [line[i - 2], line[i - 1], line[i]];
@@ -151,7 +129,7 @@ export function groundSteps(barriers: readonly Barrier[], heightAt: (e: number, 
       const over = holds === undefined ? -1 : up.findIndex((h) => h >= holds);
       const topIn = slopeIn !== undefined && over >= 0 ? Math.min(slopeIn, over) : slopeIn;
       const stepped = footOut !== undefined && topIn !== undefined && up[topIn] - down[footOut] >= MIN_STEP_M;
-      // a stretch with no step is kept with no reach, so the ground beside it is not taken for a stepped one's
+      // a stretch with no step is kept too, or the ground beside it would be taken for a stepped one's
       const step: GroundStep = {
         wall: wall.osm,
         a: s.a,
@@ -173,22 +151,21 @@ export function groundSteps(barriers: readonly Barrier[], heightAt: (e: number, 
     for (const found of wallSteps) {
       steps.push(found.step);
       if (isStepped(found.step)) {
-        pushTo(rising, root(w), found);
+        pushTo(steppedByLine, root(w), found);
       }
     }
   }
-  for (const line of rising.values()) {
-    stepOnlyTheWall(line);
+  for (const line of steppedByLine.values()) {
+    leaveGroundRisingBehind(line);
   }
   return steps;
 }
 
 /**
- * Ground rising on behind a wall, where the wall holds up lower ground on both sides of it: a stretch whose slope
- * reaches much further in, to a much higher top, than stretches near it on both sides is stepped only as far in as
- * theirs, or not at all where that is too little a step
+ * A stretch whose slope reaches much further in and higher than those near it on both sides has ground rising on
+ * behind the wall: it is stepped only as far in as they are
  */
-function stepOnlyTheWall(line: { step: GroundStep; up: number[] }[]): void {
+function leaveGroundRisingBehind(line: { step: GroundStep; up: number[] }[]): void {
   const mid = ({ a, b }: GroundStep): Point => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
   const cuts = line.map(({ step }) => {
     const [me, mn] = mid(step);
@@ -223,17 +200,15 @@ function stepOnlyTheWall(line: { step: GroundStep; up: number[] }[]): void {
 }
 
 /**
- * How far out (m) the ground stops falling (sign -1) or climbing (1) by at least FLAT_M a meter, for two meters on;
- * undefined where it does not within the heights (a bank going on past the wall, not the wall smoothed). With `lead`,
- * level ground up to that far out before it starts to fall or climb is passed over: the wall drawn a little behind
- * the model's edge.
+ * How far out the ground, its heights a meter apart, stops falling (sign -1) or climbing (1). Undefined where it does
+ * not: a bank going on past the wall, not the wall smoothed
  */
-export function slopeEnd(heights: number[], sign: number, lead = 0): number | undefined {
+export function slopeEnd(heights: number[], sign: 1 | -1, leadM = 0): number | undefined {
   let start = 0;
-  while (start < lead && start + 1 < heights.length && (heights[start + 1] - heights[start]) * sign < FLAT_M) {
+  while (start < leadM && start + 1 < heights.length && (heights[start + 1] - heights[start]) * sign < FLAT_M) {
     start++;
   }
-  for (let d = start < lead ? start : 0; d + 2 < heights.length; d++) {
+  for (let d = start < leadM ? start : 0; d + 2 < heights.length; d++) {
     if ((heights[d + 1] - heights[d]) * sign < FLAT_M && (heights[d + 2] - heights[d + 1]) * sign < FLAT_M) {
       return d;
     }
@@ -241,7 +216,6 @@ export function slopeEnd(heights: number[], sign: number, lead = 0): number | un
   return undefined;
 }
 
-/** The ground's height stepped at the walls: down to a slope's foot on the low side, up to its top on the high side */
 export function stepAtWalls(
   heightAt: (e: number, n: number) => number | undefined,
   steps: readonly GroundStep[],
@@ -256,7 +230,7 @@ export function stepAtWalls(
     if (h === undefined || !near) {
       return h;
     }
-    // the nearest stretch, measured past its ends too, so the stretches of a turning wall leave no gap
+    // measured past the stretches' ends too, so that those of a turning wall leave no gap
     let nearest: { step: GroundStep; t: number; distance: number; high: boolean } | undefined;
     for (const step of near) {
       const at = besideStep(step, e, n);
@@ -271,9 +245,8 @@ export function stepAtWalls(
     if (!high) {
       return distance < step.footOut && h > step.foot ? h - (h - step.foot) * shareAt(step, t) : h;
     }
-    // on the high side, up to the highest the stretches with the point on theirs take it: inside a corner, where the
-    // model smooths two walls' steps together, one's slope may be followed out along the other's, but
-    // no higher than the nearest's wall holds it up
+    // not the nearest's top alone: inside a corner the model smooths two walls' steps together, and one's slope may
+    // be followed out along the other's
     const holds = step.holds ?? Infinity;
     let raised = h;
     for (const other of near) {
@@ -287,7 +260,7 @@ export function stepAtWalls(
   };
 }
 
-/** Where a point is beside a stretch: how far along it (0 to 1) and from it, and whether on its high side */
+/** t: how far along the stretch, 0 to 1 */
 function besideStep(step: GroundStep, e: number, n: number): { t: number; distance: number; high: boolean } {
   const [de, dn] = [step.b[0] - step.a[0], step.b[1] - step.a[1]];
   const t = Math.max(0, Math.min(1, ((e - step.a[0]) * de + (n - step.a[1]) * dn) / (de * de + dn * dn)));
@@ -299,10 +272,9 @@ const shareAt = (step: GroundStep, t: number) => step.shareA + (step.shareB - st
 
 const cell = (v: number) => Math.floor(v / CELL_M);
 const cellKey = (x: number, y: number) => (x + 0x8000) * 0x10000 + (y + 0x8000);
-/** The cells' steps, of each list of them once: every tile's ground is stepped at the same ones */
+/** Kept, as every tile's ground is stepped at the same list */
 const stepCellsOf = new WeakMap<readonly GroundStep[], Map<number, GroundStep[]>>();
 
-/** The steps by the CELL_M squares within WALL_REACH_M of them */
 function stepCells(steps: readonly GroundStep[]): Map<number, GroundStep[]> {
   const known = stepCellsOf.get(steps);
   if (known) {
@@ -310,7 +282,7 @@ function stepCells(steps: readonly GroundStep[]): Map<number, GroundStep[]> {
   }
   const cells = new Map<number, GroundStep[]>();
   for (const step of steps) {
-    const reach = WALL_REACH_M;
+    const reach = RETAINING_WALL_REACH_M;
     for (let x = cell(Math.min(step.a[0], step.b[0]) - reach); x <= cell(Math.max(step.a[0], step.b[0]) + reach); x++) {
       for (let y = cell(Math.min(step.a[1], step.b[1]) - reach); y <= cell(Math.max(step.a[1], step.b[1]) + reach); y++) {
         pushTo(cells, cellKey(x, y), step);

@@ -1,5 +1,3 @@
-// The README says what the package makes, from which sources, how to use it and which module does what; how a
-// module works is in its comments. A budget of words keeps it from retelling them, change by change.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -11,6 +9,6 @@ test("the README stays within its budget of words", () => {
   const words = readme.split(/\s+/).filter((word) => word !== "").length;
   assert.ok(
     words <= README_WORDS_MAX,
-    `README.md has ${words} words, over ${README_WORDS_MAX}: put how a module works in its comments and the history in the commit message`,
+    `README.md has ${words} words, over ${README_WORDS_MAX}: leave how a module works to its code and put the history in the commit message`,
   );
 });

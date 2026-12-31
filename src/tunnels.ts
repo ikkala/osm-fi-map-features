@@ -1,102 +1,78 @@
-// Tunnels. OSM does not tell a tunnel's depth: the network of the bored tunnels' points (tunnelNetwork), for their
-// floors to be solved (floors.ts), the portals' walls, the ramps out of the portals down to the floors (rampsOut),
-// the buildings' walls opened over the tunnels, and the tunnels at the ground under buildings. Tunnels in cuts
-// (cuts.ts) are left to their cut.
+// OSM does not tell a tunnel's depth: the floors are solved (floors.ts) from the ground at its portals and over it.
 import { pointAlong } from "./bridges.ts";
-import { densify, distancesAlong, distanceToRing, distanceToSegment, grownRect, inRect, lineLength, metersAlong, MinHeap, nearestOnLine, pointInPolygon, pointKey, pushTo, rectsMeet, type Point } from "./geometry.ts";
+import { densify, distancesAlong, distanceToRing, distanceToSegment, grownRect, inRect, lineLength, pointsEveryMeter, MinHeap, nearestOnLine, pointInPolygon, pointKey, pushTo, rectsMeet, type Point } from "./geometry.ts";
 import { openPassages } from "./passages.ts";
 import { inTunnel, offStructures, profileOf } from "./profile.ts";
 import { bounds, LANE_WIDTH_M, type Building, type MapFeatures, type Opening, type Road } from "./osm.ts";
-import { CLEARANCE_M, isRoad, ROOF_M, ROOM_SIDE_M, STAIRS_GRADE, TUNNEL_GRADE, userOf, WALKWAYS, widthOf, type Way } from "./ways.ts";
+import { BORED_TUNNEL_CLEARANCE_M, isRoad, ROOF_THICKNESS_M, ROOM_SIDE_M, STAIRS_GRADE, TUNNEL_GRADE, userOf, WALKWAYS, widthOf, type Way } from "./ways.ts";
 
-/** A road's room is as low as its maxheight=*, but no lower than this (m): lower is a mistake in the data */
+/** A lower maxheight=* is a mistake in the data */
 const MIN_ROAD_CLEARANCE_M = 2.2;
-/** A car park's room over its floor (m): the tunnels going down into a basement, when no road but a service way leads in; its service ways' lanes widen them */
 export const CAR_PARK_CLEARANCE_M = 2.5;
-/** The ground left over the roof (m), so that the ground's surface, smoothed between the model's points, stays over it */
+/** Enough for the ground's surface, smoothed between the model's points, to stay over the roof */
 export const COVER_M = 0.3;
-/** The elevation model has the water's surface: the water is taken this deep over a tunnel (m) */
+/** Assumed: the elevation model has the water's surface, not its bed */
 export const WATER_DEPTH_M = 3;
-/** Under water this much ground stays between the water's bed and the roof, so a coarser model of the ground keeps some there (m) */
+/** Enough for a coarser model of the ground to keep some between the water's bed and the roof */
 export const BED_M = 2;
-/** A tunnel's lines get a point at least this often (m) */
 const FLOOR_STEP_M = 10;
-/** Ways that rise out of a tunnel as stairs do: a corridor goes on at the tunnel's level into a building and up in it */
+/** A corridor goes on at the tunnel's level into a building and rises in it */
 const RISING = new Set(["steps", "corridor"]);
-/** A portal's floor is the lowest ground at the tunnel's end and this far out along the ways leading on, and on past a short one (m) */
 const PORTAL_REACH_M = 4;
 const PORTAL_STEP_M = 2;
-/** A way leading on from a portal ramps down to the floor when the ground there is this much over it (m); sampling step and reach (m) */
 const RAMP_TOLERANCE_M = 0.3;
 const RAMP_STEP_M = 2;
 const RAMP_REACH_M = 40;
-/** A ramp goes on past a short way out of a portal at most this far from the portal (m): beyond the wall the model has the open ground */
-const RAMP_ON_M = 8;
-/** ... and only with at least this much of that left to rise in (m), so the ramp going on is no wall */
-const RAMP_ON_LEFT_M = 4;
-/** A tunnel this share under buildings, whose ground rises nowhere this much over its ends (m), runs at the ground; sampling step (m) */
+const RAMP_PAST_SHORT_WAY_M = 8;
+/** On a shorter one the rest of the rise would be a wall */
+const MIN_RAMP_PAST_SHORT_WAY_M = 4;
 const UNDER_BUILDINGS_SHARE = 0.5;
 const AT_GRADE_RISE_M = 3;
 const AT_GRADE_STEP_M = 2;
-/** A building raised over such a tunnel is at least this tall (m) */
 const MIN_RAISED_M = 3;
-/** The model smooths a portal's wall into a slope over the tunnel's end: the ground over the room is raised to the ground this far in (m) */
+/** As far as the model smooths a portal's wall into a slope over the tunnel's end */
 const PORTAL_WALL_M = 6;
-/** The portals' walls are looked up in squares this big (m) */
 const WALL_CELL_M = 20;
-/** A way over a portal's wall is levelled this far along it either way at most (m), looked at this often (m) */
 const LEVEL_REACH_M = 10;
 const LEVEL_STEP_M = 1;
 
 export interface TunnelNode {
   p: Point;
   next: { key: string; length: number }[];
-  /** How deep under the ground the floor has to be: room and roof for the deepest way through */
-  depth: number;
-  /** How far the room reaches either side of the line (m): the widest way through */
-  half: number;
-  /** The floor at a portal */
+  /** Of the floor under the ground: the cover, roof and room of the deepest way through */
+  neededDepth: number;
+  halfWidth: number;
+  /** The floor's height, where this is a portal */
   portal?: number;
-  /** Stairs lead up out of the tunnel here */
   stairs?: boolean;
-  /** Stairs lead up out of the tunnel here, where it goes on past them */
   sideStairs?: boolean;
-  /** The storeys (level=*) of the tunnel ways through it, when OSM tells */
   storeys?: number[];
-  /** A portal in a building (a ramp down into a basement under it), which hides the cut a portal in the open has */
   inBuilding?: boolean;
-  /** Under a building or in its wall: the lowest ground along its outline */
-  house?: number;
-  /** A car park's: its level, the lowest its floor goes, the room and roof under its building's lowest ground */
-  level?: number;
-  /** Its floor is known (floors.ts' KnownFloor), or runs straight between known floors, and stays */
+  houseGround?: number;
+  carParkFloor?: number;
   known?: boolean;
   floor: number;
 }
 
 /**
- * The ground over a tunnel's end, raised to `top` within `half` of `line` (from the portal in); `round`: around its
- * ends too; `tops`: the height at each of the line's points instead, evenly between them, `top` the highest
+ * The ground over a tunnel's end is raised to `top` within `halfWidth` of `line`, which runs from the portal in. `tops`
+ * are the heights at the line's points where they differ, `top` then the highest of them.
  */
 export interface PortalWall {
   line: Point[];
-  half: number;
+  halfWidth: number;
   top: number;
-  round?: boolean;
+  roundEnds?: boolean;
   tops?: number[];
 }
 
-/**
- * Builds tunnels (`layer` >= -1, not in a cut) that run at the ground under buildings as ground ways (atGrade),
- * opening the buildings' walls and raising what is over them. The elevation model leaves buildings out, so
- * such a way's ground is level with its ends. Tunnels joined at a point are one network, which runs at the
- * ground or under it as a whole. Returns how many ways run at the ground.
- */
+/** The elevation model leaves buildings out, so a tunnel at the ground under one has ground level with its ends */
 export function uncoverAtGrade(features: MapFeatures, heightAt: (e: number, n: number) => number | undefined): number {
   const buildings = features.buildings
     .filter((b) => !b.part && b.shelter === undefined)
     .map((b) => ({ polygon: b.polygon, box: bounds(b.polygon.outer) }));
   const underBuilding = (p: Point) => buildings.some(({ polygon, box }) => inRect(p, box) && pointInPolygon(p, polygon));
+  // a tunnel on a lower layer is a deep one, under the buildings
   const tunnels = [...features.roads, ...features.rails]
     .filter((way) => profileOf(way).kind === "bored" && way.layer >= -1 && way.line.length >= 2)
     .map((way) => {
@@ -106,7 +82,7 @@ export function uncoverAtGrade(features: MapFeatures, heightAt: (e: number, n: n
       const top = Math.max(...ends.map((h) => h ?? Infinity));
       const level = ground.every((h) => h !== undefined && h <= top + AT_GRADE_RISE_M);
       // a road under a street has the street's level in the model, so it must be mostly under buildings;
-      // railways are not under basements, and tracks beside them under one deck are only partly covered
+      // a railway need not: of tracks side by side under one deck some are only partly covered
       const road = isRoad(way);
       return { way, level, points: road ? points.length : 0, covered: road ? points.filter(underBuilding).length : 0 };
     });
@@ -144,15 +120,12 @@ export function uncoverAtGrade(features: MapFeatures, heightAt: (e: number, n: n
     }
   }
   openPassages(features.buildings, passages);
-  // Open roofs and raised buildings (and any building over a railway, which stands on a deck) are lifted
-  // to clear the way's room, counted from the lowest ground on the building's outline. An open roof over a
-  // railway becomes a deck without posts, which would stand on the tracks.
   const rooms = passages.map((passage) => {
-    const half = passage.width / 2 + ROOM_SIDE_M;
+    const halfWidth = passage.width / 2 + ROOM_SIDE_M;
     const points = densify(passage.line, AT_GRADE_STEP_M).flatMap((p, i, all) => {
       const [a, c] = [all[Math.max(0, i - 1)], all[Math.min(all.length - 1, i + 1)]];
       const length = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1;
-      const [se, sn] = [(-(c[1] - a[1]) / length) * half, ((c[0] - a[0]) / length) * half];
+      const [se, sn] = [(-(c[1] - a[1]) / length) * halfWidth, ((c[0] - a[0]) / length) * halfWidth];
       return [p, [p[0] + se, p[1] + sn], [p[0] - se, p[1] - sn]] satisfies Point[];
     });
     return { passage, points, box: bounds(points) };
@@ -173,39 +146,35 @@ export function uncoverAtGrade(features: MapFeatures, heightAt: (e: number, n: n
       }
       const room = top - low + passage.height;
       if (b.shelter !== undefined && passage.railway) {
+        // an open roof's posts would stand on the tracks
         b.shelter = undefined;
         b.minHeight = room;
-        b.height = room + ROOF_M;
+        b.height = room + ROOF_THICKNESS_M;
       } else if (b.shelter !== undefined) {
-        b.height = Math.max(b.height, room + ROOF_M);
+        b.height = Math.max(b.height, room + ROOF_THICKNESS_M);
       } else if (b.minHeight < room && (b.minHeight > 0 || passage.railway)) {
-        const deck = b.height - b.minHeight <= ROOF_M;
+        const deck = b.height - b.minHeight <= ROOF_THICKNESS_M;
         b.minHeight = room;
-        b.height = deck ? room + ROOF_M : Math.max(b.height, room + MIN_RAISED_M);
+        b.height = deck ? room + ROOF_THICKNESS_M : Math.max(b.height, room + MIN_RAISED_M);
       }
     }
   }
   return passages.length;
 }
 
-/** A tunnel's portal this near a building's outline (m), or inside it, is in the building's wall */
 const PORTAL_IN_WALL_M = 1;
-/** The wall is opened where the way crosses it within this far either side of the portal (m) */
 const PORTAL_STUB_M = 2;
 
-/** The point d meters from a towards c, or c when that is nearer */
 function toward(a: Point, c: Point, d: number): Point {
   const length = Math.hypot(c[0] - a[0], c[1] - a[1]);
   const k = length > d ? d / length : 1;
   return [a[0] + (c[0] - a[0]) * k, a[1] + (c[1] - a[1]) * k];
 }
 
-/** Points along a building's outline this far apart (m) find the lowest ground its walls reach down to */
 const OUTLINE_STEP_M = 2;
-/** Less wall than this (m) left beside an opening up to a corner is opened too, rather than stand like a door ajar */
+/** A shorter piece of wall left between an opening and a corner would stand like a door ajar */
 const SHORT_PIER_M = 2;
 
-/** The opening reaching on along its wall to a corner less than SHORT_PIER_M beyond either end */
 function toCorners(rings: Point[][], o: Opening): Opening {
   for (const ring of rings) {
     for (let i = 0; i < ring.length; i++) {
@@ -213,9 +182,8 @@ function toCorners(rings: Point[][], o: Opening): Opening {
       const length = Math.hypot(c[0] - a[0], c[1] - a[1]);
       const along = (p: Point) => ((p[0] - a[0]) * (c[0] - a[0]) + (p[1] - a[1]) * (c[1] - a[1])) / length;
       const off = (p: Point) => Math.abs((p[0] - a[0]) * (c[1] - a[1]) - (p[1] - a[1]) * (c[0] - a[0])) / length;
-      // on the edge itself, not on another edge in line with it
-      const beside = (p: Point) => off(p) > 0.01 || along(p) < -0.01 || along(p) > length + 0.01;
-      if (length === 0 || beside(o.from) || beside(o.to)) {
+      const offEdge = (p: Point) => off(p) > 0.01 || along(p) < -0.01 || along(p) > length + 0.01;
+      if (length === 0 || offEdge(o.from) || offEdge(o.to)) {
         continue;
       }
       const end = (p: Point): Point => {
@@ -228,24 +196,14 @@ function toCorners(rings: Point[][], o: Opening): Opening {
   return o;
 }
 
-/** The lowest ground along a building's outline, which its walls reach down to */
 export function lowestGround(b: Building, heightAt: (e: number, n: number) => number | undefined): number {
   return Math.min(...densify([...b.polygon.outer, b.polygon.outer[0]], OUTLINE_STEP_M).map((p) => heightAt(...p) ?? Infinity));
 }
 
-/** A building's walls stand on footings this deep under its lowest ground (m) */
+/** Of a building's walls, under its lowest ground */
 export const WALL_FOOTING_M = 1.2;
 
-/**
- * Opens the walls of the buildings where the tunnels going down from a portal in a building under it (`basements`
- * of solveFloors in floors.ts: a ramp into a car park under a house, and the ways on from it) cross them with their room over
- * the bottom of the walls' footings, under the building's lowest ground: at the portal, through the building's front,
- * and wherever else, under another of its walls or into a building a way comes up under. As wide as the room (the way
- * and ROOM_SIDE_M on both sides) and as tall, from its floor there up, without a room: the tunnel goes on under the
- * building. Returns how many openings.
- */
 export function openPortals(buildings: Building[], basements: Road[], roads: Road[], heightAt: (e: number, n: number) => number | undefined): number {
-  // the ends of the ways not in a tunnel, and the point next to each
   const outside = new Map<string, Point>();
   for (const r of roads) {
     if (!inTunnel(r) && r.line.length >= 2) {
@@ -261,7 +219,6 @@ export function openPortals(buildings: Building[], basements: Road[], roads: Roa
     if (!floor || floor.length !== r.line.length || r.line.length < 2) {
       continue;
     }
-    // at a portal the wall is found a little out along the way leading on
     const line = [...r.line];
     const floors = [...floor];
     const first = outside.get(pointKey(r.line[0]));
@@ -303,24 +260,16 @@ export function openPortals(buildings: Building[], basements: Road[], roads: Roa
   return count;
 }
 
-/** The tunnels' points (pointKey) with their neighbours, the portals and the depths the ways through them need */
+/** The maps are by the points' keys (pointKey) */
 export interface TunnelNetwork {
   tunnels: Way[];
   nodes: Map<string, TunnelNode>;
-  /** The ways through each point */
   through: Map<string, Way[]>;
-  /** The portals' walls, which raise the ground over the tunnels' ends (see `portalWallsAt`) */
   walls: PortalWall[];
-  /** The ground raised to the walls */
+  /** The ground, raised to the walls */
   heightAt: (e: number, n: number) => number | undefined;
 }
 
-/**
- * The bored tunnels (not in a cut) as a network of points, their lines densified, for their floors to be solved
- * (floors.ts): the portals, where other ways lead on, at the lowest ground there; stairs' feet, the portals of a
- * tunnel with no other way out; the portals in buildings; the car parks' rooms; and the portals' walls. Ways on
- * another storey (`levels`) do not lead on: they go on from a lift.
- */
 export function tunnelNetwork(features: MapFeatures, modelAt: (e: number, n: number) => number | undefined, levels: ReadonlyMap<Way, number[]> = new Map()): TunnelNetwork {
   const tunnels: Way[] = [...features.roads, ...features.rails].filter((w) => profileOf(w).kind === "bored" && w.line.length >= 2);
   const { nodes, through } = linkPoints(tunnels, levels);
@@ -332,24 +281,22 @@ export function tunnelNetwork(features: MapFeatures, modelAt: (e: number, n: num
   return { tunnels, nodes, through, walls, heightAt };
 }
 
-/** The tunnels' points, their lines densified: their neighbours, the depth and the room's reach the ways through each need, and those ways */
 function linkPoints(tunnels: Way[], levels: ReadonlyMap<Way, number[]>): { nodes: Map<string, TunnelNode>; through: Map<string, Way[]> } {
   const key = pointKey;
   const nodes = new Map<string, TunnelNode>();
-  // the ways through each point, for its depth again once the car parks' rooms are set
   const through = new Map<string, Way[]>();
   for (const way of tunnels) {
     way.line = densify(way.line, FLOOR_STEP_M);
     for (const p of way.line) {
       pushTo(through, key(p), way);
     }
-    const depth = COVER_M + ROOF_M + roomHeight(way);
-    const half = widthOf(way) / 2 + ROOM_SIDE_M;
+    const neededDepth = COVER_M + ROOF_THICKNESS_M + roomHeight(way);
+    const halfWidth = widthOf(way) / 2 + ROOM_SIDE_M;
     const storeys = levels.get(way);
     way.line.forEach((p, i) => {
-      const node = nodes.get(key(p)) ?? { p, next: [], depth: 0, half: 0, floor: Infinity };
-      node.depth = Math.max(node.depth, depth);
-      node.half = Math.max(node.half, half);
+      const node = nodes.get(key(p)) ?? { p, next: [], neededDepth: 0, halfWidth: 0, floor: Infinity };
+      node.neededDepth = Math.max(node.neededDepth, neededDepth);
+      node.halfWidth = Math.max(node.halfWidth, halfWidth);
       if (storeys) {
         node.storeys = [...(node.storeys ?? []), ...storeys];
       }
@@ -364,15 +311,9 @@ function linkPoints(tunnels: Way[], levels: ReadonlyMap<Way, number[]>): { nodes
   return { nodes, through };
 }
 
-/**
- * The portals: the tunnels' free ends where other ways lead on, at the lowest ground there, but for ways on another
- * storey; stairs' feet, the portals of a tunnel with no other way out; and the points where stairs leave a tunnel
- * going on past them
- */
 function findPortals(features: MapFeatures, tunnels: Way[], nodes: Map<string, TunnelNode>, modelAt: (e: number, n: number) => number | undefined, levels: ReadonlyMap<Way, number[]>): void {
   const key = pointKey;
   const inTunnels = new Set(tunnels);
-  // the other ways by their ends, to look on past a short way out of a portal
   const byEnd = new Map<string, Way[]>();
   for (const way of [...features.roads, ...features.rails]) {
     if (!inTunnels.has(way) && way.line.length >= 2) {
@@ -381,7 +322,6 @@ function findPortals(features: MapFeatures, tunnels: Way[], nodes: Map<string, T
       }
     }
   }
-  /** Points d meters out along a way, or along the ways going on from its end */
   const outAt = (way: Way, outward: Point[], d: number): Point[] => {
     const p = pointAlong(outward, d);
     if (p) {
@@ -402,13 +342,13 @@ function findPortals(features: MapFeatures, tunnels: Way[], nodes: Map<string, T
     for (const outward of [way.line, [...way.line].reverse()]) {
       const node = nodes.get(key(outward[0]));
       if (node && node.storeys && storeys && !storeys.some((s) => node.storeys?.includes(s))) {
+        // on another storey: it goes on from a lift
         continue;
       }
       if (node && node.next.length === 1 && isRoad(way) && RISING.has(way.kind)) {
-        // stairs (or a corridor) up out: the floor at their foot is just deep enough, and they rise the rest
         const ground = modelAt(...node.p);
         if (ground !== undefined) {
-          node.portal = Math.min(node.portal ?? Infinity, ground - node.depth);
+          node.portal = Math.min(node.portal ?? Infinity, ground - node.neededDepth);
           node.stairs = true;
         }
       } else if (node && node.next.length === 1) {
@@ -426,7 +366,8 @@ function findPortals(features: MapFeatures, tunnels: Way[], nodes: Map<string, T
     }
   }
 
-  const fromPortal = spread(nodes, [...nodes].filter(([, node]) => node.portal !== undefined && !node.stairs).map(([k]) => [k, 0]), (length) => length);
+  // stairs' feet are the portals only of a tunnel with no other way out
+  const fromPortal = leastCosts(nodes, [...nodes].filter(([, node]) => node.portal !== undefined && !node.stairs).map(([k]) => [k, 0]), (length) => length);
   for (const [k, node] of nodes) {
     if (node.stairs && fromPortal.has(k)) {
       node.portal = undefined;
@@ -434,7 +375,6 @@ function findPortals(features: MapFeatures, tunnels: Way[], nodes: Map<string, T
   }
 }
 
-/** The points under a building or in its wall, and the portals in one that the tunnel goes in under from */
 function findHouses(buildings: Building[], nodes: Map<string, TunnelNode>, modelAt: (e: number, n: number) => number | undefined): void {
   const grounded = buildings.filter((b) => b.shelter === undefined && b.minHeight === 0).map((b) => ({ b, box: bounds(b.polygon.outer) }));
   for (const node of nodes.values()) {
@@ -443,18 +383,11 @@ function findHouses(buildings: Building[], nodes: Map<string, TunnelNode>, model
       ({ b, box }) =>
         inRect(node.p, grownRect(box, PORTAL_IN_WALL_M)) && (pointInPolygon(node.p, b.polygon) || distanceToRing(node.p, b.polygon.outer) <= PORTAL_IN_WALL_M),
     );
-    node.house = houses.length > 0 ? Math.min(...houses.map(({ b }) => lowestGround(b, modelAt))) : undefined;
+    node.houseGround = houses.length > 0 ? Math.min(...houses.map(({ b }) => lowestGround(b, modelAt))) : undefined;
     node.inBuilding = node.portal !== undefined && !node.stairs && houses.some(({ b }) => inward.some((p) => pointInPolygon(p, b.polygon)));
   }
 }
 
-/**
- * A car park under a building: the tunnels going down into it from a portal in a building, when no road but a
- * service way leads in among them, are as low as a car park, and their floors need that much less depth, and go no
- * lower than the car park's level under its building; a
- * service way of it with lanes (a ramp with a lane each way) is as wide as they are, where its width is its kind's,
- * one lane's, not OSM's
- */
 function fitCarParks(tunnels: Way[], nodes: Map<string, TunnelNode>, through: Map<string, Way[]>): void {
   for (const group of meetingGroups(tunnels)) {
     const roads = group.ways.filter(isRoad);
@@ -474,22 +407,21 @@ function fitCarParks(tunnels: Way[], nodes: Map<string, TunnelNode>, through: Ma
       for (const k of group.keys) {
         const node = nodes.get(k);
         if (node) {
-          node.half = Math.max(node.half, ...(through.get(k) ?? []).map((way) => widthOf(way) / 2 + ROOM_SIDE_M));
-          const depth = Math.max(...(through.get(k) ?? []).map((way) => COVER_M + ROOF_M + roomHeight(way)));
+          node.halfWidth = Math.max(node.halfWidth, ...(through.get(k) ?? []).map((way) => widthOf(way) / 2 + ROOM_SIDE_M));
+          const neededDepth = Math.max(...(through.get(k) ?? []).map((way) => COVER_M + ROOF_THICKNESS_M + roomHeight(way)));
           if (node.stairs && node.portal !== undefined) {
-            node.portal += node.depth - depth;
+            node.portal += node.neededDepth - neededDepth;
           }
-          node.depth = depth;
+          node.neededDepth = neededDepth;
         }
       }
       const inPark = [...group.keys].map((k) => nodes.get(k)).filter((node) => node !== undefined);
-      const level = Math.min(...inPark.map((node) => (node.house === undefined ? Infinity : node.house - node.depth)));
-      inPark.filter(() => Number.isFinite(level)).forEach((node) => (node.level = level));
+      const floor = Math.min(...inPark.map((node) => (node.houseGround === undefined ? Infinity : node.houseGround - node.neededDepth)));
+      inPark.filter(() => Number.isFinite(floor)).forEach((node) => (node.carParkFloor = floor));
     }
   }
 }
 
-/** The portals' walls: from here on the ground over a tunnel's end is no lower than the ground in from it */
 function portalWalls(roads: Road[], tunnels: Way[], nodes: Map<string, TunnelNode>, modelAt: (e: number, n: number) => number | undefined): PortalWall[] {
   const walls: PortalWall[] = [];
   for (const [k, node] of nodes) {
@@ -497,7 +429,7 @@ function portalWalls(roads: Road[], tunnels: Way[], nodes: Map<string, TunnelNod
       const line = inFromPortal(nodes, k, PORTAL_WALL_M);
       const top = modelAt(...line[line.length - 1]);
       if (top !== undefined && line.length >= 2) {
-        walls.push({ line, half: node.half, top });
+        walls.push({ line, halfWidth: node.halfWidth, top });
       }
     }
   }
@@ -505,16 +437,13 @@ function portalWalls(roads: Road[], tunnels: Way[], nodes: Map<string, TunnelNod
   return walls;
 }
 
-/** The room over a tunnel's floor (m): its users' clearance, lower where `setTunnelRooms` set a road's */
 export function roomHeight(way: Way): number {
-  return (isRoad(way) ? way.room : undefined) ?? CLEARANCE_M[userOf(way)];
+  return (isRoad(way) ? way.room : undefined) ?? BORED_TUNNEL_CLEARANCE_M[userOf(way)];
 }
 
 /**
- * Gives the tunnels under a bridge's deck (deckOver: the deck over a point, over a way on a layer), as through its
- * abutment, a room as tall as the deck leaves over their floors under their roofs, where that is lower than their
- * own, but no lower than MIN_ROAD_CLEARANCE_M: their floors are set before the decks, from the elevation model, which
- * has the ground under a bridge's end up at its deck. Returns how many tunnels got a lower room.
+ * The tunnels' floors are set before the decks, from the elevation model, which has the ground under a bridge's end up
+ * at its deck: a tunnel through its abutment may get more room than the deck leaves
  */
 export function fitRoomsUnderDecks(roads: Road[], deckOver: (p: Point, layer: number) => { deck: number } | undefined): number {
   let count = 0;
@@ -531,7 +460,7 @@ export function fitRoomsUnderDecks(roads: Road[], deckOver: (p: Point, layer: nu
         const t = k / steps;
         const over = deckOver([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], way.layer);
         if (over) {
-          room = Math.min(room, over.deck - ROOF_M - (floor[i] + (floor[i + 1] - floor[i]) * t));
+          room = Math.min(room, over.deck - ROOF_THICKNESS_M - (floor[i] + (floor[i + 1] - floor[i]) * t));
         }
       }
     }
@@ -543,12 +472,7 @@ export function fitRoomsUnderDecks(roads: Road[], deckOver: (p: Point, layer: nu
   return count;
 }
 
-/**
- * Gives the vehicles' tunnels that meet at their points a room as tall as the tallest maxheight=* among them,
- * when it is lower than a road's: the signs at a car park's entrances tell the room inside, and tunnels sharing a
- * hall share its height; so do walkways' tunnels meeting them or beside them, when lower than theirs. Returns how
- * many tunnels got a room.
- */
+/** The signs (maxheight=*) at a car park's entrances tell the room inside, and tunnels sharing a hall share its height */
 export function setTunnelRooms(roads: Road[]): number {
   const tunnels = roads.filter((r) => inTunnel(r) && !WALKWAYS.has(r.kind) && r.line.length >= 2);
   const lowered: Road[] = [];
@@ -556,7 +480,7 @@ export function setTunnelRooms(roads: Road[]): number {
     const heights = ways.flatMap((way) => ("maxHeight" in way && way.maxHeight !== undefined ? [way.maxHeight] : []));
     const height = heights.length > 0 ? Math.max(...heights) : undefined;
     for (const way of tunnels.filter((t) => ways.includes(t))) {
-      if (height !== undefined && height < CLEARANCE_M.vehicles) {
+      if (height !== undefined && height < BORED_TUNNEL_CLEARANCE_M.vehicles) {
         way.room = Math.max(MIN_ROAD_CLEARANCE_M, height);
         lowered.push(way);
       }
@@ -568,8 +492,8 @@ export function setTunnelRooms(roads: Road[]): number {
     const touching = lowered.filter(
       (t) => t.line.some((p) => keys.has(pointKey(p))) || linesWithin(way.line, t.line, way.width / 2 + t.width / 2 + ROOM_SIDE_M * 2),
     );
-    const room = Math.max(...touching.map((t) => t.room ?? CLEARANCE_M.vehicles));
-    if (touching.length > 0 && room < CLEARANCE_M.people) {
+    const room = Math.max(...touching.map((t) => t.room ?? BORED_TUNNEL_CLEARANCE_M.vehicles));
+    if (touching.length > 0 && room < BORED_TUNNEL_CLEARANCE_M.people) {
       way.room = room;
       walkways++;
     }
@@ -577,7 +501,6 @@ export function setTunnelRooms(roads: Road[]): number {
   return lowered.length + walkways;
 }
 
-/** The room's sides at a node and halfway to its neighbours, `half` either side of the line */
 export function acrossRoom(nodes: Map<string, TunnelNode>, node: TunnelNode): Point[] {
   const sides: Point[] = [];
   for (const { key: q } of node.next) {
@@ -590,7 +513,7 @@ export function acrossRoom(nodes: Map<string, TunnelNode>, node: TunnelNode): Po
     if (length === 0) {
       continue;
     }
-    const [ae, an] = [(-dn / length) * node.half, (de / length) * node.half];
+    const [ae, an] = [(-dn / length) * node.halfWidth, (de / length) * node.halfWidth];
     for (const [e, n] of [node.p, [node.p[0] + de / 2, node.p[1] + dn / 2]]) {
       sides.push([e + ae, n + an], [e - ae, n - an]);
     }
@@ -598,7 +521,6 @@ export function acrossRoom(nodes: Map<string, TunnelNode>, node: TunnelNode): Po
   return sides;
 }
 
-/** The tunnel's line from a portal in, as far as `length` or to the next junction or end */
 function inFromPortal(nodes: Map<string, TunnelNode>, start: string, length: number): Point[] {
   const first = nodes.get(start);
   if (!first) {
@@ -631,13 +553,7 @@ function inFromPortal(nodes: Map<string, TunnelNode>, start: string, length: num
   return line;
 }
 
-/**
- * The ground under the ways over the portals' walls, raised to the wall's top under their width as far as the
- * model has it lower, the cut in front of a portal being often wider than the tunnel: up to LEVEL_REACH_M either
- * way along the way, and where the model is lower still past that, falling evenly to it over that reach rather than
- * in a step. Ways meeting the tunnels and ways in front of a portal are not over its wall, nor a way beside
- * it whose width only reaches over the room: the ground over the tunnel may be higher than a street along it.
- */
+/** The cut in front of a portal is often wider than the tunnel, and the model slopes into it under a way over the portal */
 function levelWaysOver(roads: Road[], tunnels: Way[], walls: PortalWall[], modelAt: (e: number, n: number) => number | undefined): PortalWall[] {
   const meeting = new Set(tunnels.flatMap((t) => t.line.map(pointKey)));
   const candidates = roads
@@ -647,13 +563,12 @@ function levelWaysOver(roads: Road[], tunnels: Way[], walls: PortalWall[], model
   for (const wall of walls) {
     const box = bounds(wall.line);
     for (const { road, box: b } of candidates) {
-      const half = road.width / 2;
-      const margin = wall.half + half;
+      const halfWidth = road.width / 2;
+      const margin = wall.halfWidth + halfWidth;
       if (!rectsMeet(b, box, margin)) {
         continue;
       }
-      // where along the road its width is over the wall: the wall widened by the road's half; its line must be too
-      const reachOver = portalWallsAt([{ ...wall, half: margin }]);
+      const reachOver = portalWallsAt([{ ...wall, halfWidth: margin }]);
       const lineOver = portalWallsAt([wall]);
       const length = lineLength(road.line);
       const onWall: number[] = [];
@@ -666,9 +581,9 @@ function levelWaysOver(roads: Road[], tunnels: Way[], walls: PortalWall[], model
         }
       }
       if (!over) {
+        // a street along the tunnel, only its width over the room, may be lower than the ground over the tunnel
         continue;
       }
-      // on from there while the model is lower than the wall's top
       const lower = (d: number) => {
         const p = pointAlong(road.line, d);
         const h = p && modelAt(...p);
@@ -682,7 +597,6 @@ function levelWaysOver(roads: Road[], tunnels: Way[], walls: PortalWall[], model
       while (to < length && to - last < LEVEL_REACH_M && lower(to + LEVEL_STEP_M)) {
         to = Math.min(length, to + LEVEL_STEP_M);
       }
-      // the model's height at the reach's end d, beyond: the next point on, when the model is lower there still
       const lowAt = (d: number, beyond: number) => {
         const reached = Math.abs(d - (beyond < d ? first : last)) >= LEVEL_REACH_M;
         const p = reached && beyond >= 0 && beyond <= length && lower(beyond) ? pointAlong(road.line, d) : undefined;
@@ -693,7 +607,7 @@ function levelWaysOver(roads: Road[], tunnels: Way[], walls: PortalWall[], model
       if (lowFrom === wall.top && lowTo === wall.top) {
         const line = stretchOf(road.line, from, to);
         if (line.length >= 2) {
-          levelled.push({ line, half, top: wall.top, round: true });
+          levelled.push({ line, halfWidth, top: wall.top, roundEnds: true });
         }
         continue;
       }
@@ -702,13 +616,12 @@ function levelWaysOver(roads: Road[], tunnels: Way[], walls: PortalWall[], model
       const tops = along.map((d) =>
         d < first ? lowFrom + ((wall.top - lowFrom) * (d - from)) / (first - from) : d > last ? lowTo + ((wall.top - lowTo) * (to - d)) / (to - last) : wall.top,
       );
-      levelled.push({ line, half, top: wall.top, round: true, tops });
+      levelled.push({ line, halfWidth, top: wall.top, roundEnds: true, tops });
     }
   }
   return levelled;
 }
 
-/** The part of a line from `from` to `to` meters along it */
 function stretchOf(line: Point[], from: number, to: number): Point[] {
   const out: Point[] = [];
   let along = 0;
@@ -723,7 +636,6 @@ function stretchOf(line: Point[], from: number, to: number): Point[] {
   return [...(a ? [a] : []), ...out, c];
 }
 
-/** The ground's height, raised to the portals' walls (`portalWallsAt`) over the tunnels' ends */
 export function raiseToWalls(
   heightAt: (e: number, n: number) => number | undefined,
   wallsAt: (e: number, n: number) => number | undefined,
@@ -735,21 +647,18 @@ export function raiseToWalls(
   };
 }
 
-/** The height the portals' walls raise the ground to at a point (the highest wall there), or undefined off them */
 export function portalWallsAt(walls: readonly PortalWall[]): (e: number, n: number) => number | undefined {
   const cell = (v: number) => Math.floor(v / WALL_CELL_M);
   const cellKey = (x: number, y: number) => (x + 0x8000) * 0x10000 + (y + 0x8000);
   const cells = new Map<number, PortalWall[]>();
   for (const wall of walls) {
     const box = bounds(wall.line);
-    for (let x = cell(box.minX - wall.half); x <= cell(box.maxX + wall.half); x++) {
-      for (let y = cell(box.minY - wall.half); y <= cell(box.maxY + wall.half); y++) {
+    for (let x = cell(box.minX - wall.halfWidth); x <= cell(box.maxX + wall.halfWidth); x++) {
+      for (let y = cell(box.minY - wall.halfWidth); y <= cell(box.maxY + wall.halfWidth); y++) {
         pushTo(cells, cellKey(x, y), wall);
       }
     }
   }
-  // the wall's height over the room: beside a stretch of the line, not beyond the portal or the wall's inner end
-  // (unless round); undefined off it
   const over = (wall: PortalWall, e: number, n: number) => {
     const at = (i: number) => wall.tops?.[i] ?? wall.top;
     let top: number | undefined;
@@ -765,14 +674,14 @@ export function portalWallsAt(walls: readonly PortalWall[]): (e: number, n: numb
       const lengthSq = dx * dx + dy * dy;
       const t = lengthSq > 0 ? ((e - a[0]) * dx + (n - a[1]) * dy) / lengthSq : -1;
       if (t >= 0 && t <= 1) {
-        if (Math.abs((e - a[0]) * dy - (n - a[1]) * dx) <= wall.half * Math.sqrt(lengthSq)) {
+        if (Math.abs((e - a[0]) * dy - (n - a[1]) * dx) <= wall.halfWidth * Math.sqrt(lengthSq)) {
           raise(at(i) + (at(i + 1) - at(i)) * t);
         }
-      } else if (wall.round === true) {
-        if (Math.hypot(e - a[0], n - a[1]) <= wall.half) {
+      } else if (wall.roundEnds === true) {
+        if (Math.hypot(e - a[0], n - a[1]) <= wall.halfWidth) {
           raise(at(i));
         }
-        if (Math.hypot(e - c[0], n - c[1]) <= wall.half) {
+        if (Math.hypot(e - c[0], n - c[1]) <= wall.halfWidth) {
           raise(at(i + 1));
         }
       }
@@ -793,12 +702,10 @@ export function portalWallsAt(walls: readonly PortalWall[]): (e: number, n: numb
   };
 }
 
-/** A node's point and the points halfway to its neighbours */
 export function pointsAround(nodes: Map<string, TunnelNode>, node: TunnelNode): Point[] {
   return [node.p, ...node.next.map(({ key: q }) => nodes.get(q)?.p).filter((q) => q !== undefined).map((q): Point => [(node.p[0] + q[0]) / 2, (node.p[1] + q[1]) / 2])];
 }
 
-/** The tunnels in groups that meet at their points (not those only side by side or crossing), and their points' keys */
 export function meetingGroups(tunnels: Way[]): { ways: Way[]; keys: Set<string> }[] {
   const parent = tunnels.map((_, i) => i);
   const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
@@ -825,10 +732,9 @@ export function meetingGroups(tunnels: Way[]): { ways: Way[]; keys: Set<string> 
   return [...groups.values()];
 }
 
-/** Whether two lines come within `reach` of each other anywhere (looked at every meter along the first) */
 function linesWithin(line: Point[], other: Point[], reach: number): boolean {
   for (let i = 0; i + 1 < line.length; i++) {
-    for (const p of metersAlong(line[i], line[i + 1])) {
+    for (const p of pointsEveryMeter(line[i], line[i + 1])) {
       for (let k = 0; k + 1 < other.length; k++) {
         if (distanceToSegment(p, other[k], other[k + 1]) < reach) {
           return true;
@@ -839,20 +745,13 @@ function linesWithin(line: Point[], other: Point[], reach: number): boolean {
   return false;
 }
 
-/**
- * Splits ramps off ways leading on from the network's portals, rising from the floors solved there (floors.ts)
- * until they meet the ground; stairs beside a tunnel start rising once out of its room. A way that ends before its
- * ramp meets the ground, where other ways go on, rises as the grade lets it, and they ramp on from there, up to
- * RAMP_ON_M from the portal; ways ending at a ramp on its way ramp on from its floor there. Returns the count.
- */
-export function rampsOut<T extends Way>(ways: T[], network: TunnelNetwork): number {
+export function splitRampsOut<T extends Way>(ways: T[], network: TunnelNetwork): number {
   const { nodes, heightAt } = network;
   const tunnels = new Set<Way>(network.tunnels);
   const added: T[] = [];
   let count = 0;
-  // a boardwalk lies on the ground, its deck over it: it ramps on as a way on the ground does
+  // a boardwalk lies on the ground, though it has a deck
   const free = (way: T) => !tunnels.has(way) && way.line.length >= 2 && (!way.deck || (isRoad(way) && way.boardwalk === true)) && !way.lid && !way.floor;
-  // how many of the ways that may ramp end at each point; a ramp goes on only where no other way passes or stays
   const ends = new Map<string, number>();
   const held = new Set<string>();
   for (const way of ways) {
@@ -864,15 +763,13 @@ export function rampsOut<T extends Way>(ways: T[], network: TunnelNetwork): numb
       }
     });
   }
-  // where ramps start: the floor there, how much further they may reach, whether that is on past a short way, and
-  // how far they stay level before rising
-  let startAt = (p: Point): { floor: number; reach: number; on?: boolean; level?: number } | undefined => {
+  let startAt = (p: Point): { floor: number; reach: number; fromRamp?: boolean; levelLength?: number } | undefined => {
     const node = nodes.get(pointKey(p));
     const portal = node && Number.isFinite(node.floor) && (node.portal !== undefined || node.stairs || node.sideStairs);
-    return portal ? { floor: node.floor, level: node.sideStairs ? node.half : 0, reach: RAMP_REACH_M } : undefined;
+    return portal ? { floor: node.floor, levelLength: node.sideStairs ? node.halfWidth : 0, reach: RAMP_REACH_M } : undefined;
   };
   for (;;) {
-    const onward = new Map<string, { floor: number; reach: number; on: boolean }>();
+    const onward = new Map<string, { floor: number; reach: number; fromRamp: boolean }>();
     for (const way of ways) {
       for (const atStart of [true, false]) {
         if (!free(way)) {
@@ -888,7 +785,7 @@ export function rampsOut<T extends Way>(ways: T[], network: TunnelNetwork): numb
         const length = along[along.length - 1];
         const reach = Math.min(start.reach, length);
         const grade = isRoad(way) && RISING.has(way.kind) ? STAIRS_GRADE : TUNNEL_GRADE;
-        const flat = Math.min(start.level ?? 0, length);
+        const flat = Math.min(start.levelLength ?? 0, length);
         const rise = (d: number) => grade * Math.max(0, d - flat);
         let end = reach;
         let met = false;
@@ -904,31 +801,28 @@ export function rampsOut<T extends Way>(ways: T[], network: TunnelNetwork): numb
         const last = outward[outward.length - 1];
         const endPoint = end >= length - 0.01 ? last : (pointAlong(outward, end) ?? last);
         const ground = heightAt(...endPoint) ?? floor;
-        // short of the ground at the way's end: the ways going on from there ramp on
         const goesOn =
           !met &&
           end >= length - 0.01 &&
-          (start.on ? start.reach : RAMP_ON_M) - length >= RAMP_ON_LEFT_M &&
+          (start.fromRamp ? start.reach : RAMP_PAST_SHORT_WAY_M) - length >= MIN_RAMP_PAST_SHORT_WAY_M &&
           ground > floor + rise(length) + RAMP_TOLERANCE_M &&
           (ends.get(pointKey(last)) ?? 0) > 1 &&
           !held.has(pointKey(last));
         const top = goesOn ? floor + rise(length) : ground;
         if (goesOn) {
-          const reachOn = (start.on ? start.reach : RAMP_ON_M) - length;
-          onward.set(pointKey(last), { floor: Math.min(top, onward.get(pointKey(last))?.floor ?? Infinity), reach: reachOn, on: true });
+          const reachOn = (start.fromRamp ? start.reach : RAMP_PAST_SHORT_WAY_M) - length;
+          onward.set(pointKey(last), { floor: Math.min(top, onward.get(pointKey(last))?.floor ?? Infinity), reach: reachOn, fromRamp: true });
         }
         const ramp: Point[] = [...outward.filter((_, i) => along[i] < end), endPoint];
-        // level to where it starts rising, with a point there
         const level = flat < end ? flat : 0;
         const rising = along.findIndex((a) => a >= level);
         if (level > 0 && along[rising] - level > 0.01) {
           ramp.splice(rising, 0, pointAlong(outward, level) ?? outward[rising]);
         }
         const heights = distancesAlong(ramp).map((d) => (end > level ? floor + ((top - floor) * Math.max(0, d - level)) / (end - level) : floor));
-        // the ways ending at its points on the way ramp on from its floor there
         ramp.forEach((p, i) => {
           if (i > 0 && i < ramp.length - 1 && (ends.get(pointKey(p)) ?? 0) > 0) {
-            onward.set(pointKey(p), { floor: Math.min(heights[i], onward.get(pointKey(p))?.floor ?? Infinity), reach: RAMP_REACH_M, on: true });
+            onward.set(pointKey(p), { floor: Math.min(heights[i], onward.get(pointKey(p))?.floor ?? Infinity), reach: RAMP_REACH_M, fromRamp: true });
           }
         });
         count++;
@@ -950,8 +844,7 @@ export function rampsOut<T extends Way>(ways: T[], network: TunnelNetwork): numb
   return count;
 }
 
-/** Shortest-path search: the least start + cost(meters along the tunnels) at every node reached */
-export function spread(nodes: Map<string, TunnelNode>, starts: [string, number][], cost: (length: number) => number): Map<string, number> {
+export function leastCosts(nodes: Map<string, TunnelNode>, starts: [string, number][], cost: (length: number) => number): Map<string, number> {
   const best = new Map<string, number>();
   const heap = new MinHeap<string>();
   const reach = (k: string, value: number) => {

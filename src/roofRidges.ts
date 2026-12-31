@@ -1,13 +1,7 @@
-// Roofs drawn from their ridge lines (Simple 3D Buildings' roof lines: roof:ridge=yes ways on a roof:shape=many
-// building or part): a ridge running across the outline from side to side, or ending inside it in a hip, splits it
-// into the roof's slopes, which rise from the eaves at the outline to the ridge. A ridge may bend, as one along a
-// curving wing does, which the shapes from roof:shape and roof:orientation cannot draw.
 import { distanceToRing, distanceToSegment, halfwayAlong, nearestOnSegment, pointInRing, pushTo, ringArea, ringEdges, type Point } from "./geometry.ts";
 import type { Building } from "./osm.ts";
 
-/** A ridge's end within this (m) of the outline is on it */
 const SNAP_M = 0.5;
-/** A triangle narrower than this (m) in plan stands upright: one from the eaves to a gable's apex on the same wall */
 const UPRIGHT_M = 0.1;
 
 /**
@@ -20,16 +14,14 @@ export interface RoofFaces {
   triangles: number[];
 }
 
-/** A ring of points, each with its share of the roof's height */
 type Ring = { point: Point; share: number }[];
-/** A part of the roof between a ridge and the rest of its ring: both chains from the ridge's start to its end */
+/** The side and the ridge both run from the ridge's start to its end */
 interface Slope {
   ring: Ring;
   side: Ring;
   ridge: Ring;
 }
 
-/** Where p is on the ring within SNAP_M: the edge it is on (from vertex i to i + 1) and the point there */
 function onRing(ring: Ring, p: Point): { edge: number; point: Point } | undefined {
   let best: { edge: number; point: Point; distance: number } | undefined;
   for (const [edge, [{ point: a }, { point: b }]] of ringEdges(ring).entries()) {
@@ -41,8 +33,7 @@ function onRing(ring: Ring, p: Point): { edge: number; point: Point } | undefine
   return best;
 }
 
-/** The ring's vertex at p, at the ridge's height: the one p is at, else a new one on the edge p is on */
-function place(ring: Ring, p: Point): Ring[number] | undefined {
+function placeRidgeEnd(ring: Ring, p: Point): Ring[number] | undefined {
   const at = onRing(ring, p);
   if (!at) {
     return undefined;
@@ -59,10 +50,7 @@ function place(ring: Ring, p: Point): Ring[number] | undefined {
   return vertex;
 }
 
-/**
- * Where a ridge's end inside the ring is hipped: the corner of the side the ridge points at, beyond its end (extended
- * from its last stretch), which a hip runs down to; the other corner's hip comes with the slope
- */
+/** One corner of the side the ridge points at beyond its end: the hip to the other comes with the slope */
 function hipCorner(ring: Ring, end: Point, before: Point): Ring[number] | undefined {
   const de = end[0] - before[0];
   const dn = end[1] - before[1];
@@ -85,18 +73,14 @@ function hipCorner(ring: Ring, end: Point, before: Point): Ring[number] | undefi
   return best?.vertex;
 }
 
-/**
- * The two slopes a ridge splits a ring into, or undefined when it does not: from side to side, its ends on them
- * (gables), or ending inside it in a hip down to the corners beyond
- */
 function split(ring: Ring, ridge: Point[]): [Slope, Slope] | undefined {
   const copy = [...ring];
   const last = ridge.length - 1;
   const inside = (p: Point) => !onRing(copy, p) && pointInRing(p, copy.map(({ point }) => point));
   const startHip = inside(ridge[0]) ? hipCorner(copy, ridge[0], ridge[1]) : undefined;
   const endHip = inside(ridge[last]) ? hipCorner(copy, ridge[last], ridge[last - 1]) : undefined;
-  const start = startHip ?? place(copy, ridge[0]);
-  const end = start && (endHip ?? place(copy, ridge[last]));
+  const start = startHip ?? placeRidgeEnd(copy, ridge[0]);
+  const end = start && (endHip ?? placeRidgeEnd(copy, ridge[last]));
   if (!start || !end || start === end) {
     return undefined;
   }
@@ -105,7 +89,6 @@ function split(ring: Ring, ridge: Point[]): [Slope, Slope] | undefined {
   if (i < 0 || j < 0) {
     return undefined;
   }
-  // the ridge's points between the vertices on the ring: a hipped end's too
   const between: Ring = ridge.slice(startHip ? 0 : 1, endHip ? ridge.length : last).map((point) => ({ point, share: 1 }));
   const along: Ring = [start, ...between, end];
   const walk = (from: number, to: number) => {
@@ -117,7 +100,6 @@ function split(ring: Ring, ridge: Point[]): [Slope, Slope] | undefined {
       }
     }
   };
-  // one slope round the ring from the ridge's start to its end, the other from its end to its start
   const one = walk(i, j);
   const other = walk(j, i).reverse();
   return [
@@ -126,8 +108,7 @@ function split(ring: Ring, ridge: Point[]): [Slope, Slope] | undefined {
   ];
 }
 
-/** The length along a chain to each of its points, as a share of its whole length */
-function shares(chain: Ring): number[] {
+function lengthShares(chain: Ring): number[] {
   const out = [0];
   for (let k = 1; k < chain.length; k++) {
     const [a, b] = [chain[k - 1].point, chain[k].point];
@@ -137,14 +118,9 @@ function shares(chain: Ring): number[] {
   return out.map((d) => d / total);
 }
 
-/**
- * A slope's triangles, its points added to faces: strips from its side to the ridge, going on along whichever is
- * behind, so each runs from the eaves up to the ridge; and not out of the slope, nor folded under it, where its side
- * turns in.
- */
 function addSlope(faces: RoofFaces, slope: Slope): void {
-  // a side ending on another ridge (a wing's ridge running into the main one) goes on along it: its points at the
-  // ridge's height go with the ridge, so no triangle lies flat at the top and the valley runs up from the eaves
+  // where a wing's ridge runs into the main one, the side's points on it go with the ridge: no triangle lies flat at
+  // the top, and the valley runs up from the eaves
   const side = [...slope.side];
   const ridge = [...slope.ridge];
   while (side.length > 2 && side[side.length - 2].share === 1) {
@@ -159,10 +135,10 @@ function addSlope(faces: RoofFaces, slope: Slope): void {
   for (const { point, share } of [...side, ...ridge]) {
     faces.points.push(point[0], point[1], share);
   }
-  const s = shares(side);
-  const r = shares(ridge);
+  const s = lengthShares(side);
+  const r = lengthShares(ridge);
   const ring = slope.ring.map(({ point }) => point);
-  // a triangle turning against the slope (side on, ridge back) lies folded under it where the side turns in
+  // where the side turns in, a triangle turning against the slope would lie folded under it
   const turn = Math.sign(ringArea([...side, ...[...ridge].reverse()].map(({ point }) => point)));
   const upright = (a: Point, b: Point, c: Point) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) === turn;
   const inside = (a: Point, b: Point, c: Point) => upright(a, b, c) && pointInRing([(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3], ring);
@@ -172,8 +148,7 @@ function addSlope(faces: RoofFaces, slope: Slope): void {
       faces.triangles.push(base + a, base + b, base + c);
     }
   };
-  // a triangle from the side to a point of the ridge on the side's own line (a gable's apex on the wall beyond it),
-  // apart from its corners, would stand upright in the wall: the slope goes on along the ridge instead, a valley up to it
+  // a gable's apex may be on the side's own line: a triangle up to it would stand upright in the wall
   const standing = (a: Point, b: Point, c: Point) => {
     const base = Math.hypot(b[0] - a[0], b[1] - a[1]);
     const apart = Math.min(Math.hypot(c[0] - a[0], c[1] - a[1]), Math.hypot(c[0] - b[0], c[1] - b[1]));
@@ -206,14 +181,7 @@ function addSlope(faces: RoofFaces, slope: Slope): void {
   }
 }
 
-/**
- * Gives the buildings and parts a roof from the ridges inside them (roofFaces): those that draw no pitched shape of
- * their own and have a roof's height, and no holes; an outline with parts leaves its roof to them. A ridge goes to
- * the smallest of them that holds it whole, its middle well inside (a cross gable's, not the longer roof's under it,
- * nor a roof's ending under it), in the slope its middle is in, and splits it when its ends are on that slope's sides
- * or inside it (hipped); one that does not is left out.
- * Returns how many buildings got one.
- */
+/** Returns how many buildings got a roof from the ridges. A cross gable's ridge is its own, not the longer roof's under it */
 export function ridgeRoofs(buildings: Building[], ridges: Point[][]): number {
   const roofed = buildings.filter(
     (building) => !building.hasParts && building.polygon.holes.length === 0 && building.roofHeight && !(building.roofShape && !building.roofShapeEstimated),

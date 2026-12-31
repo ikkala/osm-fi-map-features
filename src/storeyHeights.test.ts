@@ -3,7 +3,6 @@ import test from "node:test";
 import type { Building } from "./osm.ts";
 import { fitStoreys, storeySamples, type MeasuredTop, type RegisterPoint, type StoreySample } from "./storeyHeights.ts";
 
-/** Buildings of 2 to 6 storeys of a height each, under a rise, with a little spread */
 function buildings(year: number, storey: number, rise: number): StoreySample[] {
   return [2, 3, 4, 5, 6].flatMap((storeys) => [-0.3, 0, 0, 0.3, 0.1, -0.1].map((d) => ({ storeys, year, height: rise + storeys * storey + d })));
 }
@@ -14,7 +13,9 @@ test("fitStoreys separates the storeys from the rise of the roof", () => {
   assert.equal(fit.buildings, 30);
   assert.ok(Math.abs(fit.storey - 3.4) < 0.01 && Math.abs(fit.rise - 3) < 0.05);
   assert.ok(fit.low <= fit.storey && fit.storey <= fit.high && fit.high - fit.low < 0.2);
-  // the same every time
+});
+
+test("fitStoreys gives the same interval every time", () => {
   assert.deepEqual(fitStoreys(buildings(1930, 3.4, 3), 1920, 1946), fitStoreys(buildings(1930, 3.4, 3), 1920, 1946));
 });
 
@@ -23,8 +24,8 @@ test("fitStoreys leaves out one-storey buildings and storey counts of few buildi
   const few = [{ storeys: 8, year: 1930, height: 60 }];
   const fit = fitStoreys([...buildings(1930, 3.4, 3), ...halls, ...few], 1920, 1946);
   assert.ok(fit && Math.abs(fit.storey - 3.4) < 0.01);
-  // too few storey counts to fit
-  assert.equal(fitStoreys(buildings(1930, 3.4, 3).filter((s) => s.storeys === 3), 1920, 1946), undefined);
+  const ofOneStoreyCount = buildings(1930, 3.4, 3).filter((s) => s.storeys === 3);
+  assert.equal(fitStoreys(ofOneStoreyCount, 1920, 1946), undefined);
   assert.equal(fitStoreys(buildings(1930, 3.4, 3), 1950, 1960), undefined);
 });
 
@@ -35,12 +36,11 @@ test("storeySamples measures whole buildings with one register point, a year, st
   });
   const buildings = [
     square(0, "w1", { levels: 3, year: 1930 }),
-    // the register's storeys and year
     square(20, "w2"),
     square(40, "w3", { kind: "industrial", levels: 1, year: 1930 }),
-    // two register points: two buildings in one outline
+    // with two register points
     square(60, "w4", { levels: 3, year: 1930 }),
-    // a top 40 m over three storeys is another building's
+    // with a top too high for its storeys
     square(80, "w5", { levels: 3, year: 1930 }),
   ];
   const register: RegisterPoint[] = [

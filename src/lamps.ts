@@ -1,22 +1,18 @@
-// Guesses street lamps' heights and facing, which OSM rarely has: a lamp faces the nearest street (or else
-// path) and is as tall as lamps by such a way usually are.
+// Street lamps' heights and facing are guessed from the nearest street or path, as OSM rarely has them.
 import { DeckIndex } from "./deckIndex.ts";
 import { grownRect, indexBoxes, nearestOnLine, type Point } from "./geometry.ts";
 import { bounds, type Road, type StreetLamp } from "./osm.ts";
 import { WALKWAYS } from "./ways.ts";
 import { inTunnel } from "./profile.ts";
 
-/** A lamp faces the nearest street this close to it (m to the centre line), else the nearest path this close */
+/** To the centre line */
 const STREET_REACH_M = 15;
 const PATH_REACH_M = 8;
-/** Guessed heights (m) of lamps by main streets, by other streets, and by paths only or nothing */
-const MAIN_STREET_LAMP_M = 10;
-const STREET_LAMP_M = 8;
-const PATH_LAMP_M = 5;
+const MAIN_STREET_LAMP_HEIGHT_M = 10;
+const STREET_LAMP_HEIGHT_M = 8;
+const PATH_LAMP_HEIGHT_M = 5;
 const MAIN_STREETS = new Set(["motorway", "motorway_link", "trunk", "trunk_link", "primary", "primary_link", "secondary", "secondary_link"]);
-/** The mounts whose height the street tells; high masts, catenary masts, walls and wires keep their own */
-const BY_STREET = new Set<StreetLamp["mount"]>([undefined, "straight", "angled", "bent"]);
-/** A lamp this close (m) to a deck's edge, or inside it, stands on the deck */
+const MOUNTS_BY_STREET = new Set<StreetLamp["mount"]>([undefined, "straight", "angled", "bent"]);
 const ON_DECK_M = 1;
 
 interface Nearest {
@@ -25,10 +21,6 @@ interface Nearest {
   point: Point;
 }
 
-/**
- * Sets the missing facing (`toward`) and height of lamps, and the `base` of lamps on bridge decks; tunnels
- * are ignored. Returns how many lamps got each.
- */
 export function placeLamps(lamps: StreetLamp[], roads: Road[]): { facing: number; heights: number; onDecks: number } {
   const reach = Math.max(STREET_REACH_M, PATH_REACH_M);
   const candidates = roads.filter((r) => !inTunnel(r) && r.line.length >= 2).map((road) => ({ road, box: bounds(road.line) }));
@@ -59,9 +51,9 @@ export function placeLamps(lamps: StreetLamp[], roads: Road[]): { facing: number
       lamp.toward = ((degrees % 360) + 360) % 360;
       counts.facing++;
     }
-    if (lamp.heightEstimated && BY_STREET.has(lamp.mount)) {
+    if (lamp.heightEstimated && MOUNTS_BY_STREET.has(lamp.mount)) {
       const byStreet = street && street.distance <= STREET_REACH_M ? street.road : undefined;
-      lamp.height = byStreet ? (MAIN_STREETS.has(byStreet.kind) ? MAIN_STREET_LAMP_M : STREET_LAMP_M) : PATH_LAMP_M;
+      lamp.height = byStreet ? (MAIN_STREETS.has(byStreet.kind) ? MAIN_STREET_LAMP_HEIGHT_M : STREET_LAMP_HEIGHT_M) : PATH_LAMP_HEIGHT_M;
       counts.heights++;
     }
     const deck = decks.on(lamp.point, ON_DECK_M);

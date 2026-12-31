@@ -1,4 +1,3 @@
-// OSM parsing and tiling together, on a small hand-made Overpass response.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { inheritFromOutlines } from "./buildingParts.ts";
@@ -13,7 +12,6 @@ import { defined, parseWorld } from "./testing.ts";
 const origin = { latitude: 61.5, longitude: 23.75 };
 const projection = new LocalProjection(origin);
 
-/** lat / lon of a point `east`, `north` meters from origin */
 function at(east: number, north: number): { lat: number; lon: number } {
   const geo = projection.toGeo([east, north]);
   return { lat: geo.latitude, lon: geo.longitude };
@@ -57,11 +55,9 @@ test("parseOsm reads roads, buildings and multipolygon areas in meters", () => {
   const [house, part, shed] = features.buildings;
   assert.deepEqual([house.height, house.hasParts, house.levels], [4 * 3 + 2, true, 4]);
   assert.deepEqual([part.part, part.height, part.levels], [true, 12, undefined]);
-  // a height counted from building:levels, the year of start_date when it names one, and start_date as tagged
   assert.deepEqual([house.heightFromLevels, part.heightFromLevels, shed.heightFromLevels], [true, undefined, undefined]);
   assert.deepEqual([house.year, part.year, shed.year], [1890, undefined, undefined]);
   assert.deepEqual([house.startDate, part.startDate, shed.startDate], ["1890-05", "1904..1920", "C19"]);
-  // a shed gets a guessed gabled roof on top of its storey
   assert.deepEqual([shed.roofShape, shed.hasParts], ["gabled", false]);
   assert.equal(shed.height.toFixed(2), (3 + 2.5 * Math.tan((27 * Math.PI) / 180)).toFixed(2));
 
@@ -77,13 +73,11 @@ test("parseOsm leaves out buildings and parts wholly under the ground", () => {
     [
       { type: "way", id: 1, tags: { "building:part": "retail", layer: "-1", level: "-1" }, geometry: square(0, 0, 20) },
       { type: "way", id: 2, tags: { building: "yes", location: "underground" }, geometry: square(30, 0, 20) },
-      // a building on a slope or under a bridge may have a negative layer or level alone
       { type: "way", id: 3, tags: { building: "yes", layer: "-1" }, geometry: square(60, 0, 20) },
       { type: "way", id: 4, tags: { building: "garage", level: "-1" }, geometry: square(90, 0, 20) },
       { type: "way", id: 5, tags: { building: "retail", layer: "-1", level: "-1;0" }, geometry: square(120, 0, 20) },
       { type: "way", id: 6, tags: { leisure: "playground" }, geometry: square(5, 5, 10) },
       { type: "way", id: 7, tags: { building: "garage", layer: "-1", parking: "underground" }, geometry: square(150, 0, 20) },
-      // the roof over its ramp, and a car park's entrance on the ground
       { type: "way", id: 8, tags: { building: "roof", layer: "-1", parking: "underground" }, geometry: square(180, 0, 20) },
       { type: "way", id: 9, tags: { building: "garage", layer: "0", parking: "underground" }, geometry: square(210, 0, 20) },
     ],
@@ -112,7 +106,6 @@ test("parseOsm reads the room OSM tells under a structure: a way's maxheight:phy
       { type: "way", id: 2, tags: { highway: "footway", "maxheight:physical": "2.8 m" }, geometry: [at(0, 10), at(20, 10)] },
       { type: "way", id: 3, tags: { highway: "service", maxheight: "none" }, geometry: [at(0, 20), at(20, 20)] },
       { type: "way", id: 4, tags: { highway: "cycleway", bridge: "yes", layer: "1", min_height: "5.2" }, geometry: [at(0, 30), at(20, 30)] },
-      // min_height on no bridge is something else's
       { type: "way", id: 5, tags: { highway: "footway", min_height: "3" }, geometry: [at(0, 40), at(20, 40)] },
       { type: "way", id: 6, tags: { railway: "rail", maxheight: "5.5" }, geometry: [at(0, 50), at(20, 50)] },
     ],
@@ -196,7 +189,6 @@ test("parseOsm tells where cars park on each side of a road, on its carriageway 
       way(1, { "parking:both": "street_side", "parking:left:orientation": "diagonal", "parking:right:orientation": "parallel" }),
       way(2, { "parking:both": "lane", "parking:both:orientation": "parallel", "parking:left": "no" }),
       way(3, { "parking:both": "no" }),
-      // the older scheme: the orientation, and where it is beside the carriageway
       way(4, { "parking:lane:right": "perpendicular", "parking:lane:right:perpendicular": "street_side", "parking:lane:left": "parallel" }),
       way(5, { "parking:right": "separate" }),
       { type: "way", id: 6, tags: { highway: "footway", "parking:both": "lane" }, geometry: [at(0, 60), at(20, 60)] },
@@ -222,11 +214,9 @@ test("cutIntoTiles cuts roads and areas at tile edges and keeps buildings whole"
   assert.equal(keys.length, 4);
   const tiles = new Map(cutIntoTiles(features, keys, 100).map((tile) => [`${tile.x}_${tile.y}`, tile]));
 
-  // the street runs from -50 to 150 east: a piece in each tile it crosses, cut off at 100
   assert.equal(defined(tiles.get("-1_0")).roads[0].line[0][0].toFixed(2), "-50.00");
   assert.equal(defined(defined(tiles.get("0_0")).roads.find((r) => r.osm === "w1")).line[1][0], 100);
   assert.equal(defined(tiles.get("0_0")).buildings.length, 3);
-  // the lake is split into four quarters, the hole only in the south-west one
   assert.deepEqual([...tiles.values()].map((tile) => tile.areas.length), [1, 1, 1, 1]);
   assert.equal(defined(tiles.get("-1_-1")).areas[0].polygon.holes.length, 1);
   assert.equal(defined(tiles.get("0_0")).areas[0].polygon.holes.length, 0);
@@ -239,13 +229,11 @@ test("parseOsm reads trees, shrubs and tree rows, and what grows in woods and sc
       { type: "node", id: 41, tags: { natural: "tree", species: "Betula pendula", circumference: "1.2", diameter_crown: "6 m", denotation: "Avenue" }, ...at(5, 2) },
       { type: "node", id: 42, tags: { natural: "shrub" }, ...at(9, 2) },
       { type: "node", id: 43, tags: { highway: "street_lamp" }, ...at(9, 9) },
-      // 20 m long: trees at 0, 6.7, 13.3 and 20 m
       { type: "way", id: 44, tags: { natural: "tree_row" }, geometry: [at(0, 50), at(20, 50)] },
       { type: "way", id: 45, tags: { natural: "wood", leaf_type: "needleleaved" }, geometry: square(100, 0, 50) },
       { type: "way", id: 46, tags: { natural: "scrub", leaf_type: "broadleaved" }, geometry: square(200, 0, 50) },
       { type: "way", id: 47, tags: { leisure: "park" }, geometry: square(300, 0, 50) },
       { type: "way", id: 48, tags: { landuse: "forest", leaf_type: "mixed" }, geometry: square(400, 0, 50) },
-      // a river's bed dry most of the time is stones; a still water dry at times stays water
       { type: "way", id: 49, tags: { natural: "water", water: "river", intermittent: "yes" }, geometry: square(500, 0, 50) },
       { type: "way", id: 50, tags: { natural: "water", intermittent: "yes" }, geometry: square(600, 0, 50) },
     ],
@@ -259,7 +247,6 @@ test("parseOsm reads trees, shrubs and tree rows, and what grows in woods and sc
   assert.deepEqual([shrub.kind, shrub.height], ["shrub", 2]);
   assert.ok(Math.abs(conifer.point[0] - 1) < 0.01 && Math.abs(conifer.point[1] - 2) < 0.01);
   assert.deepEqual(row.map((t) => t.point[0].toFixed(1)), ["0.0", "6.7", "13.3", "20.0"]);
-  // only woods have a leaf type, and mixed ones none
   assert.deepEqual(features.areas.map((a) => [a.kind, a.cover, a.leafType]), [
     ["forest", "trees", "needleleaved"],
     ["forest", "shrubs", undefined],
@@ -271,8 +258,6 @@ test("parseOsm reads trees, shrubs and tree rows, and what grows in woods and sc
 });
 
 test("parseOsm leaves out ways indoors, but not the ones on from a tunnel's end, and tells the ways' storeys", () => {
-  // stairs up out of an underpass into a stair house (e -2 .. 8, n 10.5 .. 24), and a corridor on to its
-  // door at e 8 and outside; a way on from 40 m on is too far from the tunnel
   const { features, levels } = parseWorld(
     [
       { type: "way", id: 60, tags: { highway: "footway", tunnel: "yes", layer: "-1", level: "0.5" }, geometry: [at(0, 0), at(0, 10)] },
@@ -292,8 +277,6 @@ test("parseOsm leaves out ways indoors, but not the ones on from a tunnel's end,
 });
 
 test("parseOsm keeps a ramp into a garage under a house in its tunnel, and the corridors on from it under the ground", () => {
-  // a ramp mostly under a house (e 5 .. 24), out of it on into the garage's corridor at level -1 to a lift, up there at
-  // level 0 in the lift's house (e 44 .. 50)
   const ramp: OverpassResponse["elements"] = [
     { type: "way", id: 90, tags: { highway: "service", tunnel: "yes", layer: "-1" }, geometry: [at(0, 0), at(25, 0)] },
     { type: "way", id: 91, tags: { building: "apartments" }, geometry: [at(5, -10), at(24, -10), at(24, 10), at(5, 10), at(5, -10)] },
@@ -304,12 +287,11 @@ test("parseOsm keeps a ramp into a garage under a house in its tunnel, and the c
     { type: "way", id: 94, tags: { building: "yes" }, geometry: [at(44, -3), at(50, -3), at(50, 3), at(44, 3), at(44, -3)] },
   ];
   const { features } = parseWorld([...ramp, ...corridors], origin);
-  // the corridor at level 0 goes on from the lift, which OSM does not have: it is left out, and the lift's house shut
+  // the corridor at level 0 goes on from a lift, which OSM does not have: it is left out
   assert.deepEqual(features.roads.map((r) => [r.osm, inTunnel(r)]), [["w90", true], ["w92", true]]);
   assert.deepEqual(features.buildings.map((b) => b.passages), [undefined, undefined]);
   // without them the ramp is taken for a passage through the house
   assert.deepEqual(parseWorld(ramp, origin).features.roads.map((r) => [r.osm, inTunnel(r)]), [["w90", false]]);
-  // out of a tunnel on a storey a corridor goes on at its level into a building, and up in it
   const onStorey = ramp.map((e) => (e.id === 90 ? { ...e, tags: { ...e.tags, level: "-1" } } : e));
   const corridor = parseWorld([...onStorey, ...corridors], origin).features.roads.find((r) => r.osm === "w92");
   assert.equal(corridor && inTunnel(corridor), false);
@@ -386,7 +368,6 @@ test("parseOsm takes corridors for ways indoors, tagged so or not", () => {
 });
 
 test("openDoorways opens a building's walls where a covered way comes in at its door, from the ground there, a door wide, without a room", () => {
-  // a stair hall (e 0 .. 4, n 0 .. 20): stairs from its door at n 0 up inside, and a way on out at its door at n 20
   const hall: Building = {
     osm: "w1", kind: "yes", part: false, hasParts: false, height: 8, minHeight: 0,
     polygon: { outer: [[0, 0], [4, 0], [4, 20], [0, 20]], holes: [] },
@@ -396,9 +377,8 @@ test("openDoorways opens a building's walls where a covered way comes in at its 
   // narrow stairs open the wall as wide as they are, a wide way only as wide as a double door
   const stairs = { ...way("w2", [[2, 0], [2, 14]], "steps"), width: 1.6 };
   const on = { ...way("w3", [[2, 14], [2, 20], [2, 30]], "footway"), width: 2.5 };
-  // a covered way past the building, at no door
-  const past = way("w4", [[5, 0], [5, 20]], "footway");
-  assert.equal(openDoorways([hall], [stairs, on, past], (_e, n) => 100 + n / 4), 2);
+  const pastAtNoDoor = way("w4", [[5, 0], [5, 20]], "footway");
+  assert.equal(openDoorways([hall], [stairs, on, pastAtNoDoor], (_e, n) => 100 + n / 4), 2);
   const round = (p: Point) => p.map((v) => Math.round(v * 100) / 100);
   assert.deepEqual(defined(hall.passages).map((o) => [round(o.from), round(o.to), o.height, o.ground]), [
     [[1.2, 0], [2.8, 0], 3, 100],
@@ -454,7 +434,6 @@ test("parseOsm reads the painted crossings, traffic signals and gates, and fence
   );
   assert.deepEqual([streetNodes[2], streetNodes[3]].map((s) => (s.kind === "signal" ? s.direction : s.kind === "gate" ? s.width : undefined)), ["backward", 4]);
   assert.equal(streetNodes[3].kind === "gate" ? streetNodes[3].locked : undefined, true);
-  // the crossing with lights for those crossing it says so, the one without does not
   assert.deepEqual([streetNodes[0], streetNodes[1]].map((s) => (s.kind === "crossing" ? s.signals : undefined)), [undefined, true]);
   assert.deepEqual(
     features.barriers.map((b) => [b.osm, b.kind, b.height, b.heightEstimated, b.material]),
@@ -466,13 +445,9 @@ test("parseOsm reads the painted crossings, traffic signals and gates, and fence
       ["w71", "wall", 1.1, undefined, "concrete"],
     ],
   );
-  // a railing keeps what it is made of, and its colour
   assert.deepEqual([features.barriers[3].madeOf, features.barriers[3].colour, features.barriers[0].madeOf], ["cast_iron", "grey", undefined]);
-  // and its design, and a layer over the ground
   assert.deepEqual([features.barriers[3].design, features.barriers[3].layer, features.barriers[0].layer], ["rosette", 1, undefined]);
-  // a bridge's parapet is told
   assert.deepEqual([features.barriers[4].parapet, features.barriers[1].parapet], [true, undefined]);
-  // a kerb is no barrier: only its line
   assert.deepEqual(
     features.kerbs?.map((k) => [k.osm, k.line.map(([e, n]) => [Math.round(e), Math.round(n)])]),
     [["w69", [[0, 40], [20, 40]]]],
@@ -504,7 +479,6 @@ test("parseOsm runs a closed way's line back to its start", () => {
   assert.deepEqual(corners(defined(features.barriers[0]).line), closedSquare);
   assert.deepEqual(corners(defined(features.roads[0]).line), closedSquare);
   assert.deepEqual(corners(defined(features.rails[0]).line), closedSquare);
-  // a closed row plants no second tree on its first
   const trees = features.trees.map((t) => `${Math.round(t.point[0])},${Math.round(t.point[1])}`);
   assert.equal(new Set(trees).size, trees.length);
 });
@@ -552,14 +526,12 @@ test("elementsWithin keeps the elements reaching into the box, whole, and the tu
   const elements: OverpassResponse["elements"] = [
     { type: "node", id: 1, lat: 61.505, lon: 23.705 },
     { type: "node", id: 2, lat: 61.6, lon: 23.705 },
-    // across the box without a point in it
     { type: "way", id: 3, geometry: [{ lat: 61.505, lon: 23.6 }, { lat: 61.505, lon: 23.8 }] },
     { type: "way", id: 4, geometry: [{ lat: 61.52, lon: 23.6 }, { lat: 61.52, lon: 23.8 }] },
     { type: "way", id: 5, center: { lat: 61.501, lon: 23.701 } },
     { type: "relation", id: 6, members: [{ type: "way", role: "outer", geometry: [{ lat: 61.4, lon: 23.6 }, { lat: 61.6, lon: 23.6 }, { lat: 61.6, lon: 23.8 }] }] },
     { type: "relation", id: 7, members: [{ type: "node", role: "", lat: 61.7, lon: 23.705 }] },
     { type: "relation", id: 8, members: [] },
-    // a tunnel's way, far off
     { type: "way", id: 9, tags: { highway: "trunk", tunnel: "yes" }, geometry: [{ lat: 61.52, lon: 23.6 }, { lat: 61.52, lon: 23.8 }] },
   ];
   assert.deepEqual(elementsWithin(elements, box).map((e) => e.id), [1, 3, 5, 6, 8, 9]);
@@ -578,7 +550,6 @@ test("mergeOverpass gives the pieces' elements once each, in Overpass' order, wi
     osm3s: { timestamp_osm_base: "2026-10-20T09:59:00Z" },
     elements: [
       { type: "node", id: 2, lat: 61.5, lon: 23.8 },
-      // across the pieces' edge, in both
       { type: "way", id: 3, geometry: [{ lat: 61.5, lon: 23.7 }, { lat: 61.5, lon: 23.8 }] },
       { type: "way", id: 1, geometry: [{ lat: 61.5, lon: 23.8 }, { lat: 61.6, lon: 23.8 }] },
     ],
@@ -624,7 +595,6 @@ test("a part with roof:shape=many gets its roof from the ridge line in it", () =
   assert.equal(part.roofShape, undefined);
 });
 
-/** A width x depth rectangle (east x north) with its south-west corner at east, north */
 function rectangle(east: number, north: number, width: number, depth: number) {
   return [at(east, north), at(east + width, north), at(east + width, north + depth), at(east, north + depth), at(east, north)];
 }
@@ -633,13 +603,10 @@ test("pitched roofs: shape, ridge direction and height from OSM or guessed", () 
   const tan = Math.tan((27 * Math.PI) / 180);
   const { features } = parseWorld(
     [
-      // a house 10 m long east-west and 6 m deep: a guessed gabled roof on two storeys
       { type: "way", id: 30, tags: { building: "house" }, geometry: rectangle(0, 0, 10, 6) },
       { type: "way", id: 31, tags: { building: "house", "roof:orientation": "across" }, geometry: rectangle(20, 0, 10, 6) },
-      // a skillion roof sloping down to the south, and a hipped one inside a tagged height
       { type: "way", id: 32, tags: { building: "yes", "roof:shape": "skillion", "roof:direction": "S", "building:levels": "1" }, geometry: rectangle(40, 0, 10, 6) },
       { type: "way", id: 33, tags: { building: "apartments", "roof:shape": "hipped", height: "8" }, geometry: rectangle(60, 0, 30, 20) },
-      // roof:levels=0 is not a flat roof; roof:height is kept
       { type: "way", id: 34, tags: { building: "house", "roof:shape": "gabled", "roof:levels": "0", "building:levels": "1" }, geometry: rectangle(0, 20, 10, 6) },
       { type: "way", id: 35, tags: { building: "house", "roof:shape": "gabled", "roof:height": "2.5", "building:levels": "1" }, geometry: rectangle(20, 20, 10, 6) },
       // no guess for an L-shaped house, apartments, a tagged flat roof or a building part
@@ -673,7 +640,6 @@ test("pitched roofs: shape, ridge direction and height from OSM or guessed", () 
   for (const osm of ["w36", "w37", "w38", "w39"]) {
     assert.deepEqual(roof(osm), [undefined, undefined, undefined], osm);
   }
-  // which of the shape and the height are guesses, for better data to replace
   const guesses = (osm: string) => [get(osm).roofShapeEstimated, get(osm).roofHeightEstimated];
   assert.deepEqual(
     ["w30", "w33", "w34", "w35", "w37", "w38"].map(guesses),
@@ -691,7 +657,6 @@ test("pitched roofs: shape, ridge direction and height from OSM or guessed", () 
 test("steps (building:part=steps) tell their count and keep a skillion roof however narrow", () => {
   const { features } = parseWorld(
     [
-      // three steps 0.6 m deep, sloping down to the south; five 5 m deep, sloping down to the west, with no count
       {
         type: "way",
         id: 50,
@@ -717,7 +682,6 @@ test("a way through a building opens its walls and is drawn on the ground", () =
   const { features } = parseWorld(
     [
       { type: "way", id: 40, tags: { building: "apartments", "building:levels": "4" }, geometry: rectangle(0, 0, 20, 10) },
-      // a footway straight through west to east, a service road at 45 degrees with a maxheight
       { type: "way", id: 41, tags: { highway: "footway", tunnel: "building_passage" }, geometry: [at(-5, 5), at(25, 5)] },
       { type: "way", id: 42, tags: { highway: "service", tunnel: "building_passage", maxheight: "3.5" }, geometry: [at(5, -3), at(18, 10)] },
       { type: "way", id: 43, tags: { highway: "footway", tunnel: "yes" }, geometry: [at(0, -20), at(10, -20)] },
@@ -765,8 +729,7 @@ test("a building passage tagged short of its building's wall, where a way goes o
   const { features } = parseWorld(
     [
       { type: "way", id: 60, tags: { building: "office", layer: "2" }, geometry: rectangle(0, 0, 20, 10) },
-      // tagged from the east wall to 3 m inside the west one, where a footway along the front meets it, the outline
-      // reaching a little past the front
+      // tagged from the east wall to 3 m inside the west one, where a footway along the front meets it
       { type: "way", id: 61, tags: { highway: "footway", tunnel: "building_passage" }, geometry: [at(25, 5), at(3, 5)] },
       { type: "way", id: 62, tags: { highway: "footway" }, geometry: [at(3, 5), at(1, 5)] },
       { type: "way", id: 63, tags: { highway: "footway" }, geometry: [at(1, -10), at(1, 5), at(1, 20)] },
@@ -775,8 +738,7 @@ test("a building passage tagged short of its building's wall, where a way goes o
   );
   const walls = (osm: string, f = features) => defined(f.buildings.find((b) => b.osm === osm)).passages?.map((o) => Math.round(o.from[0])).sort((a, b) => a - b);
   assert.deepEqual(walls("w60"), [0, 20]);
-  // one ending a hair inside the wall, which it then does not cross
-  const { features: hair } = parseWorld(
+  const { features: endingAHairInside } = parseWorld(
     [
       { type: "way", id: 64, tags: { building: "office" }, geometry: rectangle(0, 0, 20, 10) },
       { type: "way", id: 65, tags: { highway: "footway", tunnel: "building_passage" }, geometry: [at(25, 5), at(0.1, 5)] },
@@ -784,7 +746,7 @@ test("a building passage tagged short of its building's wall, where a way goes o
     ],
     origin,
   );
-  assert.deepEqual(walls("w64", hair), [0, 20]);
+  assert.deepEqual(walls("w64", endingAHairInside), [0, 20]);
   // with no way on from its end, a way on in a tunnel, or the wall too far, the end stays shut
   const { features: shut } = parseWorld(
     [
@@ -800,8 +762,6 @@ test("a building passage tagged short of its building's wall, where a way goes o
     origin,
   );
   assert.deepEqual([walls("w70", shut), walls("w72", shut), walls("w75", shut)], [[20], [20], [40]]);
-  // an arcade along the front inside the outline, a layer over the sidewalks going on from its ends on the walls,
-  // is carried on through both
   const { features: arcade } = parseWorld(
     [
       // the arcade's ends are corners of the outline, as where it is drawn to the wall's nodes
@@ -812,20 +772,18 @@ test("a building passage tagged short of its building's wall, where a way goes o
     ],
     origin,
   );
-  // the walls astride each end's corner open
   assert.deepEqual([...new Set(walls("w80", arcade))], [0, 40]);
 });
 
 test("a passage is carried on through its wall where a way on the ground goes on from it, whatever its layer", () => {
   const office: Building = { osm: "w1", kind: "office", part: false, hasParts: false, height: 15, minHeight: 0, polygon: { outer: [[0, 0], [40, 0], [40, 10], [0, 10]], holes: [] } };
   const way = (osm: string, line: Point[], layer: number, tunnel = false): Road => ({ osm, kind: "footway", width: 2, layer, bridge: false, tunnel, line });
-  // an arcade a layer over the sidewalk going on from its end on the west wall
   const arcade = way("w2", [[20, 8], [0, 8]], 1);
   const passage = { line: arcade.line, width: 2, height: 3 };
   const on = passagesOnToWalls([{ road: arcade, passage }], [arcade, way("w3", [[0, 8], [-10, 8]], 0)], [office]);
   assert.deepEqual(on.map((p) => p.line.map((q) => q.map(Math.round))), [[[1, 8], [-1, 8]]]);
-  // not into a tunnel going on
-  assert.deepEqual(passagesOnToWalls([{ road: arcade, passage }], [arcade, way("w4", [[0, 8], [-10, 8]], -1, true)], [office]), []);
+  const tunnelOn = way("w4", [[0, 8], [-10, 8]], -1, true);
+  assert.deepEqual(passagesOnToWalls([{ road: arcade, passage }], [arcade, tunnelOn], [office]), []);
 });
 
 test("a tunnel through a building is taken for a passage, a ramp into it or a deep tunnel is not", () => {
@@ -858,9 +816,7 @@ test("a tunnel through a building ending at its far wall with no way on opens on
   const ramp = defined(features.roads.find((r) => r.osm === "w66"));
   assert.equal(ramp.passage, true);
   const building = features.buildings[0];
-  // the north wall opens, the south one not
   assert.deepEqual(defined(building.passages).map((o) => Math.round(o.from[1])), [20]);
-  // its room is walled across short of the south wall
   const rooms = defined(building.passageRooms);
   const norths = rooms.flatMap((r) => r.sections.flatMap(([a, b]) => [a[1], b[1]]));
   assert.ok(Math.min(...norths) > 0.5, `the room's south end: ${Math.min(...norths)}`);
@@ -895,7 +851,6 @@ test("an arcade along a building's front is a passage however long, as are cover
       ["w63", false],
     ],
   );
-  // the west and east walls open for the arcade, the east wall for the steps
   const openings = defined(features.buildings[0].passages).map((o) => [o.from, o.to].map(([e, n]) => [Math.round(e), Math.round(n)]));
   assert.deepEqual(
     openings.sort((a, b) => a[0][0] - b[0][0] || a[0][1] - b[0][1]),
@@ -921,22 +876,21 @@ test("a way through a building gets a room walled off from the building's inside
   const rooms = (b: Building) =>
     defined(b.passageRooms).map((room) => ({ sections: room.sections.map(round), closed: room.closed, walls: room.walls.map(round) }));
 
-  // into a courtyard: the room goes from the street through the building, not on into the courtyard
-  const block = building(
+  const aroundCourtyard = building(
     [[0, 0], [30, 0], [30, 30], [0, 30]],
     [[[10, 10], [10, 20], [20, 20], [20, 10]]],
   );
-  openPassages([block], [{ line: [[15, -5], [15, 15]], width: 2, height: 3 }]);
-  assert.deepEqual(rooms(block), [
+  openPassages([aroundCourtyard], [{ line: [[15, -5], [15, 15]], width: 2, height: 3 }]);
+  assert.deepEqual(rooms(aroundCourtyard), [
     {
       sections: [[14, 0, 16, 0], [14, 10, 16, 10]],
       closed: [false, false],
       walls: [[14, 0, 14, 10], [16, 10, 16, 0]],
     },
   ]);
-  assert.equal(defined(block.passageRooms)[0].height, 3);
+  assert.equal(defined(aroundCourtyard.passageRooms)[0].height, 3);
 
-  // turning left inside and ending there: a mitred corner, and a wall across the end
+  // turning left inside and ending there
   const house = building([[0, 0], [20, 0], [20, 10], [0, 10]]);
   openPassages([house], [{ line: [[-5, 5], [10, 5], [10, 8]], width: 2, height: 3 }]);
   assert.deepEqual(rooms(house), [
@@ -947,7 +901,7 @@ test("a way through a building gets a room walled off from the building's inside
     },
   ]);
 
-  // ways crossing inside are one space: neither room has walls in the other
+  // ways crossing inside are one space
   const cross = building([[0, 0], [20, 0], [20, 10], [0, 10]]);
   openPassages(
     [cross],
@@ -964,13 +918,12 @@ test("a way through a building gets a room walled off from the building's inside
     ],
   );
 
-  // a way ending on the wall, a hair inside, has no wall across that end: the building's wall is there
+  // the building's own wall is at an end a hair inside it
   const edge = building([[0, 0], [20, 0], [20, 10], [0, 10]]);
   openPassages([edge], [{ line: [[0.1, 5], [25, 5]], width: 2, height: 3 }]);
   assert.deepEqual(rooms(edge).map((room) => room.closed), [[false, false]]);
 
-  // rooms overlapping on the same side of their walls (a passage carried on through the wall over the passage's
-  // own) both keep them there, but not across where one goes on into the other
+  // rooms overlapping along the same walls both keep them there, but have none across where one goes on into the other
   const over = building([[0, 0], [20, 0], [20, 10], [0, 10]]);
   openPassages(
     [over],
@@ -987,8 +940,7 @@ test("a way through a building gets a room walled off from the building's inside
     ],
   );
 
-  // a passage ending just inside the wall, carried on out through it by another: its end there is open, its
-  // sides walled on
+  // a passage ending just inside the wall, carried on out through it by another
   const mouth = building([[0, 0], [20, 0], [20, 10], [0, 10]]);
   openPassages(
     [mouth],
@@ -1005,8 +957,7 @@ test("a way through a building gets a room walled off from the building's inside
     ],
   );
 
-  // a short way from the wall to where a passage starts inside, and another over it the other way: rooms over each
-  // other at the mouth, whose sides no other room is behind, keep them
+  // rooms over each other at the mouth keep the sides that no other room is behind
   const stub = building([[0, 0], [20, 0], [20, 10], [0, 10]]);
   openPassages(
     [stub],
@@ -1021,12 +972,10 @@ test("a way through a building gets a room walled off from the building's inside
     assert.equal(mouthSides(room.walls.map((w) => [[w[0], w[1]], [w[2], w[3]]])).length, 2, `walls ${JSON.stringify(room.walls)}`);
   }
 
-  // ways along each other a little apart (a walk beside steps, a rail between them) are one space: their rooms meet
-  // halfway, no walls between them, the same ceiling
+  // a walk beside steps, a rail between them, is one space: their rooms meet halfway
   const beside = building([[0, 0], [20, 0], [20, 10], [0, 10]]);
   openPassages([beside], [{ line: [[-5, 4], [25, 4]], width: 2, height: 3 }, { line: [[-5, 6.4], [10, 6.4]], width: 2, height: 2.5 }]);
   const [walk, steps] = defined(beside.passageRooms);
-  // the steps' room's south side, from the wall to its end, now on the walk's north side halfway
   assert.deepEqual(steps.sections.map(round), [[0, 7.4, 0, 5.2], [10, 7.4, 10, 5.2]]);
   assert.ok(!walk.walls.some(([a, b]) => a[0] < 10 && b[0] < 10 && Math.abs(a[1] - 5) < 0.3 && Math.abs(b[1] - 5) < 0.3), `walls ${walk.walls.map(round)}`);
   assert.ok(!steps.walls.some(([a, b]) => Math.abs(a[1] - 5.2) < 0.01 && Math.abs(b[1] - 5.2) < 0.01), `walls ${steps.walls.map(round)}`);
@@ -1046,8 +995,8 @@ test("a way through a building gets a room walled off from the building's inside
   assert.ok(!splitWalls.some(([a, b]) => [a, b].some(([x, y]) => x > 14.9 && x < 16 && y > 4.4 && y < 5.2)), `walls ${splitWalls.map(round)}`);
   assert.ok(splitWalls.some(([a, b]) => a[0] === 25 && b[0] === 25 && a[1] - b[1] > 1.8), `walls ${splitWalls.map(round)}`);
 
-  // a way ending at a door's in the side wall, that one carried on out through the wall, and steps going on beside
-  // them: they part there, and the corner between the door's room and the steps' is walled on both its sides
+  // a way out at a door in the side wall and steps going on beside it part inside: the corner between them is walled on
+  // both its sides
   const corner = building([[0, 0], [13.4, 0], [13.3, 6.2], [12.8, 8.8], [0, 6.8]]);
   openPassages(
     [corner],
@@ -1063,14 +1012,14 @@ test("a way through a building gets a room walled off from the building's inside
   for (const [from, to] of intoCorner) {
     assert.ok(cornerWalls.some(([a, b]) => crossing(a, b, from, to, 0)), `${from} sees ${to} past the walls ${cornerWalls.map(round).join(" ")}`);
   }
-  // and the corner's two walls go on past each other, so that no slit is left where they meet
+  // the corner's two walls go on past each other, so that no slit is left where they meet
   const meeting = cornerWalls.filter(([a, b]) => [a, b].every(([x, y]) => x > 10 && x < 12.5 && y > 5.7 && y < 7.6));
   assert.equal(meeting.length, 2);
   const [[a, b], [c, d]] = meeting;
   const past = [crossing(a, b, c, d, 0), crossing(c, d, a, b, 0)].map((hit) => defined(hit).at);
   assert.ok(past.every((at) => at > 0.05 && at < 0.95), `cross at ${past}`);
 
-  // a tunnel in a cut under a building (no height) only opens its walls
+  // no height: a tunnel in a cut under a building
   const station = building([[0, 0], [20, 0], [20, 10], [0, 10]]);
   openPassages([station], [{ line: [[-5, 5], [25, 5]], width: 2, height: 0 }]);
   assert.equal(station.passageRooms, undefined);
@@ -1088,12 +1037,10 @@ test("an open roof over a road is lifted above vehicles, but not a carport; stop
     [
       { type: "way", id: 20, tags: { highway: "primary" }, geometry: [at(0, 5), at(30, 5)] },
       { type: "way", id: 21, tags: { highway: "footway" }, geometry: [at(0, 25), at(30, 25)] },
-      // over the road, over the footway only, and over the road with a tagged height
       { type: "way", id: 22, tags: { building: "roof", "building:levels": "1" }, geometry: square(10, 0, 10) },
       { type: "way", id: 23, tags: { building: "roof" }, geometry: square(10, 20, 10) },
       { type: "way", id: 24, tags: { building: "roof", height: "3.5" }, geometry: square(10, 0, 10) },
       { type: "way", id: 25, tags: { building: "yes", amenity: "shelter", shelter_type: "public_transport" }, geometry: square(40, 0, 3) },
-      // a carport over the road is for cars
       { type: "way", id: 26, tags: { building: "carport" }, geometry: square(20, 0, 10) },
     ],
     origin,
@@ -1159,11 +1106,9 @@ test("ways and areas carry their surface, buildings their roof material, and a c
   const area = (osm: string) => defined(features.areas.find((a) => a.osm === osm));
   const building = (osm: string) => defined(features.buildings.find((b) => b.osm === osm));
   assert.deepEqual([road("w70").surface, road("w71").surface], ["fine_gravel", undefined]);
-  // steps tagged only with their material are of it
   assert.deepEqual([road("w76").surface, road("w77").surface, road("w78").surface], ["granite", "concrete", undefined]);
   assert.deepEqual([area("w72").kind, area("w72").surface, area("w73").kind, area("w73").surface], ["pitch", "clay", "paved", "paving_stones"]);
   assert.equal(building("w74").roofMaterial, "copper");
-  // no guessed gabled roof over an open one
   assert.deepEqual([building("w75").shelter, building("w75").roofShape], ["carport", undefined]);
 });
 
@@ -1319,7 +1264,6 @@ test("a lattice tower is a framework of bars, also as the filler under a raised 
       { type: "way", id: 38, tags: { building: "yes", man_made: "tower", "tower:construction": "lattice", height: "55" }, geometry: square(0, 0, 5) },
       { type: "way", id: 39, tags: { man_made: "tower", "tower:construction": "guyed_lattice", height: "40" }, geometry: square(20, 0, 3) },
       { type: "way", id: 43, tags: { building: "yes", man_made: "tower", "tower:construction": "freestanding", height: "30" }, geometry: square(40, 0, 5) },
-      // an outline with a room on top: the outline's lattice under the room
       { type: "way", id: 44, tags: { building: "yes", "tower:construction": "lattice", height: "30" }, geometry: square(60, 0, 6) },
       { type: "way", id: 45, tags: { "building:part": "yes", min_height: "24", height: "30" }, geometry: square(60, 0, 6) },
     ],
@@ -1360,19 +1304,14 @@ test("towers, tanks and churches without a height are guessed by type and width,
     [
       { type: "way", id: 50, tags: { man_made: "ventilation_shaft", height: "40" }, geometry: square(0, 0, 6) },
       { type: "way", id: 51, tags: { building: "yes", man_made: "water_tower" }, geometry: square(20, 0, 20) },
-      // capped at the type's most
       { type: "way", id: 52, tags: { man_made: "storage_tank" }, geometry: square(50, 0, 25) },
       { type: "way", id: 53, tags: { building: "church" }, geometry: rectangle(0, 50, 20, 40) },
-      // tagged storeys win, and a parish hall is an ordinary building
       { type: "way", id: 54, tags: { building: "church", "building:levels": "1" }, geometry: square(100, 0, 30) },
       { type: "way", id: 55, tags: { building: "yes", amenity: "place_of_worship" }, geometry: square(150, 0, 30) },
-      // a ventilation shaft has no type height: a storey
       { type: "way", id: 56, tags: { man_made: "ventilation_shaft" }, geometry: square(200, 0, 3) },
-      // a tower as tall as a tower, a shop with its tower as a shop, a bell tower as a bell tower
       { type: "way", id: 57, tags: { building: "yes", man_made: "tower" }, geometry: square(250, 0, 5) },
       { type: "way", id: 58, tags: { building: "retail", man_made: "tower" }, geometry: square(300, 0, 20) },
       { type: "way", id: 59, tags: { building: "bell_tower", man_made: "tower" }, geometry: square(350, 0, 5) },
-      // an industrial building tagged as a tank is a tank
       { type: "way", id: 60, tags: { building: "industrial", man_made: "storage_tank" }, geometry: square(400, 0, 10) },
     ],
     origin,
@@ -1401,15 +1340,13 @@ test("a part that starts above the ground with nothing under it gets its buildin
   const { features } = parseWorld(
     [
       { type: "way", id: 30, tags: { building: "commercial", height: "10", "building:colour": "white" }, geometry: square(0, 0, 40) },
-      // a dome on the second floor, and a tower from the ground with a deck on it
       { type: "way", id: 31, tags: { "building:part": "yes", "building:min_level": "2", height: "14" }, geometry: square(5, 5, 10) },
       { type: "way", id: 32, tags: { "building:part": "yes", height: "60" }, geometry: square(25, 25, 4) },
       { type: "way", id: 33, tags: { "building:part": "yes", min_height: "50", height: "55" }, geometry: square(22, 22, 10) },
-      // a balcony, and upper floors over an arcade that a footway runs through
       { type: "way", id: 34, tags: { "building:part": "balcony", min_height: "3", height: "4" }, geometry: square(5, 30, 3) },
       { type: "way", id: 35, tags: { "building:part": "yes", "building:min_level": "1", height: "10" }, geometry: square(30, 2, 8) },
       { type: "way", id: 36, tags: { highway: "footway" }, geometry: [at(34, -5), at(34, 15)] },
-      // the rest from the ground, so the parts cover over half of the outline
+      // the parts must cover over half of the outline
       { type: "way", id: 37, tags: { "building:part": "yes", height: "10" }, geometry: rectangle(0, 20, 20, 20) },
       { type: "way", id: 38, tags: { "building:part": "yes", height: "10" }, geometry: rectangle(15, 0, 10, 20) },
     ],
@@ -1425,9 +1362,7 @@ test("a part that starts above the ground with nothing under it gets its buildin
 test("a building without parts that starts above the ground with nothing under it comes down with its storeys", () => {
   const { features } = parseWorld(
     [
-      // its ground floor left out
       { type: "way", id: 60, tags: { building: "yes", "building:levels": "3", "building:min_level": "1", height: "12" }, geometry: square(0, 0, 20) },
-      // a skyway, upper floors over a footway, and a volume on a lower building
       { type: "way", id: 61, tags: { building: "bridge", "building:min_level": "1", "building:levels": "2" }, geometry: rectangle(40, 0, 20, 4) },
       { type: "way", id: 62, tags: { building: "yes", "building:min_level": "1", "building:levels": "3" }, geometry: square(80, 0, 10) },
       { type: "way", id: 63, tags: { highway: "footway" }, geometry: [at(85, -5), at(85, 15)] },
@@ -1451,14 +1386,11 @@ test("a building without parts that starts above the ground with nothing under i
 test("ways ending at a raised building's walls do not hold it up, nor does a building passage through it; one across a narrow part does", () => {
   const { features } = parseWorld(
     [
-      // a service road ending at a corner, a footway at the west wall
       { type: "way", id: 70, tags: { building: "yes", "building:levels": "3", "building:min_level": "1" }, geometry: square(0, 0, 20) },
       { type: "way", id: 71, tags: { highway: "service" }, geometry: [at(-10, 0), at(0, 0)] },
       { type: "way", id: 72, tags: { highway: "footway" }, geometry: [at(-10, 10), at(0, 10)] },
-      // a passage across a corner
       { type: "way", id: 73, tags: { building: "yes", "building:levels": "3", "building:min_level": "1" }, geometry: square(40, 0, 30) },
       { type: "way", id: 74, tags: { highway: "service", tunnel: "building_passage", maxheight: "3.3" }, geometry: [at(60, -5), at(75, 10)] },
-      // a part over the whole of its outline, a service road ending at its corner
       { type: "way", id: 75, tags: { building: "commercial", "building:levels": "3" }, geometry: square(100, 0, 20) },
       { type: "way", id: 76, tags: { "building:part": "yes", "building:levels": "3", "building:min_level": "1" }, geometry: square(100, 0, 20) },
       { type: "way", id: 77, tags: { highway: "service" }, geometry: [at(90, 0), at(100, 0)] },
@@ -1493,7 +1425,6 @@ test("ways ending at a raised building's walls do not hold it up, nor does a bui
 test("a tunnel found to run through buildings does not hold up a part over it, and its room goes through the filler", () => {
   const { features } = parseWorld(
     [
-      // upper floors of a building with no parts under them, a garage beside it, a ramp through both
       { type: "way", id: 90, tags: { building: "commercial", "building:levels": "3" }, geometry: square(0, 0, 10) },
       { type: "way", id: 91, tags: { "building:part": "yes", "building:levels": "3", "building:min_level": "1" }, geometry: square(0, 0, 10) },
       { type: "way", id: 92, tags: { building: "yes", amenity: "parking", "building:levels": "2" }, geometry: rectangle(10, 0, 30, 10) },
@@ -1512,7 +1443,6 @@ test("a tunnel found to run through buildings does not hold up a part over it, a
 test("an outline whose parts cover under half of it is drawn as well", () => {
   const { features } = parseWorld(
     [
-      // a 40 x 40 m block with parts only for two low wings (2 x 200 m² of 1600)
       { type: "way", id: 40, tags: { building: "apartments", "building:levels": "8" }, geometry: square(0, 0, 40) },
       { type: "way", id: 41, tags: { "building:part": "yes", "building:levels": "2" }, geometry: rectangle(0, 0, 20, 10) },
       { type: "way", id: 42, tags: { "building:part": "yes", "building:levels": "2" }, geometry: rectangle(20, 30, 20, 10) },
@@ -1531,12 +1461,12 @@ test("an outline whose parts cover under half of it is drawn as well", () => {
 test("parts are in the outline holding them, not in a structure mapped inside them", () => {
   const { features } = parseWorld(
     [
-      // a chimney on its pedestal: the pedestal's parts centred on the chimney, the building's outline around all
+      // the pedestal's parts are centred on the chimney, whose outline does not hold them
       { type: "way", id: 50, tags: { building: "yes", "building:material": "concrete" }, geometry: square(0, 0, 10) },
       { type: "way", id: 51, tags: { "building:part": "yes", height: "4" }, geometry: square(0, 0, 10) },
       { type: "way", id: 52, tags: { "building:part": "yes", height: "12" }, geometry: square(2, 2, 6) },
       { type: "way", id: 53, tags: { man_made: "chimney", height: "84" }, geometry: square(3, 3, 4) },
-      // a tower on a lower building, its top a little over the tower's outline
+      // the tower's top reaches a little over its outline
       { type: "way", id: 54, tags: { building: "commercial", "building:material": "glass" }, geometry: square(40, 0, 40) },
       { type: "way", id: 55, tags: { building: "yes", "building:material": "concrete", height: "52" }, geometry: square(55, 15, 10) },
       { type: "way", id: 56, tags: { "building:part": "yes", min_height: "50", height: "52" }, geometry: rectangle(54.4, 15, 10.6, 10) },
@@ -1628,7 +1558,6 @@ test("a boardwalk (bridge=boardwalk) is a bridge that says so, another bridge or
     [
       { type: "way", id: 1, tags: { highway: "path", bridge: "boardwalk", surface: "wood" }, geometry: [at(0, 0), at(30, 0)] },
       { type: "way", id: 2, tags: { highway: "path", bridge: "yes", layer: "1" }, geometry: [at(0, 10), at(30, 10)] },
-      // under another bridge
       { type: "way", id: 3, tags: { highway: "path", bridge: "boardwalk", tunnel: "yes", layer: "-1" }, geometry: [at(0, 20), at(30, 20)] },
     ],
     origin,
@@ -1656,7 +1585,7 @@ test("a refusal is not cached, and one in the cache is asked again", async () =>
     const { response, cached } = await fetchOverpass("node(1);out;", { url: "https://overpass.example/api", cache, refresh: false });
     assert.equal(response.elements.length, 1);
     assert.equal(cached, false);
-    // a refusal kept by an older version is asked again
+    // a cache may hold refusals: older versions kept them
     const [stored] = [...kept.keys()];
     kept.set(stored ?? key, JSON.stringify({ error: "banned" }));
     assert.equal((await fetchOverpass("node(1);out;", { url: "https://overpass.example/api", cache, refresh: false })).cached, false);

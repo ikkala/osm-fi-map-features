@@ -1,6 +1,6 @@
-// Plane geometry for the map builder. Points are [east, north] in meters.
 import earcut from "earcut";
 
+/** [east, north] in meters */
 export type Point = [number, number];
 /** A closed ring without the repeated closing point. */
 export type Ring = Point[];
@@ -17,8 +17,7 @@ export interface Rect {
   maxY: number;
 }
 
-/** The points every meter from a toward c, from a on (a alone where c is a) */
-export function metersAlong(a: Point, c: Point): Point[] {
+export function pointsEveryMeter(a: Point, c: Point): Point[] {
   const length = Math.hypot(c[0] - a[0], c[1] - a[1]);
   const points: Point[] = [];
   for (let d = 0; d <= length; d += 1) {
@@ -27,12 +26,11 @@ export function metersAlong(a: Point, c: Point): Point[] {
   return points;
 }
 
-/** The line with points added so that none are further apart than step */
-export function densify(line: Point[], step: number): Point[] {
+export function densify(line: Point[], maxStep: number): Point[] {
   const out: Point[] = [line[0]];
   for (let i = 1; i < line.length; i++) {
     const [a, c] = [line[i - 1], line[i]];
-    const pieces = Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1]) / step);
+    const pieces = Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1]) / maxStep);
     for (let k = 1; k < pieces; k++) {
       out.push([a[0] + ((c[0] - a[0]) * k) / pieces, a[1] + ((c[1] - a[1]) * k) / pieces]);
     }
@@ -41,7 +39,7 @@ export function densify(line: Point[], step: number): Point[] {
   return out;
 }
 
-/** The point d meters along a line whose points are along[i] meters from its start */
+/** `along` is the line's distancesAlong, `d` a distance as they are */
 export function pointAt(line: Point[], along: number[], d: number): Point {
   for (let i = 1; i < line.length; i++) {
     if (d <= along[i] || i === line.length - 1) {
@@ -53,7 +51,6 @@ export function pointAt(line: Point[], along: number[], d: number): Point {
   return line[0];
 }
 
-/** The part of a line from `from` to `to` meters along it; along is each point's distance */
 export function lineStretch(line: Point[], along: number[], from: number, to: number): Point[] {
   const points: Point[] = [pointAt(line, along, from)];
   for (let i = 0; i < line.length; i++) {
@@ -73,7 +70,6 @@ export function lineLength(line: Point[]): number {
   return length;
 }
 
-/** Each point's distance along a line, from `start` at its first */
 export function distancesAlong(line: Point[], start = 0): number[] {
   const along = [start];
   for (let i = 1; i < line.length; i++) {
@@ -86,7 +82,6 @@ export function inRect([x, y]: Point, box: Rect): boolean {
   return x >= box.minX && x <= box.maxX && y >= box.minY && y <= box.maxY;
 }
 
-/** The point halfway along a line (where it has no length, its first) */
 export function halfwayAlong(line: Point[]): Point {
   const lengths = line.slice(1).map((p, i) => Math.hypot(p[0] - line[i][0], p[1] - line[i][1]));
   let left = lengths.reduce((sum, length) => sum + length, 0) / 2;
@@ -100,7 +95,6 @@ export function halfwayAlong(line: Point[]): Point {
   return line[0];
 }
 
-/** The segments of lines in a grid of `cell`, each by its box grown by the line's half width and `margin` */
 export function segmentGrid(lines: { line: Point[]; half: number }[], cell: number, over: Rect, margin: number): RectGrid<{ a: Point; b: Point; half: number }> {
   const grid = new RectGrid<{ a: Point; b: Point; half: number }>(cell, over);
   for (const { line, half } of lines) {
@@ -113,7 +107,6 @@ export function segmentGrid(lines: { line: Point[]; half: number }[], cell: numb
   return grid;
 }
 
-/** Whether two rectangles meet, or come within `margin` of each other */
 export function rectsMeet(a: Rect, b: Rect, margin = 0): boolean {
   return a.minX <= b.maxX + margin && a.maxX >= b.minX - margin && a.minY <= b.maxY + margin && a.maxY >= b.minY - margin;
 }
@@ -131,7 +124,6 @@ export function pushTo<K, V>(map: Map<K, V[]>, key: K, value: V): void {
   }
 }
 
-/** Clips a polyline to a rectangle; a line that leaves and re-enters becomes several lines. */
 export function clipPolyline(line: Point[], rect: Rect): Point[][] {
   const result: Point[][] = [];
   let current: Point[] = [];
@@ -156,7 +148,7 @@ export function clipPolyline(line: Point[], rect: Rect): Point[][] {
   return result;
 }
 
-/** Liang–Barsky: the part of segment a–b inside the rectangle, or undefined. */
+/** Liang–Barsky */
 function clipSegment(a: Point, b: Point, rect: Rect): [Point, Point] | undefined {
   const dx = b[0] - a[0];
   const dy = b[1] - a[1];
@@ -193,8 +185,8 @@ function clipSegment(a: Point, b: Point, rect: Rect): [Point, Point] | undefined
 }
 
 /**
- * Sutherland–Hodgman: clips a ring to a rectangle. A concave ring that crosses the rectangle more than
- * twice comes out as one ring with zero-width connecting edges, which still fills correctly.
+ * Sutherland–Hodgman: a concave ring that crosses the rectangle more than twice comes out as one ring with zero-width
+ * connecting edges, which still fills correctly
  */
 export function clipRing(ring: Ring, rect: Rect): Ring | undefined {
   const inside = [
@@ -246,15 +238,15 @@ export function clipPolygon(polygon: Polygon, rect: Rect): Polygon | undefined {
   return { outer, holes };
 }
 
-/** The resolution (m) the map's tiles keep coordinates and heights to: points nearer than it are one there */
+/** What the map's tiles keep coordinates and heights to: points nearer than it are one there */
 export const RESOLUTION_M = 0.1;
 
-/** A point as a key: ways that join share the point exactly */
+/** Not rounded, as ways that join share the point exactly */
 export function pointKey(p: Point): string {
   return `${p[0]},${p[1]}`;
 }
 
-/** Drops consecutive duplicate points, including a closing point equal to the first. */
+/** Drops a closing point equal to the first, too */
 export function dedupe(points: Point[]): Point[] {
   const result: Point[] = [];
   for (const p of points) {
@@ -273,13 +265,11 @@ function samePoint(a: Point, b: Point): boolean {
   return a[0] === b[0] && a[1] === b[1];
 }
 
-/** Outer rings counter-clockwise, holes clockwise (seen with east right and north up). */
 export function orientRings(polygon: Polygon): Polygon {
   const orient = (ring: Ring, ccw: boolean) => (ringArea(ring) > 0 === ccw ? ring : [...ring].reverse());
   return { outer: orient(polygon.outer, true), holes: polygon.holes.map((hole) => orient(hole, false)) };
 }
 
-/** A polygon's area less its holes' */
 export function polygonArea(polygon: Polygon): number {
   return Math.abs(ringArea(polygon.outer)) - polygon.holes.reduce((sum, hole) => sum + Math.abs(ringArea(hole)), 0);
 }
@@ -288,7 +278,7 @@ export function ringEdges<P>(ring: readonly P[]): [P, P][] {
   return ring.map((p, i) => [p, ring[(i + 1) % ring.length]]);
 }
 
-/** Signed area (shoelace); positive for counter-clockwise rings. */
+/** Positive for counter-clockwise rings, negative for clockwise */
 export function ringArea(ring: Ring): number {
   let sum = 0;
   for (let i = 0; i < ring.length; i++) {
@@ -299,7 +289,6 @@ export function ringArea(ring: Ring): number {
   return sum / 2;
 }
 
-/** Area-weighted centroid of a ring, or its first point for a degenerate ring. */
 export function ringCentroid(ring: Ring): Point {
   const area = ringArea(ring);
   if (Math.abs(area) < 1e-9) {
@@ -315,9 +304,8 @@ export function ringCentroid(ring: Ring): Point {
   return [cx / (6 * area), cy / (6 * area)];
 }
 
-/** How long a ring is along a direction (radians counter-clockwise from east). */
-export function extent(ring: Ring, angle: number): number {
-  const [dx, dy] = [Math.cos(angle), Math.sin(angle)];
+export function extent(ring: Ring, angleRad: number): number {
+  const [dx, dy] = [Math.cos(angleRad), Math.sin(angleRad)];
   let min = Infinity;
   let max = -Infinity;
   for (const [x, y] of ring) {
@@ -327,20 +315,17 @@ export function extent(ring: Ring, angle: number): number {
   return max - min;
 }
 
-/** Points (east, north, a value) along and across a ring's box turned `angle` (radians), from the box's centre */
-export function inBoxFrame(points: [number, number, number][], ring: Ring, angle: number): [number, number, number][] {
-  const centre = boxCentre(ring, angle);
-  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+/** From [east, north, a value] to [along, across, the value] from the centre of the ring's box */
+export function inBoxFrame(points: [number, number, number][], ring: Ring, angleRad: number): [number, number, number][] {
+  const centre = boxCentre(ring, angleRad);
+  const [cos, sin] = [Math.cos(angleRad), Math.sin(angleRad)];
   return points.map(([e, n, z]) => {
     const [de, dn] = [e - centre[0], n - centre[1]];
     return [de * cos + dn * sin, -de * sin + dn * cos, z];
   });
 }
 
-/**
- * The smallest rectangle around a ring with a side along one of the ring's edges: the direction of its
- * long side (radians counter-clockwise from east, 0 .. pi), its length and its width.
- */
+/** The smallest with a side along one of the ring's edges; `angle` is its long side's, in radians, 0 .. pi */
 export function orientedBox(ring: Ring): { angle: number; length: number; width: number } {
   const box = (angle: number) => {
     const along = extent(ring, angle);
@@ -360,9 +345,8 @@ export function orientedBox(ring: Ring): { angle: number; length: number; width:
   return { ...best, angle };
 }
 
-/** The centre of a box around a ring turned to angle: halfway between the ring's extremes along and across it */
-export function boxCentre(ring: Ring, angle: number): Point {
-  const along: Point = [Math.cos(angle), Math.sin(angle)];
+export function boxCentre(ring: Ring, angleRad: number): Point {
+  const along: Point = [Math.cos(angleRad), Math.sin(angleRad)];
   const across: Point = [-along[1], along[0]];
   let [u0, u1, v0, v1] = [Infinity, -Infinity, Infinity, -Infinity];
   for (const [e, n] of ring) {
@@ -374,7 +358,6 @@ export function boxCentre(ring: Ring, angle: number): Point {
   return [u * along[0] + v * across[0], u * along[1] + v * across[1]];
 }
 
-/** Distance from a point to the nearest edge of a ring. */
 export function distanceToRing(point: Point, ring: Ring): number {
   let best = Infinity;
   for (let i = 0; i < ring.length; i++) {
@@ -383,7 +366,6 @@ export function distanceToRing(point: Point, ring: Ring): number {
   return best;
 }
 
-/** Even-odd point-in-ring test. */
 export function pointInRing(point: Point, ring: Ring): boolean {
   const [x, y] = point;
   let inside = false;
@@ -401,16 +383,12 @@ export function pointInPolygon(point: Point, polygon: Polygon): boolean {
   return pointInRing(point, polygon.outer) && !polygon.holes.some((hole) => pointInRing(point, hole));
 }
 
-/** Rings with fewer points than this are tested edge by edge: banding them would not pay */
-const BANDED_RING_POINTS = 32;
-/** Edges per band, on average, of a banded ring */
+/** Banding a ring of fewer points would not pay */
+const MIN_BANDED_RING_POINTS = 32;
 const EDGES_PER_BAND = 8;
 const MAX_BANDS = 4096;
 
-/**
- * pointInPolygon for many points in one large polygon: edges are bucketed into horizontal bands and a
- * point is tested only against its band, with the same answer as pointInPolygon.
- */
+/** Answers as pointInPolygon, faster for many points in one large polygon */
 export function polygonTest(polygon: Polygon): (point: Point) => boolean {
   const outer = ringTest(polygon.outer);
   const holes = polygon.holes.map(ringTest);
@@ -426,7 +404,7 @@ function ringTest(ring: Ring): (point: Point) => boolean {
   }
   const count = Math.min(MAX_BANDS, Math.ceil(ring.length / EDGES_PER_BAND));
   const height = (maxY - minY) / count;
-  if (ring.length < BANDED_RING_POINTS || !(height > 0)) {
+  if (ring.length < MIN_BANDED_RING_POINTS || !(height > 0)) {
     return (point) => pointInRing(point, ring);
   }
   // monotonic in y, so an edge from y1 to y2 is in the bands of every y between them
@@ -462,7 +440,7 @@ function ringTest(ring: Ring): (point: Point) => boolean {
 
 const EVERYWHERE: Rect = { minX: -Infinity, minY: -Infinity, maxX: Infinity, maxY: Infinity };
 
-/** Spatial index of things by bounding box in square cells; only cells over `over` are kept. */
+/** Things by their bounding boxes; those outside `over` are not kept */
 export class RectGrid<T> {
   readonly #cell: number;
   readonly #over: Rect;
@@ -503,20 +481,15 @@ export class RectGrid<T> {
   }
 }
 
-/** indexBoxes' cells (m) */
 const BOX_CELL_M = 50;
 
-/**
- * The indices of the boxes that may meet a rectangle inside `over`, ascending: a loop over them meets the boxes a
- * loop over all would, in the same order.
- */
+/** The indices of the boxes that may meet a rectangle inside `over`, ascending, as a loop over all would meet them */
 export function indexBoxes(boxes: readonly Rect[], over: Rect): (rect: Rect) => number[] {
   const grid = new RectGrid<number>(BOX_CELL_M, over);
   boxes.forEach((box, index) => grid.add(box, index));
   return (rect) => [...new Set(grid.within(rect))].sort((a, b) => a - b);
 }
 
-/** indexBoxes over the rectangle around the boxes' corners */
 export function indexOwnBoxes(boxes: readonly Rect[]): (rect: Rect) => number[] {
   if (boxes.length === 0) {
     return () => [];
@@ -531,10 +504,6 @@ export function indexOwnBoxes(boxes: readonly Rect[]): (rect: Rect) => number[] 
   return indexBoxes(boxes, over);
 }
 
-/**
- * Joins open ways into closed rings by matching their endpoints (multipolygon members are split into
- * several ways). Returns the rings and the number of ways that could not be closed.
- */
 export function stitchRings<T>(ways: T[][], same: (a: T, b: T) => boolean): { rings: T[][]; unclosed: number } {
   const rings: T[][] = [];
   const open = ways.filter((way) => way.length >= 2).map((way) => [...way]);
@@ -561,10 +530,7 @@ export function stitchRings<T>(ways: T[][], same: (a: T, b: T) => boolean): { ri
   return { rings, unclosed };
 }
 
-/**
- * Triangulates a polygon. Returns vertex indices, three per triangle, into the outer ring followed by
- * the holes in order.
- */
+/** Vertex indices, three per triangle, into the outer ring followed by the holes in order */
 export function triangulate(polygon: Polygon): number[] {
   const rings = [polygon.outer, ...polygon.holes];
   const holeStarts: number[] = [];
@@ -576,10 +542,7 @@ export function triangulate(polygon: Polygon): number[] {
   return earcut(rings.flat(2), holeStarts);
 }
 
-/**
- * Douglas–Peucker simplification of an open line; the endpoints are kept, and so are the points kept(p)
- * tells to (such as the ones other lines join at).
- */
+/** Douglas–Peucker */
 export function simplifyLine(line: Point[], tolerance: number, kept: (p: Point) => boolean = () => false): Point[] {
   if (line.length <= 2 || tolerance <= 0) {
     return line;
@@ -611,7 +574,6 @@ export function simplifyLine(line: Point[], tolerance: number, kept: (p: Point) 
   return line.filter((_, i) => keep[i]);
 }
 
-/** Simplifies a ring, keeping at least a triangle. */
 export function simplifyRing(ring: Ring, tolerance: number): Ring {
   if (ring.length <= 3) {
     return ring;
@@ -641,7 +603,7 @@ export function nearestOnSegment(p: Point, a: Point, c: Point): Point {
   return [a[0] + t * dx, a[1] + t * dy];
 }
 
-/** The point on a line nearest to p, how far it is, and the segment (from point `segment` to the next) it is on */
+/** `segment` is the index of the point the segment starts at */
 export function nearestOnLine(line: Point[], p: Point): { point: Point; distance: number; segment: number } {
   let best = { point: line[0], distance: Math.hypot(line[0][0] - p[0], line[0][1] - p[1]), segment: 0 };
   for (let i = 0; i + 1 < line.length; i++) {
@@ -665,10 +627,7 @@ export function distanceToSegment(p: Point, a: Point, b: Point): number {
   return Math.sqrt(squaredDistance(p, [a[0] + t * dx, a[1] + t * dy]));
 }
 
-/**
- * What `place` makes of the nearest place to p within `reach` (m) where it makes anything: p itself, else on rings
- * `step` apart, the nearest ring's place toward the middle of its places when that one has any, else its first
- */
+/** place(p), else from the nearest ring with a hit: place in its hits' mean direction, or else its first hit */
 export function nearestPlace<T>(p: Point, reach: number, step: number, place: (q: Point) => T | undefined): T | undefined {
   const here = place(p);
   if (here !== undefined) {
@@ -696,7 +655,6 @@ export function nearestPlace<T>(p: Point, reach: number, step: number, place: (q
   return undefined;
 }
 
-/** A binary heap of items by value, smallest first */
 export class MinHeap<T> {
   readonly #entries: { item: T; value: number }[] = [];
 
@@ -739,9 +697,6 @@ export class MinHeap<T> {
   }
 }
 
-/** A way crossing a wall at a slant opens it at most this much wider than the way */
-const MAX_PASSAGE_SLANT = 3;
-
 export function lineCrossings(a: Point[], b: Point[]): Point[] {
   const found: Point[] = [];
   for (let i = 0; i + 1 < a.length; i++) {
@@ -755,10 +710,10 @@ export function lineCrossings(a: Point[], b: Point[]): Point[] {
   return found;
 }
 
-/**
- * Where the way p -> q crosses the wall a -> c: at (0 .. 1 along the wall) and the half-width in meters
- * of the stretch of wall it needs, or undefined.
- */
+/** A way crossing a wall at a slant opens it at most this many times as wide as the way */
+const MAX_SLANT_WIDENING = 3;
+
+/** Of the way p -> q and the wall a -> c: `at` is 0 .. 1 along the wall, `half` half the stretch of wall it needs */
 export function crossing(a: Point, c: Point, p: Point, q: Point, width: number): { at: number; half: number } | undefined {
   const [ux, uy] = [c[0] - a[0], c[1] - a[1]];
   const [dx, dy] = [q[0] - p[0], q[1] - p[1]];
@@ -768,12 +723,11 @@ export function crossing(a: Point, c: Point, p: Point, q: Point, width: number):
   if (Math.abs(cross) < 1e-9 * wall * way) {
     return undefined;
   }
-  // a + ux * t = p + dx * s
   const t = ((p[0] - a[0]) * dy - (p[1] - a[1]) * dx) / cross;
   const s = ((p[0] - a[0]) * uy - (p[1] - a[1]) * ux) / cross;
   if (t < 0 || t > 1 || s < 0 || s > 1) {
     return undefined;
   }
   const sine = Math.abs(cross) / (wall * way);
-  return { at: t, half: Math.min(width / 2 / sine, (width / 2) * MAX_PASSAGE_SLANT) };
+  return { at: t, half: Math.min(width / 2 / sine, (width / 2) * MAX_SLANT_WIDENING) };
 }

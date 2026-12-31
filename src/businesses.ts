@@ -1,13 +1,9 @@
-// Businesses in buildings. OSM has them mostly as points seldom with their own door, so a business's front
-// is at a door of its kind near it, else on the nearest wall facing a street, and none deep inside a large
-// building or a mall.
 import { distanceToSegment, nearestOnSegment, pointInPolygon, ringArea, ringEdges, type Point, type Ring } from "./geometry.ts";
 import { bounds, unionQuery, type Building, type Business, type BusinessCategory, type BusinessFront, type GeoBox, type OverpassResponse, type Road } from "./osm.ts";
 import { inTunnel } from "./profile.ts";
 import { LocalProjection, type GeoPoint } from "./projection.ts";
 import { WALKWAYS } from "./ways.ts";
 
-/** The amenity=*, tourism=* and leisure=* values that are businesses; the rest (benches, parking, parks, ...) are not */
 const AMENITIES = [
   "restaurant", "cafe", "fast_food", "bar", "pub", "biergarten", "ice_cream", "food_court", "nightclub", "cinema",
   "theatre", "arts_centre", "casino", "pharmacy", "bank", "bureau_de_change", "money_transfer", "dentist", "doctors",
@@ -16,7 +12,7 @@ const AMENITIES = [
 ];
 const TOURISM = ["hotel", "hostel", "guest_house", "motel", "apartment", "museum", "gallery"];
 const LEISURE = ["fitness_centre", "sports_centre", "bowling_alley", "escape_game", "amusement_arcade", "adult_gaming_centre", "sauna", "dance"];
-/** The keys that make an element a business, first match decides the category; undefined takes any value */
+/** The first match decides the category; undefined takes any value */
 const CATEGORIES: [BusinessCategory, string[] | undefined][] = [
   ["shop", undefined],
   ["office", undefined],
@@ -27,23 +23,17 @@ const CATEGORIES: [BusinessCategory, string[] | undefined][] = [
   ["leisure", LEISURE],
 ];
 
-/** A business this close (m) to a building's outline, outside it, is in the building */
 const ON_WALL_M = 2;
-/** A business shows at an entrance=shop or restaurant this close to it (m), else at a main door this close */
 const SHOP_DOOR_REACH_M = 20;
 const MAIN_DOOR_REACH_M = 8;
 const SHOP_DOORS = new Set(["shop", "restaurant"]);
 const MAIN_DOORS = new Set(["main", "yes"]);
-/** A business farther than this (m) from any open wall of its building has no front */
+/** A business deeper inside, as in a large building, has no front */
 const MAX_DEPTH_M = 20;
-/** A wall faces a street when one is this close (m) out in front of it */
 const STREET_REACH_M = 25;
-/** The point this far (m) out of a wall tells whether it is open: not inside another building */
 const OUTSIDE_M = 1;
-/** The fronts of a building's businesses are this far apart (m), and moved ones this far from a corner */
 const FRONT_SPACING_M = 6;
 const CORNER_M = 1.5;
-/** Buildings and streets are looked up in square cells this large (m) */
 const CELL_M = 50;
 
 export function businessQuery(box: GeoBox): string {
@@ -51,7 +41,6 @@ export function businessQuery(box: GeoBox): string {
   return unionQuery(box, 90, selectors, "tags center");
 }
 
-/** The businesses of an Overpass response ("out center"), in meters around origin */
 export function parseBusinesses(elements: OverpassResponse["elements"], origin: GeoPoint): Business[] {
   const projection = new LocalProjection(origin);
   const result: Business[] = [];
@@ -79,7 +68,7 @@ export function parseBusinesses(elements: OverpassResponse["elements"], origin: 
   return result;
 }
 
-/** The lowest storey of a level=* value such as "0", "-1", "0;1" or "1-2" */
+/** Of a level=* value such as "-1", "0;1" or "1-2" */
 export function lowestLevel(value: string | undefined): number | undefined {
   const levels = (value ?? "").split(";").flatMap((part) => {
     const match = /^\s*(-?\d+(?:\.\d+)?)(?:\s*-\s*(-?\d+(?:\.\d+)?))?\s*$/.exec(part);
@@ -88,7 +77,7 @@ export function lowestLevel(value: string | undefined): number | undefined {
   return levels.length > 0 ? Math.min(...levels) : undefined;
 }
 
-/** Puts businesses into the drawn buildings and gives them fronts; run after entrances are assigned. */
+/** Run after entrances are assigned. OSM has most businesses as points without their own door, so their fronts are guessed */
 export function placeBusinesses(buildings: Building[], businesses: Business[], roads: Road[]): { placed: number; fronts: number; atDoors: number } {
   const drawn = buildings.filter((b) => !b.hasParts && b.shelter === undefined);
   const buildingCells = new Cells<Building>();
@@ -134,7 +123,6 @@ export function placeBusinesses(buildings: Building[], businesses: Business[], r
   return counts;
 }
 
-/** Spreads a building's fronts apart along their walls (doors first); a front with no room on its edge is dropped */
 function spreadFronts(building: Building): void {
   const rings = [building.polygon.outer, ...building.polygon.holes];
   const taken: Point[] = [];
@@ -150,13 +138,12 @@ function spreadFronts(building: Building): void {
     const [a, c] = edge;
     const length = Math.hypot(c[0] - a[0], c[1] - a[1]);
     const at = Math.hypot(front.at[0] - a[0], front.at[1] - a[1]);
-    // along the edge, nearest first, keeping clear of its corners
-    const tries = [0];
+    const nearestFirst = [0];
     for (let step = 1; step * FRONT_SPACING_M <= length; step++) {
-      tries.push(step * FRONT_SPACING_M, -step * FRONT_SPACING_M);
+      nearestFirst.push(step * FRONT_SPACING_M, -step * FRONT_SPACING_M);
     }
     const along = (k: number): Point => [a[0] + ((c[0] - a[0]) * k) / length, a[1] + ((c[1] - a[1]) * k) / length];
-    const offset = tries.find((o) => (o === 0 ? free(front.at) : at + o >= CORNER_M && at + o <= length - CORNER_M && free(along(at + o))));
+    const offset = nearestFirst.find((o) => (o === 0 ? free(front.at) : at + o >= CORNER_M && at + o <= length - CORNER_M && free(along(at + o))));
     if (offset === 0) {
       taken.push(front.at);
     } else if (offset !== undefined) {
@@ -168,7 +155,6 @@ function spreadFronts(building: Building): void {
   }
 }
 
-/** The edge of the rings that p is on (or nearest to) */
 function nearestEdge(p: Point, rings: Ring[]): [Point, Point] | undefined {
   let best: [Point, Point] | undefined;
   let bestDistance = Infinity;
@@ -182,7 +168,6 @@ function nearestEdge(p: Point, rings: Ring[]): [Point, Point] | undefined {
   return best;
 }
 
-/** The building a business is in: the one tagged, else the lowest and smallest around it, else one whose wall it is on */
 function buildingOf(business: Business, cells: Cells<Building>): Building | undefined {
   const near = cells.near(business.point, ON_WALL_M);
   const tagged = near.filter((b) => b.osm === business.osm);
@@ -207,14 +192,12 @@ function buildingOf(business: Business, cells: Cells<Building>): Building | unde
   return best;
 }
 
-/** At the nearest shop or restaurant door of the building near the business, else at a main door near it */
 function doorFront(business: Business, building: Building): BusinessFront | undefined {
   const door = nearestDoor(business.point, building, SHOP_DOORS, SHOP_DOOR_REACH_M) ?? nearestDoor(business.point, building, MAIN_DOORS, MAIN_DOOR_REACH_M);
   const wall = door && nearestWall(door, [building.polygon.outer, ...building.polygon.holes]);
   return door && wall && { at: door, toward: wall.toward, entrance: true };
 }
 
-/** The building's OSM entrance of one of these kinds nearest to p within reach */
 function nearestDoor(p: Point, building: Building, kinds: Set<string>, reach: number): Point | undefined {
   let best: Point | undefined;
   let bestDistance = reach;
@@ -228,7 +211,7 @@ function nearestDoor(p: Point, building: Building, kinds: Set<string>, reach: nu
   return best;
 }
 
-/** On the nearest open wall facing a street, else the nearest open wall, within MAX_DEPTH_M */
+/** An open wall is one with no other building against it */
 function wallFront(business: Business, building: Building, buildings: Cells<Building>, streets: Cells<Road>): BusinessFront | undefined {
   let facing: { at: Point; toward: number; distance: number } | undefined;
   let open: typeof facing;
@@ -251,7 +234,7 @@ function wallFront(business: Business, building: Building, buildings: Cells<Buil
       if (buildings.near(outside, 0).some((b) => b !== building && pointInPolygon(outside, b.polygon))) {
         continue;
       }
-      const front = { at, toward: degrees(out), distance };
+      const front = { at, toward: degreesFromEast(out), distance };
       if (facesStreet(outside, out, streets)) {
         facing = front;
       } else if (!open || distance < open.distance) {
@@ -263,7 +246,6 @@ function wallFront(business: Business, building: Building, buildings: Cells<Buil
   return best && { at: best.at, toward: best.toward };
 }
 
-/** Whether a street runs within STREET_REACH_M of a point in front of a wall facing out */
 function facesStreet(from: Point, out: Point, streets: Cells<Road>): boolean {
   for (const street of streets.near(from, STREET_REACH_M)) {
     for (let i = 0; i + 1 < street.line.length; i++) {
@@ -278,26 +260,24 @@ function facesStreet(from: Point, out: Point, streets: Cells<Road>): boolean {
   return false;
 }
 
-/** The nearest point on the rings' edges, its distance and the direction straight out of that edge */
+/** toward: straight out of the wall, as BusinessFront's */
 function nearestWall(p: Point, rings: Ring[]): { at: Point; distance: number; toward: number } | undefined {
   let best: { at: Point; distance: number; toward: number } | undefined;
   for (const [a, c] of rings.flatMap(ringEdges)) {
     const at = nearestOnSegment(p, a, c);
     const distance = Math.hypot(at[0] - p[0], at[1] - p[1]);
     if (!best || distance < best.distance) {
-      best = { at, distance, toward: degrees([c[1] - a[1], -(c[0] - a[0])]) };
+      best = { at, distance, toward: degreesFromEast([c[1] - a[1], -(c[0] - a[0])]) };
     }
   }
   return best;
 }
 
-/** Degrees counter-clockwise from east, 0 .. 360 */
-function degrees([x, y]: Point): number {
+function degreesFromEast([x, y]: Point): number {
   const angle = (Math.atan2(y, x) * 180) / Math.PI;
   return ((angle % 360) + 360) % 360;
 }
 
-/** Items by the square cells their boxes touch, to look up the ones near a point */
 class Cells<T> {
   readonly #cells = new Map<string, T[]>();
 
@@ -315,7 +295,7 @@ class Cells<T> {
     }
   }
 
-  /** The items whose cells are within reach of p, each once */
+  /** Some of them farther than reach: all in the cells it touches */
   near([px, py]: Point, reach: number): T[] {
     const found = new Set<T>();
     for (let y = Math.floor((py - reach) / CELL_M); y <= Math.floor((py + reach) / CELL_M); y++) {

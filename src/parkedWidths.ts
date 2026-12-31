@@ -1,26 +1,20 @@
-// A street's width where cars park on its carriageway (parking:*=lane) and OSM does not tell the width: its kind's
-// has no room for them, so it is widened to a lane for each way it is driven beside them, as far as the walkways drawn
-// along both its sides leave room, and up to the nearer of them where only a strip would be left: cars park at its
-// kerb. A street without walkways keeps its width: nothing tells how far it may reach.
+// Where OSM does not tell a street's width, its kind's has no room for the cars parked on its carriageway
+// (parking:*=lane). A street without walkways along both its sides keeps its width: nothing tells how far it may reach.
 import { grownRect, segmentGrid, type Point } from "./geometry.ts";
 import { bounds, LANE_WIDTH_M, type ParkingSide, type Road } from "./osm.ts";
 import { WALKWAYS } from "./ways.ts";
 
-/** The carriageway (m) cars parked on it take, by how they stand */
-const PARKED_M = { parallel: 2.3, diagonal: 5.4, perpendicular: 5.5 } as const;
-/** Walkways are looked for this far (m) from the street's line, at points this far (m) apart along it */
+const PARKED_WIDTH_M = { parallel: 2.3, diagonal: 5.4, perpendicular: 5.5 } as const;
 const REACH_M = 15;
 const STEP_M = 5;
-/** Left between the street and the nearer walkway, this much (m) or less is the street's */
+/** Cars park at the kerb: a strip no wider than this up to the nearer walkway is the street's too */
 const STRIP_M = 2;
-/** A walkway within this of the street's direction (cosine of the angle) runs along it */
 const PARALLEL_COS = Math.cos((20 * Math.PI) / 180);
 
 function parkedWidth(side: ParkingSide | undefined): number {
-  return side?.kind === "lane" ? PARKED_M[side.orientation ?? "parallel"] : 0;
+  return side?.kind === "lane" ? PARKED_WIDTH_M[side.orientation ?? "parallel"] : 0;
 }
 
-/** Widens the streets cars park on; returns how many */
 export function widenForParked(roads: readonly Road[]): number {
   const wanted = roads.flatMap((road) => {
     const parked = parkedWidth(road.parking?.left) + parkedWidth(road.parking?.right);
@@ -49,10 +43,7 @@ export function widenForParked(roads: readonly Road[]): number {
   return widened;
 }
 
-/**
- * The least room (m) right and left of a line up to the near edges of the walkways along it; none (0) on a side with
- * no walkway along it
- */
+/** [right, left] of the line, 0 on a side with no walkway along it */
 function roomBeside(line: Point[], walkwaysAt: (p: Point) => readonly { a: Point; b: Point; half: number }[]): [number, number] {
   let [right, left] = [Infinity, Infinity];
   for (let i = 0; i + 1 < line.length; i++) {

@@ -1,8 +1,5 @@
-// What stands in the landscape apart from buildings and ways, from a query of its own: lighthouses, lights, beacons
-// and buoys (seamarks.ts), masts, flagpoles, boulders, fountains, artworks and memorials, power lines with their
-// towers and poles, piers (ways, and multipolygons with their holes) with the harbours they are in, moorings, boat
-// storages (areas, and lines along which boats are stored), dams and weirs, amusement rides (rides.ts) and ski and
-// skating tracks; and the fairways, which waterRoutes.ts follows.
+// What stands in the landscape apart from buildings and ways. An optional field without a comment on when it is missing
+// is missing where OSM does not tell it.
 import {
   dedupe,
   distanceToSegment,
@@ -32,27 +29,27 @@ export interface Landmark {
   osm: string;
   kind: LandmarkKind;
   /**
-   * Its own kind in lower case, when OSM tells: a mast's or tower's tower:type (communication, lighting, ...), an
+   * Its own kind in lower case: a mast's or tower's tower:type (communication, lighting, ...), an
    * artwork's artwork_type (statue, sculpture, bust, ...), a memorial's memorial=* (stele, plaque, war_memorial, ...)
-   * or monument (historic=monument), a fountain's fountain=*, a flagpole's flag:type
+   * or monument (historic=monument), a fountain's fountain=*, a flagpole's flag:type,
+   * a power tower's or pole's design=*
    */
   type?: string;
   /** Meters east and north of the origin: the node, or the middle of the way */
   point: Point;
-  /** A closed way's outline, counter-clockwise */
+  /** A closed way's, counter-clockwise */
   outline?: Ring;
   name?: string;
-  /** Meters, when OSM tells */
+  /** Meters */
   height?: number;
-  /** material=* in lower case, when OSM tells */
+  /** material=* in lower case */
   material?: string;
-  /** A mast's or tower's tower:construction (lattice, freestanding, guyed_tube, ...), when OSM tells */
+  /** A mast's or tower's tower:construction (lattice, freestanding, guyed_tube, ...) */
   construction?: string;
-  /** The way it faces (direction=*), degrees counter-clockwise from east, when OSM tells */
+  /** Degrees counter-clockwise from east */
   facing?: number;
-  /** On a wall (support=wall_mounted) */
   wallMounted?: true;
-  /** A landmark on a bridge: the deck's height (m above sea level) it stands on (see standOnDecks) */
+  /** On a bridge: its deck's height there, meters above sea level */
   base?: number;
 }
 
@@ -65,21 +62,20 @@ export interface Pier {
   width?: number;
   /** A closed way's or a multipolygon's outer ring, counter-clockwise */
   outline?: Ring;
-  /** A multipolygon's inner rings inside its outline, clockwise */
+  /** Clockwise */
   holes?: Ring[];
-  /** floating=yes: on pontoons, at the water's surface */
+  /** On pontoons, at the water's surface */
   floating?: boolean;
-  /** Meters: height=*, its deck's top over the water, when OSM tells */
+  /** Its deck's top over the water, in meters */
   height?: number;
-  /** surface=*, else material=*, in lower case (wood, concrete, ...), when OSM tells */
+  /** surface=*, else material=*, in lower case (wood, concrete, ...) */
   surface?: string;
-  /** colour=*, when OSM tells */
   colour?: string;
-  /** mooring=* in lower case (yes, no, guest, private, cruise, ...), when OSM tells */
+  /** mooring=* in lower case (yes, no, guest, private, cruise, ...) */
   mooring?: string;
-  /** Meters: mooring:max_length=*, the longest boat that moors there, when OSM tells */
+  /** The longest boat that moors there, in meters */
   mooringLength?: number;
-  /** The marina or harbour it is in (harbourOf) */
+  /** Missing where it is in none */
   harbour?: Harbour;
 }
 
@@ -87,7 +83,6 @@ export interface Pier {
 export interface Harbour {
   osm: string;
   name?: string;
-  /** The first whole number of capacity=*, when OSM tells */
   capacity?: number;
 }
 
@@ -95,25 +90,24 @@ export interface Harbour {
 export interface Mooring {
   osm: string;
   line: Point[];
-  /** material=* in lower case, the first of a list, when OSM tells */
+  /** material=* in lower case, the first of a list */
   material?: string;
 }
 
-/** Where boats are stored ashore (amenity=boat_storage), not a building: an area, or an open way's line */
+/** Where boats are stored ashore (amenity=boat_storage), not a building */
 export interface BoatStorage {
   osm: string;
   /** A closed way's or a multipolygon's outer ring, counter-clockwise */
   outline?: Ring;
-  /** An open way's line, the boats along it */
+  /** An open way's, the boats along it */
   line?: Point[];
-  /** A multipolygon's inner rings inside its outline, clockwise */
+  /** Clockwise */
   holes?: Ring[];
   name?: string;
-  /** access=* in lower case (private, permit, ...), when OSM tells */
+  /** access=* in lower case (private, permit, ...) */
   access?: string;
-  /** boat_storage=* in lower case, the kind of boats or of storage, when OSM tells */
+  /** boat_storage=* in lower case, the kind of boats or of storage */
   type?: string;
-  /** description=*, when OSM tells */
   description?: string;
 }
 
@@ -125,7 +119,7 @@ export interface Dam {
   /** An open way's line, `width` wide */
   line?: Point[];
   width?: number;
-  /** A closed way's outline, counter-clockwise */
+  /** A closed way's, counter-clockwise */
   outline?: Ring;
   material?: string;
 }
@@ -134,9 +128,8 @@ export interface PowerLine {
   osm: string;
   /** power=*: line | minor_line */
   kind: string;
-  /** Volts (voltage=*, the highest of a list), when OSM tells */
+  /** Volts, the highest of a list */
   voltage?: number;
-  /** cables=*, when OSM tells */
   cables?: number;
   line: Point[];
 }
@@ -145,13 +138,12 @@ export interface Piste {
   osm: string;
   /** piste:type=* in lower case: nordic | ice_skate | downhill | sled | ski_jump | ... */
   kind: string;
-  /** piste:grooming=* in lower case (classic;skating, classic+skating, backcountry, ...), when OSM tells */
+  /** piste:grooming=* in lower case (classic;skating, classic+skating, backcountry, ...) */
   grooming?: string;
-  /** piste:name=*, else name=* */
   name?: string;
   line?: Point[];
   outline?: Ring;
-  /** Meters, when OSM tells */
+  /** Meters */
   width?: number;
 }
 
@@ -167,20 +159,17 @@ export interface Landmarks {
   boatStorages: BoatStorage[];
 }
 
-/** A pier drawn as a line is this wide when OSM does not tell (m) */
+/** Of a pier drawn as a line, where OSM does not tell */
 export const PIER_WIDTH_M = 2;
-/** A dam or weir drawn as a line is this thick when OSM does not tell (m) */
+/** Of a dam or weir drawn as a line, where OSM does not tell */
 export const DAM_WIDTH_M = 3;
-/** Pistes that are no longer or not yet there */
 const NOT_PISTES = new Set(["construction", "proposed", "abandoned", "disused", "no"]);
-/** A landmark keeps this much room (m) round its point clear of the roads for vehicles and the railways */
 const ROOM_M = 0.5;
-/** A landmark on one moves at most this far (m) off it, to places looked at this far (m) apart */
-const OFF_WAY_M = 6;
+const MAX_OFF_WAY_M = 6;
 const OFF_WAY_STEP_M = 0.05;
-/** A harbour mapped as a node takes in the piers this near it (m) */
+/** A harbour mapped as a node takes in the piers this near it */
 export const HARBOUR_REACH_M = 150;
-/** Landmarks that stand where their line has its vertex */
+/** They stand where their power line has its vertex */
 const ON_LINES = new Set<LandmarkKind>(["power_tower", "power_pole"]);
 
 export function landmarkQuery(box: GeoBox): string {
@@ -207,10 +196,6 @@ export function landmarkQuery(box: GeoBox): string {
   return unionQuery(box, 120, selectors);
 }
 
-/**
- * The landmarks of an Overpass response ("out geom") in meters around origin, of relations piers' and boat storages'
- * multipolygons, and the piers with the harbours they are in
- */
 export function parseLandmarks(elements: OverpassResponse["elements"], origin: GeoPoint): Landmarks {
   const toPoint = latLonMeters(origin);
   const result: Landmarks = { seamarks: [], landmarks: [], piers: [], dams: [], rides: [], powerLines: [], pistes: [], moorings: [], boatStorages: [] };
@@ -255,10 +240,6 @@ function harbourShape(tags: Record<string, string>, { osm, point, outline, holes
   };
 }
 
-/**
- * The harbour a pier is in: of those with an outline taking in a point of the pier (or that are the pier), the
- * smallest; else of those mapped as a point within HARBOUR_REACH_M of the pier, the nearest
- */
 function harbourOf(pier: Pier, harbours: HarbourShape[]): Harbour | undefined {
   const points = pier.line ?? pier.outline ?? [];
   const path = pier.line ? points : [...points, ...points.slice(0, 1)];
@@ -271,7 +252,6 @@ function harbourOf(pier: Pier, harbours: HarbourShape[]): Harbour | undefined {
   return first?.harbour;
 }
 
-/** A node's point, a way's shape, or a multipolygon's outer rings each with its holes */
 function shapesOf(element: OsmElement, tags: Record<string, string>, toPoint: (p: { lat: number; lon: number }) => Point): Shape[] {
   if (element.type === "node") {
     return element.lat !== undefined && element.lon !== undefined ? [{ osm: `n${element.id}`, point: toPoint({ lat: element.lat, lon: element.lon }) }] : [];
@@ -292,32 +272,30 @@ function shapesOf(element: OsmElement, tags: Record<string, string>, toPoint: (p
 }
 
 /**
- * Moves a node's landmark on the ground (no base) whose room reaches onto a road for vehicles or a railway on the
- * ground, within its width, to the nearest place clear of them within OFF_WAY_M: OSM maps a work at a stop on the
- * platform's edge by the street, and a road's width is often its kind's. One with no such place is left out; power
- * supports stay where their lines have them. Returns how many were moved and left out.
+ * OSM maps an artwork at a stop on the platform's edge by the street, and a road's width is often only guessed from its
+ * kind: a landmark's node may be on the road
  */
-export function moveLandmarksOffWays(landmarks: Landmark[], roads: Road[], rails: Rail[]): { moved: number; aside: number } {
+export function moveLandmarksOffWays(landmarks: Landmark[], roads: Road[], rails: Rail[]): { moved: number; leftOut: number } {
   const free = new Set(landmarks.filter((l) => l.base === undefined && !l.outline && !ON_LINES.has(l.kind)));
   const ways = [
     ...roads.filter((r) => outOfTunnelsAndSpans(r) && !WALKWAYS.has(r.kind)).map((r) => ({ line: r.line, half: r.width / 2 })),
     ...rails.filter(outOfTunnelsAndSpans).map((r) => ({ line: r.line, half: RAIL_WIDTH_M / 2 })),
   ];
   if (free.size === 0 || ways.length === 0) {
-    return { moved: 0, aside: 0 };
+    return { moved: 0, leftOut: 0 };
   }
   const over = bounds([...free].map((l) => l.point));
-  const reach = OFF_WAY_M + ROOM_M;
+  const reach = MAX_OFF_WAY_M + ROOM_M;
   const grid = segmentGrid(ways, 25, grownRect(over, reach), ROOM_M);
   const clear = (p: Point) => (grid.at(p).every((s) => distanceToSegment(p, s.a, s.b) >= s.half + ROOM_M) ? p : undefined);
-  let [moved, aside] = [0, 0];
+  let [moved, leftOut] = [0, 0];
   const kept = landmarks.filter((landmark) => {
     if (!free.has(landmark) || clear(landmark.point)) {
       return true;
     }
-    const place = nearestPlace(landmark.point, OFF_WAY_M, OFF_WAY_STEP_M, clear);
+    const place = nearestPlace(landmark.point, MAX_OFF_WAY_M, OFF_WAY_STEP_M, clear);
     if (!place) {
-      aside++;
+      leftOut++;
       return false;
     }
     landmark.point = place;
@@ -325,12 +303,12 @@ export function moveLandmarksOffWays(landmarks: Landmark[], roads: Road[], rails
     return true;
   });
   landmarks.splice(0, landmarks.length, ...kept);
-  return { moved, aside };
+  return { moved, leftOut };
 }
 
-/** A node's point, or a way's middle with its outline (closed) or line (open), or a multipolygon's outline and holes */
 interface Shape {
   osm: string;
+  /** The node, or the middle of the way or the outline */
   point: Point;
   outline?: Ring;
   holes?: Ring[];
@@ -340,7 +318,7 @@ interface Shape {
 function wayShape(osm: string, raw: Point[], tags: Record<string, string>): Shape | undefined {
   const closed = raw.length >= 4 && raw[0][0] === raw[raw.length - 1][0] && raw[0][1] === raw[raw.length - 1][1];
   const points = dedupe(raw);
-  // a course's, a power line's or a piste's loop stays a line, closed back to its start
+  // its loop is a line, no area
   const course =
     COURSE_KINDS.has(tags.attraction ?? "") || tags.roller_coaster === "track" || tags.power !== undefined || (tags["piste:type"] !== undefined && tags.area !== "yes");
   if (closed && points.length >= 3 && !course && tags.area !== "no") {
@@ -487,7 +465,7 @@ export function degreesOf(direction: string | undefined): number | undefined {
   return clockwise === undefined ? undefined : (((90 - clockwise) % 360) + 360) % 360;
 }
 
-/** The kind of a landmark and its own kind, first match decides: a fountain that is an artwork is a fountain */
+/** The first match decides: a fountain that is an artwork is a fountain */
 function landmarkKind(tags: Record<string, string>): { kind: LandmarkKind; type?: string } | undefined {
   const manMade = tags.man_made;
   if (tags.amenity === "fountain") {

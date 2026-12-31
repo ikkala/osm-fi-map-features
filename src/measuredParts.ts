@@ -1,44 +1,25 @@
-// Buildings whose outline holds parts of clearly different heights in a city's 3D building parts (roofTops.ts), such
-// as a hall, a low link and a tower drawn as one outline, become outlines with parts: the measured parts within the
-// outline, those of about one height that touch merged, each of their own height; what of a part narrower than
-// NARROW_M lies beside a lower one goes to that one, rather than stand over it as a thin wall; what of the outline no
-// part covers goes, along a part within SLIVER_M of it, to that part, the lowest first, and the rest to the part
-// nearest it, and so do its entrances. An outline a way crosses (into a garage, through a passage, in a tunnel under
-// or beside it) is left as it is: its parts would stand in the way's room or block it. So is one whose storeys next to
-// none of it reaches: the parts are of what stood there before it.
 import clipping from "polygon-clipping";
 import { storeyHeight } from "./ages.ts";
 import { distanceToRing, distanceToSegment, grownRect, lineLength, pointInPolygon, polygonArea, RectGrid, rectsMeet, ringCentroid, ringEdges, type Point, type Polygon, type Rect, type Ring } from "./geometry.ts";
 import { bounds, type Building, type Road } from "./osm.ts";
-import { measurable, MIN_SHARE, partGrid, type MeasuredPart } from "./roofTops.ts";
+import { measurable, MIN_FITTING_SHARE, partGrid, type MeasuredPart } from "./roofTops.ts";
 import { inTunnel } from "./profile.ts";
 
-/** A piece of a measured part within an outline smaller than this (m²) is left out, and a part made smaller too */
 const MIN_PIECE_M2 = 10;
 const MIN_PART_M2 = 1;
-/** The measured parts must cover this share of the outline */
 const MIN_COVER = 0.8;
-/** Pieces whose tops are this far apart (m) make parts */
-const SPLIT_M = 4;
-/** Pieces whose tops are within this (m) of the next lower one's are of one height */
-const SAME_M = 1.5;
-/** A top lower than this (m) is no building's */
+const SPLIT_HEIGHT_M = 4;
+const SAME_HEIGHT_M = 1.5;
 const MIN_TOP_M = 2;
-/** A top lower than this (m) a storey is far from the building's: lower than storeys are, as mapped ones may count an attic's */
-const FAR_STOREY_M = 2;
-/** A tunnel this near (m) beside its width is under the outline: its room reaches out so far */
+/** Low, as mapped storeys may count an attic's. Tops lower still are of what stood there before the building */
+const LENIENT_MIN_STOREY_M = 2;
+/** A tunnel's room reaches this far out of its width */
 const TUNNEL_ROOM_M = 1;
-/** The parts are indexed in square cells this big (m) */
 const CELL_M = 50;
-/**
- * What no part covers this near a part (m), touching it, is that part's: measured parts a little inside the outline
- * leave a sliver along it, which as a whole would go to one part, and a taller one's would stand as a thin wall in
- * front of a lower
- */
+/** Measured parts a little inside the outline leave a sliver along it */
 const SLIVER_M = 1;
-/** A part narrower than this (m), as a rectangle of its area and perimeter, would stand as a thin wall over a lower one */
+/** A narrower part, or a sliver, would stand as a thin wall over a lower one */
 const NARROW_M = 2.5;
-/** Polygons this near (m) touch */
 const TOUCH_M = 1e-6;
 
 type ClipPolygon = [number, number][][];
@@ -48,17 +29,16 @@ function clip(polygon: Polygon): ClipPolygon {
 }
 
 function polygons(multi: ClipPolygon[]): Polygon[] {
-  return multi.map(([outer, ...holes]): Polygon => ({ outer: open(outer), holes: holes.map(open) }));
+  return multi.map(([outer, ...holes]): Polygon => ({ outer: withoutClosingPoint(outer), holes: holes.map(withoutClosingPoint) }));
 }
 
-/** A ring without its closing point */
-function open(ring: Ring): Ring {
+function withoutClosingPoint(ring: Ring): Ring {
   const [first, last] = [ring[0], ring[ring.length - 1]];
   return ring.length > 1 && first[0] === last[0] && first[1] === last[1] ? ring.slice(0, -1) : ring;
 }
 
-/** The polygon and what is within reach of it: a rectangle round each of its edges, reaching past its ends */
-function around(polygon: ClipPolygon, reach: number): ClipPolygon[] {
+/** Their union is the polygon and what is within reach of it */
+function grownPieces(polygon: ClipPolygon, reach: number): ClipPolygon[] {
   const shapes: ClipPolygon[] = [polygon];
   for (const ring of polygon) {
     for (const [a, b] of ringEdges(ring)) {
@@ -86,12 +66,10 @@ function stripWidth(polygon: Polygon): number {
   return d > 0 ? (half - Math.sqrt(d)) / 2 : Math.sqrt(area);
 }
 
-/** Whether a point of the polygon's outer ring is on one of the others' rings */
 function touches(polygon: ClipPolygon, others: ClipPolygon[]): boolean {
   return polygon[0].some((point) => others.some((other) => other.some((ring) => distanceToRing(point, ring) < TOUCH_M)));
 }
 
-/** The value at the middle of the weights, the values sorted */
 function weightedMedian(items: { value: number; weight: number }[]): number {
   const sorted = [...items].sort((a, b) => a.value - b.value);
   const half = sorted.reduce((sum, item) => sum + item.weight, 0) / 2;
@@ -106,21 +84,14 @@ function weightedMedian(items: { value: number; weight: number }[]): number {
 }
 
 export interface MeasuredSplit {
-  /** Outlines that became outlines with parts */
   split: number;
-  /** Outlines left as they were as their shapes could not be cut (polygon-clipping failed on them) */
   failed: number;
-  /** Outlines split whose uncovered slivers could not be cut, which went whole to the part nearest them */
+  /** Of the split, those whose slivers could not be cut */
   slivers: number;
-  /** Their new parts, to be added to the buildings */
   parts: Building[];
 }
 
-/**
- * Splits the ordinary buildings standing on their base (roofTops.ts' measurable) whose outline the parts cover well
- * and whose pieces of them differ in height by more than SPLIT_M: each becomes an outline with parts, the parts
- * flat-roofed at their measured tops, with the outline's other attributes and storeys of its storeys' height.
- */
+/** An outline a way crosses is not split: its parts would stand in the way's room or block it */
 export function splitByMeasuredParts(buildings: Building[], parts: MeasuredPart[], roads: Road[] = []): MeasuredSplit {
   const near = partsNear(parts);
   const crossedBy = waysCrossing(roads);
@@ -131,6 +102,7 @@ export function splitByMeasuredParts(buildings: Building[], parts: MeasuredPart[
     }
     let made: Building[] | undefined;
     const pieces = near(bounds(b.polygon.outer));
+    // polygon-clipping throws on some shapes
     try {
       made = split(b, b.base, pieces, true);
     } catch {
@@ -143,7 +115,7 @@ export function splitByMeasuredParts(buildings: Building[], parts: MeasuredPart[
     }
     if (made) {
       b.hasParts = true;
-      giveEntrances(b, made);
+      moveEntrancesToParts(b, made);
       result.split++;
       for (const part of made) {
         result.parts.push(part);
@@ -153,18 +125,16 @@ export function splitByMeasuredParts(buildings: Building[], parts: MeasuredPart[
   return result;
 }
 
-/** Whether segments ab and cd cross */
-function crossing(a: Point, b: Point, c: Point, d: Point): boolean {
+function segmentsCross(a: Point, b: Point, c: Point, d: Point): boolean {
   const side = (p: Point, q: Point, r: Point) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
   return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
 }
 
-/** Whether segments ab and cd come within reach of each other (they do not cross) */
+/** For segments that do not cross */
 function segmentsWithin(a: Point, b: Point, c: Point, d: Point, reach: number): boolean {
   return Math.min(distanceToSegment(a, c, d), distanceToSegment(b, c, d), distanceToSegment(c, a, b), distanceToSegment(d, a, b)) <= reach;
 }
 
-/** Whether one of the ways runs into a polygon: a point of it inside, a stretch crossing its rings, or a tunnel within its room of them */
 function waysCrossing(roads: Road[]): (polygon: Polygon) => boolean {
   const index = new RectGrid<{ segment: Point[]; reach: number }>(CELL_M);
   for (const road of roads) {
@@ -184,7 +154,7 @@ function waysCrossing(roads: Road[]): (polygon: Polygon) => boolean {
       for (const ring of rings) {
         for (let i = 0; i < ring.length; i++) {
           const [c, d] = [ring[i], ring[(i + 1) % ring.length]];
-          if (crossing(a, b, c, d) || (reach > 0 && segmentsWithin(a, b, c, d, reach))) {
+          if (segmentsCross(a, b, c, d) || (reach > 0 && segmentsWithin(a, b, c, d, reach))) {
             return true;
           }
         }
@@ -194,7 +164,6 @@ function waysCrossing(roads: Road[]): (polygon: Polygon) => boolean {
   };
 }
 
-/** The parts whose boxes overlap a box */
 function partsNear(parts: MeasuredPart[]): (box: Rect) => MeasuredPart[] {
   const cells = partGrid(parts);
   return (box) => {
@@ -203,18 +172,16 @@ function partsNear(parts: MeasuredPart[]): (box: Rect) => MeasuredPart[] {
   };
 }
 
-/** Pieces of about one height: their polygons, and their tops by area */
+/** Pieces of about one height */
 interface Group {
   polygons: ClipPolygon[];
+  /** Weighted by area */
   tops: { value: number; weight: number }[];
 }
 
-/**
- * Gives the group what of the area lies within reach of it and touches it, or what of it touches: a sliver beyond
- * another group's piece is that one's. Returns the rest.
- */
+/** Returns the rest. Only what touches the group is given: a sliver beyond another group's piece is that one's */
 function giveNear(group: Group, area: ClipPolygon[], reach: number): ClipPolygon[] {
-  const [first, ...others] = group.polygons.flatMap((polygon) => around(polygon, reach));
+  const [first, ...others] = group.polygons.flatMap((polygon) => grownPieces(polygon, reach));
   if (area.length === 0 || first === undefined) {
     return area;
   }
@@ -234,12 +201,8 @@ function giveNear(group: Group, area: ClipPolygon[], reach: number): ClipPolygon
   return taken.length > 0 ? clipping.difference(area, ...taken) : area;
 }
 
-/**
- * What of a group's polygons narrower than NARROW_M lies beside a lower group goes to it, the lowest first, and so
- * does what is left of one that touches lower groups only, out of reach in a wedge; beside a higher one, it stays: a
- * ledge, not a wall
- */
-function lowerNarrow(groups: Group[]): void {
+/** The groups from the lowest. What is narrow beside a higher group stays: a ledge, not a wall */
+function giveNarrowToLower(groups: Group[]): void {
   for (const [i, group] of groups.entries()) {
     const [first, ...others] = group.polygons;
     const merged = i > 0 && first ? clipping.union(first, ...others) : [];
@@ -265,11 +228,7 @@ function lowerNarrow(groups: Group[]): void {
   }
 }
 
-/**
- * The building's parts by the measured parts' heights, or undefined where it is not to be split; without slivers,
- * what no piece covers goes whole to the group nearest it
- */
-function split(b: Building, base: number, parts: MeasuredPart[], slivers: boolean): Building[] | undefined {
+function split(b: Building, base: number, parts: MeasuredPart[], cutSlivers: boolean): Building[] | undefined {
   const outline = clip(b.polygon);
   const outlineArea = polygonArea(b.polygon);
   const pieces: { polygon: Polygon; top: number; area: number }[] = [];
@@ -288,34 +247,32 @@ function split(b: Building, base: number, parts: MeasuredPart[], slivers: boolea
     return undefined;
   }
   const tops = pieces.map((p) => p.top);
-  if (Math.max(...tops) - Math.min(...tops) <= SPLIT_M) {
+  if (Math.max(...tops) - Math.min(...tops) <= SPLIT_HEIGHT_M) {
     return undefined;
   }
-  const reaching = pieces.filter((p) => p.top >= (b.levels ?? 0) * FAR_STOREY_M);
-  if (reaching.reduce((sum, p) => sum + p.area, 0) < MIN_SHARE * outlineArea) {
+  const reaching = pieces.filter((p) => p.top >= (b.levels ?? 0) * LENIENT_MIN_STOREY_M);
+  if (reaching.reduce((sum, p) => sum + p.area, 0) < MIN_FITTING_SHARE * outlineArea) {
     return undefined;
   }
-  // the pieces in groups of one height, from the lowest
   pieces.sort((p, q) => p.top - q.top);
   const all: Group[] = [];
   for (const piece of pieces) {
     const last = all[all.length - 1];
-    if (last && piece.top - last.tops[last.tops.length - 1].value <= SAME_M) {
+    if (last && piece.top - last.tops[last.tops.length - 1].value <= SAME_HEIGHT_M) {
       last.polygons.push(clip(piece.polygon));
       last.tops.push({ value: piece.top, weight: piece.area });
     } else {
       all.push({ polygons: [clip(piece.polygon)], tops: [{ value: piece.top, weight: piece.area }] });
     }
   }
-  lowerNarrow(all);
+  giveNarrowToLower(all);
   const groups = all.filter((group) => group.polygons.length > 0);
   if (groups.length < 2) {
     return undefined;
   }
-  // what no piece covers goes to a group within SLIVER_M of it, the lowest first, and the rest to the group nearest it
   const covered = clipping.union(clip(pieces[0].polygon), ...pieces.slice(1).map((p) => clip(p.polygon)));
   let uncovered = clipping.difference(outline, covered);
-  for (const group of slivers ? groups : []) {
+  for (const group of cutSlivers ? groups : []) {
     uncovered = giveNear(group, uncovered, SLIVER_M);
   }
   for (const rest of polygons(uncovered)) {
@@ -324,7 +281,7 @@ function split(b: Building, base: number, parts: MeasuredPart[], slivers: boolea
     let distance = Infinity;
     for (const group of groups) {
       for (const [outer] of group.polygons) {
-        const d = distanceToRing(centre, open(outer));
+        const d = distanceToRing(centre, withoutClosingPoint(outer));
         if (d < distance) {
           [nearest, distance] = [group, d];
         }
@@ -346,11 +303,8 @@ function split(b: Building, base: number, parts: MeasuredPart[], slivers: boolea
   return made.length < 2 ? undefined : made;
 }
 
-/**
- * The outline's entrances go to the parts, each to the one whose outline is nearest it: an outline with parts is drawn
- * by them, its doors with them, and an entrance is on one building only
- */
-function giveEntrances(b: Building, parts: Building[]): void {
+/** An outline with parts is drawn by them, and its doors with them */
+function moveEntrancesToParts(b: Building, parts: Building[]): void {
   for (const entrance of b.entrances ?? []) {
     let best: Building | undefined;
     let nearest = Infinity;
@@ -368,7 +322,6 @@ function giveEntrances(b: Building, parts: Building[]): void {
   delete b.entrances;
 }
 
-/** A part of the building, flat-roofed at its height, with its other attributes */
 function partOf(b: Building, polygon: Polygon, height: number, k: number): Building {
   const part: Building = { ...b, osm: `${b.osm}:${k}`, part: true, hasParts: false, polygon, height };
   for (const key of ["roofShape", "roofGambrel", "roofHeight", "roofHeightEstimated", "roofAngle", "roofLevels", "heightEstimated", "heightByType", "heightFromLevels", "passages", "passageRooms", "entrances", "businesses", "name"] as const) {

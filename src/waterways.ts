@@ -1,8 +1,7 @@
-// Waterways and the water's surface. OSM draws rivers, canals and streams as lines the way they flow,
-// and their water as areas; the elevation model has the surface, unevenly where an area takes in its
-// banks. A still water gets one level, the median of its surface; a flowing one falls along the
+// OSM draws rivers, canals and streams as lines the way they flow, and their water as areas; the elevation model has the
+// surface, unevenly where an area takes in its banks. A still water gets one level; a flowing one falls along the
 // waterways in it, never rising downstream, and each point of it is as high as the waterway nearest it.
-import { deckAt } from "./bridges.ts";
+import { deckAt as valueAt } from "./bridges.ts";
 import { clipPolyline, distancesAlong, distanceToSegment, inRect, pointKey, polygonTest, pushTo, RectGrid, ringArea, type Point, type Polygon, type Rect } from "./geometry.ts";
 import { bounds, type Area, type GeoBox, type OverpassResponse } from "./osm.ts";
 import { inTunnel } from "./profile.ts";
@@ -11,15 +10,15 @@ import { tileName, tileRect, type Tile } from "./tiles.ts";
 
 export type WaterwayKind = "river" | "canal" | "stream";
 
-/** A waterway as OSM draws it, the way it flows */
 export interface WaterwayLine {
   osm: string;
   kind: WaterwayKind;
   name?: string;
-  /** In a culvert or tunnel */
+  /** Or a culvert */
   tunnel: boolean;
-  /** Dry most of the time (intermittent=yes) */
+  /** Most of the time (intermittent=yes) */
   dry?: boolean;
+  /** The way it flows */
   line: Point[];
 }
 
@@ -32,39 +31,34 @@ export interface Waterway {
   network: string;
   /** The way it flows */
   line: Point[];
-  /** The water's surface at each point (m above sea level) */
+  /** The water's surface at each point, meters above sea level */
   levels: number[];
-  /** How wide the water is across it at each point (m) */
+  /** Of the water across it at each point, in meters */
   widths: number[];
 }
 
 export interface WaterLevels {
   waterways: Waterway[];
-  /** The water's surface at a point (m east and north of the origin) in a water area that is set level, or undefined */
+  /** Undefined out of the water, and in water left uneven */
   levelAt(point: Point): number | undefined;
-  /** Water areas set level, set to fall along their waterways, and left as the elevation model has them */
+  /** How many water areas are level, fall along their waterways, and are left as the elevation model has them */
   still: number;
   flowing: number;
   uneven: number;
 }
 
-/** Waterways are followed in steps of this many meters */
 const STEP_M = 2;
 /**
- * A line coming out of a tunnel takes its level this far from the tunnel's mouth (m): nearer, the elevation model has
- * the walls and the building or embankment over the mouth rather than the water
+ * A line coming out of a tunnel starts at its level past the mouth: nearer, the elevation model has the walls and the
+ * embankment over the mouth rather than the water
  */
 const TUNNEL_MOUTH_M = 6;
-/** A still water whose surface spreads more than this over its middle half (m, 25th to 75th percentile) is left as it is: a slope, not banks */
+/** A surface that spreads more than this over its middle half is a slope, not a still water with banks */
 const MAX_STILL_SPREAD_M = 0.5;
-/** A still water's surface is taken from at most about this many points */
-const LEVEL_SAMPLES = 20_000;
-/** A flowing water falls along its waterways when it has at least this many of their points */
+const MAX_LEVEL_SAMPLES = 20_000;
 const MIN_FLOW_SAMPLES = 3;
-/** Widths are measured this far to each side at most (m), in steps of a meter */
 const MAX_HALF_WIDTH_M = 150;
-/** A stretch is simplified to this many meters across, of level and of width */
-const TOLERANCE = { across: 0.5, level: 0.05, width: 2 };
+const TOLERANCE_M = { across: 0.5, level: 0.05, width: 2 };
 const GRID_CELL_M = 250;
 const MANY_HOLES = 16;
 const HOLE_CELL_M = 100;
@@ -73,7 +67,7 @@ export function waterwayQuery(box: GeoBox): string {
   return `[out:json][timeout:60][bbox:${[box.south, box.west, box.north, box.east].join(",")}];\nway[waterway~"^(river|canal|stream)$"];\nout geom;`;
 }
 
-/** The waterway lines of an Overpass response in meters around origin; areas tagged as waterways too are left out */
+/** Areas may be tagged as waterways too: they are left out */
 export function parseWaterways(elements: OverpassResponse["elements"], origin: GeoPoint): WaterwayLine[] {
   const projection = new LocalProjection(origin);
   const result: WaterwayLine[] = [];
@@ -99,26 +93,22 @@ interface Water {
   area: Area;
   box: Rect;
   inside: (point: Point) => boolean;
-  /** The still water's surface */
+  /** A still water's */
   level?: number;
-  /** The waterways' points in a flowing water, by place */
+  /** A flowing water's */
   samples?: RectGrid<Sample>;
 }
 
 interface Sample {
   point: Point;
-  /** The way the waterway flows there, a unit vector */
+  /** The way it flows there, a unit vector */
   along: Point;
-  /** The flowing waters the point is in */
   waters: Water[];
   level: number;
   width: number;
 }
 
-/**
- * Sets the levels of the water areas from heightAt (m above sea level at a point) and follows the
- * waterways through them. Lines in tunnels, and dry ones, join waterways but have no water of their own.
- */
+/** Lines in tunnels, and dry ones, join waterways but have no water of their own */
 export function setWaterLevels(areas: Area[], lines: WaterwayLine[], heightAt: (e: number, n: number) => number | undefined): WaterLevels {
   const waters: Water[] = areas
     .filter((a) => a.kind === "water")
@@ -140,7 +130,6 @@ export function setWaterLevels(areas: Area[], lines: WaterwayLine[], heightAt: (
     }
   }
 
-  // each line's points in the water, levelled to fall downstream
   const tunnelEnds = new Set(lines.filter(inTunnel).map((line) => pointKey(line.line[line.line.length - 1])));
   const runs = new Map<WaterwayLine, { point: Point; along: Point; waters: Water[]; height: number }[]>();
   for (const line of lines) {
@@ -152,7 +141,6 @@ export function setWaterLevels(areas: Area[], lines: WaterwayLine[], heightAt: (
     let atMouth = 0;
     for (const { point, along } of resample(line.line, STEP_M)) {
       const at = watersAt(point);
-      // in a still water the surface is its level; elsewhere the elevation model's
       const still = at.flatMap((w) => (!w.area.flowing && w.level !== undefined ? [w.level] : []));
       const height = still.length > 0 ? Math.min(...still) : heightAt(point[0], point[1]);
       if (at.length > 0 && height !== undefined) {
@@ -162,10 +150,9 @@ export function setWaterLevels(areas: Area[], lines: WaterwayLine[], heightAt: (
         }
       }
     }
-    // the points at a tunnel's mouth as high as the first past it
-    const past = points[atMouth]?.height;
-    for (let i = 0; i < atMouth && past !== undefined; i++) {
-      points[i].height = past;
+    const heightPastMouth = points[atMouth]?.height;
+    for (let i = 0; i < atMouth && heightPastMouth !== undefined; i++) {
+      points[i].height = heightPastMouth;
     }
     runs.set(line, points);
   }
@@ -175,7 +162,6 @@ export function setWaterLevels(areas: Area[], lines: WaterwayLine[], heightAt: (
   }
   capAtJunctions(lines, levels);
 
-  // the flowing waters with waterways in them fall along them
   const samplesOf = new Map<WaterwayLine, Sample[]>();
   for (const [line, points] of runs) {
     const lineLevels = levels.get(line) ?? [];
@@ -208,7 +194,6 @@ export function setWaterLevels(areas: Area[], lines: WaterwayLine[], heightAt: (
   const waterways: Waterway[] = [];
   for (const line of lines) {
     const points = samplesOf.get(line) ?? [];
-    // stretches of points one step apart
     let start = 0;
     for (let i = 1; i <= points.length; i++) {
       const gap = i === points.length || Math.hypot(points[i].point[0] - points[i - 1].point[0], points[i].point[1] - points[i - 1].point[1]) > STEP_M * 1.5;
@@ -246,7 +231,7 @@ export function setWaterLevels(areas: Area[], lines: WaterwayLine[], heightAt: (
   return { waterways, levelAt, still, flowing, uneven: waters.length - flowing - still };
 }
 
-/** polygonTest for a lake of many islands: a point is tested only against the islands whose box holds it */
+/** polygonTest, fast for a lake of many islands too */
 export function insideTest(polygon: Polygon): (point: Point) => boolean {
   if (polygon.holes.length < MANY_HOLES) {
     return polygonTest(polygon);
@@ -261,10 +246,10 @@ export function insideTest(polygon: Polygon): (point: Point) => boolean {
     outer(p) && !holes.at(p).some(({ box, inside }) => inRect(p, box) && inside(p));
 }
 
-/** The median and spread (25th to 75th percentile) of heightAt inside a water area, or undefined off the elevation model */
+/** Undefined off the elevation model */
 function surfaceOf(water: Water, heightAt: (e: number, n: number) => number | undefined): { median: number; spread: number } | undefined {
   const { box } = water;
-  const step = Math.max(STEP_M, Math.sqrt(Math.abs(ringArea(water.area.polygon.outer)) / LEVEL_SAMPLES));
+  const step = Math.max(STEP_M, Math.sqrt(Math.abs(ringArea(water.area.polygon.outer)) / MAX_LEVEL_SAMPLES));
   const heights: number[] = [];
   for (let x = box.minX + step / 2; x < box.maxX; x += step) {
     for (let y = box.minY + step / 2; y < box.maxY; y += step) {
@@ -284,7 +269,6 @@ function surfaceOf(water: Water, heightAt: (e: number, n: number) => number | un
   return { median: at(0.5), spread: at(0.75) - at(0.25) };
 }
 
-/** Points along a line about `step` apart, its own points among them, with the way it goes there */
 function resample(line: Point[], step: number): { point: Point; along: Point }[] {
   const result: { point: Point; along: Point }[] = [];
   for (let i = 0; i + 1 < line.length; i++) {
@@ -326,14 +310,13 @@ export function nonIncreasing(values: number[]): number[] {
   return pools.flatMap((pool) => pool.map(() => median(pool)));
 }
 
-/** Lowers each line's levels to where the lines flowing into its start end, through tunnels too */
+/** No line starts higher than the lines flowing into it end, through tunnels too */
 function capAtJunctions(lines: WaterwayLine[], levels: Map<WaterwayLine, number[]>): void {
   const endingAt = new Map<string, WaterwayLine[]>();
   for (const line of lines) {
     const key = pointKey(line.line[line.line.length - 1]);
     pushTo(endingAt, key, line);
   }
-  // the level a line leaves its end at: its last one, or what it was capped at when it has none
   const caps = new Map<WaterwayLine, number>();
   const endLevel = (line: WaterwayLine) => {
     const own = levels.get(line) ?? [];
@@ -366,7 +349,6 @@ function capAtJunctions(lines: WaterwayLine[], levels: Map<WaterwayLine, number[
   }
 }
 
-/** Meters of water across a point, to each side of the way it flows */
 function widthAcross(point: Point, along: Point, inWater: (p: Point) => boolean): number {
   const side = (sign: number) => {
     for (let t = 1; t <= MAX_HALF_WIDTH_M; t++) {
@@ -379,7 +361,6 @@ function widthAcross(point: Point, along: Point, inWater: (p: Point) => boolean)
   return side(1) + side(-1);
 }
 
-/** Each line's network: the lowest id of the lines that share a point with it, of its kind's group */
 function networksOf(lines: WaterwayLine[]): Map<WaterwayLine, string> {
   const parent = new Map<WaterwayLine, WaterwayLine>();
   const root = (line: WaterwayLine): WaterwayLine => {
@@ -419,7 +400,6 @@ function networksOf(lines: WaterwayLine[]): Map<WaterwayLine, string> {
 
 const SAMPLE_CELL_M = 25;
 
-/** The sample nearest to a point, looked for in widening squares */
 function nearestSample(samples: RectGrid<Sample>, point: Point): Sample | undefined {
   for (let reach = SAMPLE_CELL_M; reach <= 64 * SAMPLE_CELL_M; reach *= 2) {
     let best: Sample | undefined;
@@ -439,7 +419,7 @@ function nearestSample(samples: RectGrid<Sample>, point: Point): Sample | undefi
   return undefined;
 }
 
-/** The points of a stretch to keep: each left out is within TOLERANCE of the straight line, level and width between those kept */
+/** The indices of the points to keep */
 function simplifyStretch(points: Point[], levels: number[], widths: number[]): number[] {
   const along = distancesAlong(points);
   const keep = new Set([0, points.length - 1]);
@@ -449,9 +429,9 @@ function simplifyStretch(points: Point[], levels: number[], widths: number[]): n
     for (let i = a + 1; i < b; i++) {
       const t = along[b] > along[a] ? (along[i] - along[a]) / (along[b] - along[a]) : 0;
       const error = Math.max(
-        distanceToSegment(points[i], points[a], points[b]) / TOLERANCE.across,
-        Math.abs(levels[i] - (levels[a] + (levels[b] - levels[a]) * t)) / TOLERANCE.level,
-        Math.abs(widths[i] - (widths[a] + (widths[b] - widths[a]) * t)) / TOLERANCE.width,
+        distanceToSegment(points[i], points[a], points[b]) / TOLERANCE_M.across,
+        Math.abs(levels[i] - (levels[a] + (levels[b] - levels[a]) * t)) / TOLERANCE_M.level,
+        Math.abs(widths[i] - (widths[a] + (widths[b] - widths[a]) * t)) / TOLERANCE_M.width,
       );
       if (error > worstError) {
         worst = i;
@@ -472,7 +452,6 @@ function round(value: number, per: number): number {
   return Math.round(value * per) / per;
 }
 
-/** Puts each waterway's pieces into the tiles they cross, levels and widths along them */
 export function cutWaterways(tiles: Map<string, Tile>, waterways: Waterway[], size: number): void {
   for (const tile of tiles.values()) {
     tile.waterways = [];
@@ -489,8 +468,8 @@ export function cutWaterways(tiles: Map<string, Tile>, waterways: Waterway[], si
           tile.waterways?.push({
             ...waterway,
             line: piece,
-            levels: piece.map((p) => round(deckAt(waterway.line, waterway.levels, p), 100)),
-            widths: piece.map((p) => round(deckAt(waterway.line, waterway.widths, p), 10)),
+            levels: piece.map((p) => round(valueAt(waterway.line, waterway.levels, p), 100)),
+            widths: piece.map((p) => round(valueAt(waterway.line, waterway.widths, p), 10)),
           });
         }
       }

@@ -1,9 +1,5 @@
-// Daily walking, cycling and motor traffic along roads: the map's estimates pulled towards a user's counts
-// at points, combined at use time rather than built into the map. The flows are a Derivative Database under
-// the ODbL (see the README's Licences); the counts stay a database of their own.
-//
-// Each count matches the nearest road of its mode; the count/estimate ratio spreads, fading, along the counted
-// road (same id or name, or walkways in line with it) and less onto other roads.
+// The map's estimates are pulled towards a user's counts at use time rather than built into the map: the flows are a
+// Derivative Database under the ODbL (see the README's Licences), the counts stay a database of their own.
 import { FINNISH_DEFAULTS_MEASURED_IN_TAMPERE } from "./measuredDefaults.ts";
 import { type Road } from "./osm.ts";
 import { pushTo, type Point } from "./geometry.ts";
@@ -13,7 +9,6 @@ import { falloff } from "./footfall.ts";
 
 export type FlowMode = "walking" | "cycling" | "driving";
 
-/** The parts of a map Road the flows use */
 export type FlowRoad = Pick<Road, "kind" | "line"> &
   Partial<Pick<Road, "osm" | "name" | "footfall" | "cycling" | "motorVehicle" | "service" | "sidewalks" | "tunnel" | "atGrade" | "passage" | "floor" | "lid">>;
 
@@ -27,8 +22,9 @@ export interface FlowCount {
   whole: boolean;
 }
 
-/** One road's flows, by its index in the roads given; unset where no one goes that way */
+/** People or vehicles a day at each point of the road's line; unset where no one goes that way */
 export interface RoadFlows {
+  /** Among the roads given */
   index: number;
   footfall?: number[];
   cycling?: number[];
@@ -36,40 +32,34 @@ export interface RoadFlows {
 }
 
 interface ModeSettings {
-  /** The road's field with the map's estimate; driving is estimated by kind */
-  field?: "footfall" | "cycling";
-  out: "footfall" | "cycling" | "motor";
-  reach: number;
-  otherReach: number;
-  other: number;
-  weight: number;
+  estimateField?: "footfall" | "cycling";
+  flowField: "footfall" | "cycling" | "motor";
+  sameRoadReachM: number;
+  otherRoadReachM: number;
+  otherRoadPull: number;
+  estimateWeight: number;
 }
 
 const MODES: FlowMode[] = ["walking", "cycling", "driving"];
-/** Per mode: a count's reach (m) along its road and onto others, the pull on others, and the estimate's weight against counts */
 const SETTINGS: Record<FlowMode, ModeSettings> = {
-  walking: { field: "footfall", out: "footfall", reach: 80, otherReach: 80, other: 0.3, weight: 0.1 },
-  cycling: { field: "cycling", out: "cycling", reach: 80, otherReach: 80, other: 0.3, weight: 0.1 },
-  driving: { out: "motor", reach: 250, otherReach: 60, other: 0.2, weight: 0.05 },
+  walking: { estimateField: "footfall", flowField: "footfall", sameRoadReachM: 80, otherRoadReachM: 80, otherRoadPull: 0.3, estimateWeight: 0.1 },
+  cycling: { estimateField: "cycling", flowField: "cycling", sameRoadReachM: 80, otherRoadReachM: 80, otherRoadPull: 0.3, estimateWeight: 0.1 },
+  driving: { flowField: "motor", sameRoadReachM: 250, otherRoadReachM: 60, otherRoadPull: 0.2, estimateWeight: 0.05 },
 };
-/** Counts this far (m) from a road can pull it */
+/** Counts this far from a road can pull it */
 export const FLOW_REACH_M = 250;
-/** A count is on a road this close to it (m) */
 const MATCH_M = 25;
-/** A walkway goes on from the counted one when it is within this (m) of the counted segment's line */
 const IN_LINE_M = 6;
 
-/** Service roads by service=* */
-const SERVICE_TRAFFIC: Record<string, number> = { parking_aisle: 30, driveway: 15, alley: 30, "drive-through": 40 };
-/** Who may drive (motorVehicle): none, or only some (FEW_ALLOWED_SHARE) */
+const DAILY_VEHICLES_BY_SERVICE: Record<string, number> = { parking_aisle: 30, driveway: 15, alley: 30, "drive-through": 40 };
 const NOT_ALLOWED = new Set(["no", "private", "agricultural", "forestry", "emergency", "psv", "bus"]);
 const FEW_ALLOWED = new Set(["destination", "delivery", "customers", "permit"]);
 const FEW_ALLOWED_SHARE = 0.2;
 
-/** A road's motor vehicles a day by kind and access; 0 where cars may not drive and in undrawn tunnels */
+/** Vehicles a day; 0 where cars may not drive and in tunnels neither on a floor nor under a lid */
 export function estimateMotorTraffic(road: FlowRoad): number {
   const byKind = FINNISH_DEFAULTS_MEASURED_IN_TAMPERE.vehiclesByRoadKind;
-  const base = road.kind === "service" && road.service !== undefined ? (SERVICE_TRAFFIC[road.service] ?? byKind.service) : (byKind[road.kind] ?? 0);
+  const base = road.kind === "service" && road.service !== undefined ? (DAILY_VEHICLES_BY_SERVICE[road.service] ?? byKind.service) : (byKind[road.kind] ?? 0);
   const hidden = inTunnel(road) && road.floor === undefined && road.lid === undefined;
   if (hidden || (road.motorVehicle !== undefined && NOT_ALLOWED.has(road.motorVehicle))) {
     return 0;
@@ -77,14 +67,12 @@ export function estimateMotorTraffic(road: FlowRoad): number {
   return road.motorVehicle !== undefined && FEW_ALLOWED.has(road.motorVehicle) ? base * FEW_ALLOWED_SHARE : base;
 }
 
-/** Whether only some may drive on a road (motorVehicle destination, delivery, ...) */
 function restricted(road: FlowRoad): boolean {
   return road.motorVehicle !== undefined && FEW_ALLOWED.has(road.motorVehicle);
 }
 
-/** A road's estimate of a mode at each point of its line, or undefined where no one goes that way */
 function estimates(road: FlowRoad, mode: FlowMode): number[] | undefined {
-  const fieldName = SETTINGS[mode].field;
+  const fieldName = SETTINGS[mode].estimateField;
   if (fieldName) {
     return road[fieldName];
   }
@@ -102,7 +90,6 @@ interface Match {
 
 type Grid = Map<string, { road: FlowRoad; values: number[]; k: number }[]>;
 
-/** The roads' segments of a mode in cells of MATCH_M, to find the nearest to a count */
 function segmentGrid(roads: FlowRoad[], mode: FlowMode): Grid {
   const cells: Grid = new Map();
   for (const road of roads) {
@@ -122,7 +109,6 @@ function segmentGrid(roads: FlowRoad[], mode: FlowMode): Grid {
   return cells;
 }
 
-/** The nearest road segment to a point within MATCH_M, and the estimate there */
 function nearestRoad(cells: Grid, [e, n]: Point): Match | undefined {
   let best: Match | undefined;
   let bestDistance = MATCH_M;
@@ -146,8 +132,7 @@ function nearestRoad(cells: Grid, [e, n]: Point): Match | undefined {
   return best;
 }
 
-/** Whether the road at p is the counted one or goes on from it */
-function goesOn(r: Match, road: FlowRoad, p: Point, mode: FlowMode): boolean {
+function sameOrInLine(r: Match, road: FlowRoad, p: Point, mode: FlowMode): boolean {
   if ((r.road.osm !== undefined && r.road.osm === road.osm) || (r.road.name !== undefined && r.road.name === road.name)) {
     return true;
   }
@@ -177,7 +162,6 @@ export function pullFlows(roads: FlowRoad[], others: FlowRoad[], counts: FlowCou
     if (!match || (count.mode === "driving" && restricted(match.road))) {
       continue;
     }
-    // a count on one sidewalk of a street is about half the street's
     const street = !WALKWAYS.has(match.road.kind) && match.road.kind !== "living_street";
     const sides = match.road.sidewalks === "left" || match.road.sidewalks === "right" ? 1 : 2;
     const daily = count.mode !== "driving" && street && !count.whole ? count.daily * sides : count.daily;
@@ -194,24 +178,23 @@ export function pullFlows(roads: FlowRoad[], others: FlowRoad[], counts: FlowCou
         continue;
       }
       if (mode === "driving" && restricted(road)) {
-        // counts around do not pull a restricted road
-        result[settings.out] = values.map((value) => Math.round(value));
+        result[settings.flowField] = values.map((value) => Math.round(value));
         continue;
       }
-      const farthest = Math.max(settings.reach, settings.otherReach);
-      result[settings.out] = values.map((value, i) => {
+      const farthest = Math.max(settings.sameRoadReachM, settings.otherRoadReachM);
+      result[settings.flowField] = values.map((value, i) => {
         const p = road.line[i];
         let pull = 0;
-        let weight = settings.weight;
+        let weight = settings.estimateWeight;
         for (const r of residuals[mode]) {
           const distance = Math.hypot(r.at[0] - p[0], r.at[1] - p[1]);
           if (distance >= farthest) {
             continue;
           }
-          const same = goesOn(r, road, p, mode);
-          const reach = same ? settings.reach : settings.otherReach;
+          const same = sameOrInLine(r, road, p, mode);
+          const reach = same ? settings.sameRoadReachM : settings.otherRoadReachM;
           if (distance < reach) {
-            const w = falloff(distance, reach) * (same ? 1 : settings.other);
+            const w = falloff(distance, reach) * (same ? 1 : settings.otherRoadPull);
             pull += w * r.log;
             weight += w;
           }

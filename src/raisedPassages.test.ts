@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Building } from "./osm.ts";
 import { openPassages } from "./passages.ts";
-import { matchOpeningsToRooms, passagesUpSlopes, raisePassages } from "./raisedPassages.ts";
+import { matchOpeningsToRooms, raisePassagesUpSlopes, raisePassages } from "./raisedPassages.ts";
 
 function block(): Building {
   return {
@@ -40,34 +40,29 @@ test("a way on the ground through a building leaves its openings at the base", (
 
 test("a passage up a slope over the building's base opens its walls and has its room from the ground there up", () => {
   const building = block();
-  // the ground rises from the base, 84 m, at the west wall to 86 m at the east wall
   const heightAt = (e: number) => 84 + e / 6;
   openPassages([building], [{ line: [[-3, 0], [15, 0]], width: 2.5, height: 2.7 }]);
   openPassages([building], [{ line: [[0.2, -8], [0.2, 8]], width: 1, height: 0 }]);
   // the east wall's opening and the room
-  assert.equal(passagesUpSlopes([building], heightAt), 2);
+  assert.equal(raisePassagesUpSlopes([building], heightAt), 2);
   const grounds = (building.passages ?? []).map((o) => (o.ground === undefined ? undefined : Math.round(o.ground * 100) / 100));
-  // at the base: the west wall's opening, and those of the way across by it
   assert.deepEqual(grounds.filter((g) => g !== undefined), [86]);
   assert.equal(grounds.filter((g) => g === undefined).length, 3);
   assert.deepEqual((building.passageRooms ?? []).map((room) => room.ground), [86]);
-  // what has a ground keeps it
-  passagesUpSlopes([building], () => 90);
+  const higherGround = () => 90;
+  raisePassagesUpSlopes([building], higherGround);
   assert.equal(Math.round(Math.min(...(building.passages ?? []).map((o) => o.ground ?? 0))), 86);
   assert.deepEqual((building.passageRooms ?? []).map((room) => room.ground), [86]);
 });
 
 test("rooms meeting at an opening between two parts take the higher ceiling there, and the openings reach up to their rooms'", () => {
-  // two parts side by side on a slope down to the east, a way through both
   const part = (osm: string, west: number): Building => ({ ...block(), osm, part: true, polygon: { outer: [[west, -5], [west + 12, -5], [west + 12, 5], [west, 5]], holes: [] } });
   const [west, east] = [part("w1", 0), part("w2", 12)];
-  // 86 m at the west end to 84 at the east end
   const heightAt = (e: number) => 86 - e / 12;
   openPassages([west, east], [{ line: [[-3, 0], [27, 0]], width: 2.5, height: 3 }]);
-  passagesUpSlopes([west, east], heightAt);
+  raisePassagesUpSlopes([west, east], heightAt);
   const rooms = [west, east].flatMap((b) => b.passageRooms ?? []);
   assert.equal(rooms.length, 2);
-  // the ceilings follow the ground, 3 m over it, a section every few metres
   for (const room of rooms) {
     assert.equal(room.grounds?.length, room.sections.length);
     assert.ok(room.sections.length >= 5);
@@ -80,7 +75,6 @@ test("rooms meeting at an opening between two parts take the higher ceiling ther
     return (room.grounds?.[k] ?? 0) + room.height;
   };
   assert.ok(Math.abs(at(rooms[0], 12) - 88) < 1e-9 && Math.abs(at(rooms[1], 12) - 88) < 1e-9);
-  // every opening reaches its room's ceiling there from its own ground, which stays
   const ceilings = new Map([[0, 89], [12, 88], [24, 87]]);
   for (const b of [west, east]) {
     for (const o of b.passages ?? []) {
@@ -94,24 +88,22 @@ test("rooms meeting at an opening between two parts take the higher ceiling ther
 
 test("a room up a slope meets a level one beside its low end at its ceiling there, not at its highest", () => {
   const building = block();
-  // the ground rises 2 m along the way, from the base at its east end; a level walk beside its east end, at the base
   const heightAt = (e: number, n: number) => (n < -1 ? 84 : 86 - e / 6);
   openPassages([building], [
     { line: [[-3, 0], [15, 0]], width: 2, height: 3 },
     { line: [[8, -2], [15, -2]], width: 1.5, height: 3 },
   ]);
-  passagesUpSlopes([building], heightAt);
+  raisePassagesUpSlopes([building], heightAt);
   const [way, walk] = building.passageRooms ?? [];
   assert.ok(way.grounds && walk.grounds === undefined);
   const ceiling = (walk.ground ?? 84) + walk.height;
   assert.ok(ceiling > 87.5 && ceiling < 88, `the walk's ceiling at ${ceiling}`);
-  // the way's ceiling stays 3 m over its ground at its west end
   assert.ok(Math.abs((way.grounds[0] ?? 0) + way.height - 89) < 1e-9);
 });
 
 test("rooms side by side, one space, take the higher ceiling; rooms apart keep their own", () => {
   const building = block();
-  // a walk and steps beside it, half a metre apart, of different heights; and a way of its own farther off
+  // the first two are 0.4 m apart
   openPassages([building], [
     { line: [[-3, -2], [15, -2]], width: 2, height: 3 },
     { line: [[-3, 0.4], [6, 0.4]], width: 2, height: 2.5 },
@@ -124,19 +116,17 @@ test("rooms side by side, one space, take the higher ceiling; rooms apart keep t
 
 test("steps down out of a building leave its wall whole over the door at their foot", () => {
   const building = block();
-  // level at the base, 84 m, but for the bank outside the east wall, 4 m down
   const heightAt = (e: number) => (e > 11 ? 80 : 84);
   openPassages([building], [{ line: [[-3, 0], [15, 0]], width: 2, height: 3 }]);
-  passagesUpSlopes([building], heightAt);
+  raisePassagesUpSlopes([building], heightAt);
   const top = (e: number) => {
     const o = building.passages?.find((p) => Math.abs(p.from[0] - e) < 1e-6);
     return o && (o.ground ?? 84) + o.height;
   };
   assert.equal(top(0), 87);
   assert.equal(top(12), 83);
-  // a tunnel's opening goes under the base all the way up to it
-  const over = block();
-  openPassages([over], [{ line: [[-3, 0], [15, 0]], width: 2, height: 0 }]);
-  passagesUpSlopes([over], heightAt);
-  assert.ok(over.passages?.length === 2 && over.passages.every((o) => o.ground === undefined && o.height === 0));
+  const overTunnel = block();
+  openPassages([overTunnel], [{ line: [[-3, 0], [15, 0]], width: 2, height: 0 }]);
+  raisePassagesUpSlopes([overTunnel], heightAt);
+  assert.ok(overTunnel.passages?.length === 2 && overTunnel.passages.every((o) => o.ground === undefined && o.height === 0));
 });

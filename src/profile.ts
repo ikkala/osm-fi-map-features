@@ -1,15 +1,13 @@
-// A way's vertical profile: what its surface lies on, read once from what the stages set on it, for the programs that
-// draw the ways and those asking whether a way is on the ground. OSM's bridge and tunnel say what the way is, and stay
-// as OSM tags them; the profile says where the map has built it, from them and the facts the stages add (AsBuilt).
+// A way's `bridge` and `tunnel` stay as OSM tags them; its profile says where the map has built it, from them and AsBuilt.
 import type { Way } from "./ways.ts";
 
-/** Where the stages build a way otherwise than OSM's bridge and tunnel say */
+/** Where the map builds a way otherwise than OSM's bridge and tunnel say */
 export interface AsBuilt {
-  /** A stretch crossing a cut tunnel's lid, built as a bridge on it (cuts.ts) */
+  /** A stretch crossing a cut tunnel's lid, built as a bridge on it */
   overLid?: true;
-  /** A tunnel run at the ground under buildings (tunnels.ts) */
+  /** A tunnel run at the ground under buildings */
   atGrade?: true;
-  /** A tunnel or a covered way run through buildings in a passage (passages.ts) */
+  /** A tunnel or a covered way run through buildings in a passage */
   passage?: true;
 }
 
@@ -31,12 +29,10 @@ export interface Profile {
   heights?: number[];
 }
 
-/** Whether the map builds a way as a bridge: OSM's, or a stretch on a lid */
 export function isBridge(way: { bridge: boolean } & AsBuilt): boolean {
   return way.bridge || way.overLid === true;
 }
 
-/** Whether the map builds a way in a tunnel, under the ground or in a cut under a lid: OSM's, unless at the ground or in a passage */
 export function inTunnel(way: { tunnel?: boolean } & AsBuilt): boolean {
   return way.tunnel === true && way.atGrade === undefined && way.passage === undefined;
 }
@@ -57,19 +53,16 @@ export function profileOf(way: Way): Profile {
   return "bed" in way && way.bed ? { kind: "bed", heights: way.bed } : { kind: "ground" };
 }
 
-/** Whether a way lies on the ground or a track bed: in no tunnel or cut, and on no deck or approach */
 export function offStructures(way: Way): boolean {
   const { kind } = profileOf(way);
   return kind === "ground" || kind === "bed";
 }
 
-/** Whether a way is out of the tunnels and off the bridges' spans (on the ground, a bed, a cut or an approach) */
 export function outOfTunnelsAndSpans(way: Way): boolean {
   const { kind } = profileOf(way);
   return kind !== "bored" && kind !== "lid" && kind !== "deck" && kind !== "boardwalk";
 }
 
-/** Whether a way's surface is the ground's: on it, on a track bed smoothing it, or in a cut at it under a lid */
 export function onGround(kind: ProfileKind): boolean {
   return kind === "ground" || kind === "bed" || kind === "lid";
 }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { memoryCache } from "./cache.ts";
 import { growingCells } from "./cells.ts";
-import { fetchGround, groundOf, openGrounds, type Telling } from "./openGround.ts";
+import { fetchGround, groundOf, openGrounds, type GroundKindAt } from "./openGround.ts";
 import type { MapFeatures, Rail, Road } from "./osm.ts";
 import { tiff } from "./testing.ts";
 
@@ -13,9 +13,8 @@ function features(some: Partial<MapFeatures> = {}): MapFeatures {
   return { roads: [], rails: [], buildings: [], areas: [], trees: [], lamps: [], crossings: [], signals: [], gates: [], barriers: [], playEquipment: [], bridgeDecks: [], ...some };
 }
 
-/** Whether the ground grows at a point of tile 0, 0 of 100 m */
-function grows(telling: Telling, some: Partial<MapFeatures> = {}): (e: number, n: number) => boolean {
-  const ground = openGrounds(features(some), 100, telling)({ x: 0, y: 0 });
+function grows(kindAt: GroundKindAt, some: Partial<MapFeatures> = {}): (e: number, n: number) => boolean {
+  const ground = openGrounds(features(some), 100, kindAt)({ x: 0, y: 0 });
   assert.equal(ground.size, 50);
   assert.equal(ground.runs.reduce((sum, length) => sum + length, 0), 2500);
   const cells = growingCells(ground);
@@ -40,9 +39,9 @@ test("ground no cell near tells of is growing", () => {
 
 test("roofs, ways and areas tell nothing of the ground beside them", () => {
   const road = { osm: "w1", kind: "residential", width: 20, layer: 0, bridge: false, tunnel: false, line: [[-100, 50], [200, 50]] } satisfies Road;
-  const telling: Telling = (_, n) => (n > 40 && n < 60 ? HARD : n < 30 || n > 70 ? GROWING : 0);
-  assert.equal(grows(telling)(50, 62), false);
-  assert.equal(grows(telling, { roads: [road] })(50, 62), true);
+  const kindAt: GroundKindAt = (_, n) => (n > 40 && n < 60 ? HARD : n < 30 || n > 70 ? GROWING : 0);
+  assert.equal(grows(kindAt)(50, 62), false);
+  assert.equal(grows(kindAt, { roads: [road] })(50, 62), true);
 });
 
 test("beside railways it is hard, but not over one in a tunnel", () => {
@@ -52,7 +51,7 @@ test("beside railways it is hard, but not over one in a tunnel", () => {
   assert.equal(grows(() => GROWING, { rails: [{ ...rail, tunnel: true, layer: -1 }] })(50, 54), true);
 });
 
-test("a square of the photo is fetched once", async (t) => {
+test("a square of the photo is fetched once, what is to fetch logged first and nothing when all is cached", async (t) => {
   const asked: string[] = [];
   t.mock.method(globalThis, "fetch", async (url: string) => {
     asked.push(url);
@@ -62,12 +61,10 @@ test("a square of the photo is fetched once", async (t) => {
   const options = { apiKey: "key", cache: memoryCache(), refresh: false, log: (message: string) => logged.push(message) };
   const box = { minX: 2100, minY: 4100, maxX: 2200, maxY: 4200 };
   const first = await fetchGround([box], options);
-  assert.deepEqual([first.fetched, first.cached, first.telling(2150, 4150), first.telling(150, 4150)], [1, 0, HARD, 0]);
-  // what is to fetch told first, then each square as it is done
+  assert.deepEqual([first.fetched, first.cached, first.kindAt(2150, 4150), first.kindAt(150, 4150)], [1, 0, HARD, 0]);
   assert.deepEqual(logged, ["the ground of the orthophoto: 1 squares, 0 cached, 1 to fetch", "the ground of the orthophoto's square 1_2 fetched (1 of 1)"]);
   const again = await fetchGround([box], options);
-  assert.deepEqual([again.fetched, again.cached, again.telling(2150, 4150)], [0, 1, HARD]);
-  // nothing to fetch, nothing told
+  assert.deepEqual([again.fetched, again.cached, again.kindAt(2150, 4150)], [0, 1, HARD]);
   assert.equal(logged.length, 2);
   assert.equal(asked.length, 1);
   assert.match(asked[0], /SCALEFACTOR=0\.5.*E\(2000,4000\).*N\(4000,6000\)/);

@@ -1,6 +1,4 @@
-// Lighthouses, lights, beacons and buoys (man_made=lighthouse, seamark:type=*), with their lights' colours and
-// rhythms. A light's rhythm is its seamark:light:sequence when tagged, else worked out from its character (Fl, Q,
-// Iso, Oc, ...), group and period as the IALA abbreviations describe them.
+// A light's character (Fl, Q, Iso, Oc, ...), group and period are as the IALA abbreviations describe them.
 import type { Point } from "./geometry.ts";
 import { number } from "./osm.ts";
 
@@ -14,13 +12,13 @@ export interface LightSector {
 }
 
 export interface Light {
-  /** colour=* of the light in lower case (white, red, green, yellow, ...), the first of a list */
+  /** In lower case (white, red, green, yellow, ...), the first of a list */
   colour: string;
-  /** Seconds lit and dark in turn over its period, lit first: lit, dark, lit, dark, ...; empty: a fixed light */
+  /** Seconds lit and dark in turn over its period, lit first; empty: a fixed light */
   phases: number[];
-  /** Meters above the water, when OSM tells */
+  /** Meters above the water */
   height?: number;
-  /** A sectored light's colours by bearing; unset: the same all round */
+  /** Unset: the same colour all round */
   sectors?: LightSector[];
 }
 
@@ -36,11 +34,10 @@ export interface Seamark {
   category?: string;
   /** Meters east and north of the origin: the node, or the middle of the way */
   point: Point;
-  /** name=*, else seamark:name=* */
   name?: string;
-  /** The structure's height (height=*), m */
+  /** The structure's, in meters */
   height?: number;
-  /** A beacon's or buoy's colours in lower case, top first (seamark:<type>:colour) */
+  /** A beacon's or buoy's, in lower case, top first */
   colours?: string[];
   /** seamark:<type>:colour_pattern in lower case: horizontal | vertical | ... */
   pattern?: string;
@@ -53,20 +50,15 @@ export interface Seamark {
   building?: boolean;
 }
 
-/** Seconds a flash or a quick light's flash lasts, and between the flashes of a group */
-const FLASH_S = 0.5;
-const LONG_FLASH_S = 2;
-const GROUP_GAP_S = 1;
-/** An occulting light's eclipse, and between the eclipses of a group */
-const ECLIPSE_S = 1;
-/** Flashes a minute of quick, very quick and ultra quick lights */
-const QUICK_PER_MINUTE: Record<string, number> = { Q: 60, VQ: 120, UQ: 240 };
-/** The dark after an interrupted quick light's group, when its period does not tell */
-const INTERRUPTION_S = 4;
-/** Periods (s) of the characters whose period is not tagged */
-const DEFAULT_PERIODS: Record<string, number> = { Fl: 5, LFl: 8, Iso: 4, Oc: 5, Mo: 8 };
+const FLASH_SECONDS = 0.5;
+const LONG_FLASH_SECONDS = 2;
+const GROUP_GAP_SECONDS = 1;
+/** Also the light between the eclipses of a group */
+const ECLIPSE_SECONDS = 1;
+const QUICK_FLASHES_PER_MINUTE: Record<string, number> = { Q: 60, VQ: 120, UQ: 240 };
+const INTERRUPTION_SECONDS = 4;
+const DEFAULT_PERIOD_SECONDS: Record<string, number> = { Fl: 5, LFl: 8, Iso: 4, Oc: 5, Mo: 8 };
 
-/** The seamark of an element, or undefined when it is none of a lighthouse, a light, a beacon or a buoy */
 export function parseSeamark(tags: Record<string, string>, osm: string, point: Point): Seamark | undefined {
   const seamarkType = tags["seamark:type"]?.trim().toLowerCase();
   let kind: SeamarkKind | undefined;
@@ -106,7 +98,7 @@ export function parseSeamark(tags: Record<string, string>, osm: string, point: P
   };
 }
 
-/** The light of seamark:light:* (or of its numbered lights seamark:light:<n>:*), when it has a colour */
+/** From seamark:light:*, or from the numbered lights seamark:light:<n>:* */
 export function parseLight(tags: Record<string, string>): Light | undefined {
   const numbered = new Set<number>();
   for (const key of Object.keys(tags)) {
@@ -134,15 +126,15 @@ export function parseLight(tags: Record<string, string>): Light | undefined {
     colour: lights[0].colour,
     phases: lightPhases(tags[`${first}character`], number(tags[`${first}group`]), number(tags[`${first}period`]), tags[`${first}sequence`]),
     ...(height !== undefined && { height }),
-    // a light lit all round in one of its directions has no sectors
+    // where one of the lights is lit all round, there are no sectors
     ...(sectors.length === lights.length && { sectors }),
   };
 }
 
 /**
- * Seconds lit and dark in turn over a light's period, lit first; empty for a fixed light. A sequence such as
- * "0.2+(0.8)+0.2+(2.8)" (lit seconds, dark ones in brackets) wins; else the character (F, Fl, LFl, Q, VQ, UQ, IQ,
- * IVQ, IUQ, Iso, Oc, Mo, with "Al." and a group in brackets allowed) with its group and period.
+ * Light.phases. A sequence such as "0.2+(0.8)+0.2+(2.8)" (lit seconds, dark ones in brackets) wins; else the character
+ * (F, Fl, LFl, Q, VQ, UQ, IQ, IVQ, IUQ, Iso, Oc, Mo, with "Al." and a group in brackets allowed) with its group and its
+ * period in seconds.
  */
 export function lightPhases(character: string | undefined, group?: number, period?: number, sequence?: string): number[] {
   const fromSequence = sequence ? sequencePhases(sequence, period) : undefined;
@@ -154,38 +146,37 @@ export function lightPhases(character: string | undefined, group?: number, perio
   const flashes = Math.max(1, Math.round(match?.[2] ? Number(match[2]) : (group ?? 1)));
   const quick = /^(I?)(Q|VQ|UQ)$/.exec(code);
   if (quick) {
-    const half = 30 / QUICK_PER_MINUTE[quick[2]];
+    const half = 30 / QUICK_FLASHES_PER_MINUTE[quick[2]];
     const interrupted = quick[1] === "I" || flashes > 1 || period !== undefined;
     if (!interrupted) {
       return [half, half];
     }
     const lit = Array.from({ length: flashes }, () => [half, half]).flat();
-    const total = period ?? flashes * 2 * half + INTERRUPTION_S;
+    const total = period ?? flashes * 2 * half + INTERRUPTION_SECONDS;
     lit[lit.length - 1] = Math.max(half, total - (flashes * 2 - 1) * half);
     return lit;
   }
-  const length = period ?? DEFAULT_PERIODS[code];
+  const length = period ?? DEFAULT_PERIOD_SECONDS[code];
   if (code === "Iso" && length) {
     return [length / 2, length / 2];
   }
   if (code === "Oc" && length) {
-    // the long light, then the group's eclipses with short lights between them
-    const phases = [Math.max(ECLIPSE_S, length - (2 * flashes - 1) * ECLIPSE_S), ECLIPSE_S];
+    const phases = [Math.max(ECLIPSE_SECONDS, length - (2 * flashes - 1) * ECLIPSE_SECONDS), ECLIPSE_SECONDS];
     for (let i = 1; i < flashes; i++) {
-      phases.push(ECLIPSE_S, ECLIPSE_S);
+      phases.push(ECLIPSE_SECONDS, ECLIPSE_SECONDS);
     }
     return phases;
   }
   if ((code === "Fl" || code === "LFl" || code === "Mo") && length) {
-    const flash = code === "LFl" ? LONG_FLASH_S : FLASH_S;
-    const phases = Array.from({ length: flashes }, () => [flash, GROUP_GAP_S]).flat();
-    phases[phases.length - 1] = Math.max(GROUP_GAP_S, length - flashes * flash - (flashes - 1) * GROUP_GAP_S);
+    const flash = code === "LFl" ? LONG_FLASH_SECONDS : FLASH_SECONDS;
+    const phases = Array.from({ length: flashes }, () => [flash, GROUP_GAP_SECONDS]).flat();
+    phases[phases.length - 1] = Math.max(GROUP_GAP_SECONDS, length - flashes * flash - (flashes - 1) * GROUP_GAP_SECONDS);
     return phases;
   }
   return [];
 }
 
-/** Phases of a sequence, lit first, the last dark stretched to the period; undefined when it cannot be read */
+/** Undefined when the sequence cannot be read */
 function sequencePhases(sequence: string, period: number | undefined): number[] | undefined {
   const phases: number[] = [];
   let lit = true;
@@ -227,7 +218,6 @@ function sequencePhases(sequence: string, period: number | undefined): number[] 
   return phases.length === 2 && phases[1] === 0 ? [] : phases;
 }
 
-/** A tag's value trimmed and in lower case, undefined when empty */
 export function lower(value: string | undefined): string | undefined {
   const trimmed = value?.trim().toLowerCase();
   return trimmed || undefined;

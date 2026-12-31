@@ -107,7 +107,7 @@ whole map's tiles; `tile()` gives only those built.
 
 ## How the map is built
 
-How each feature is made from its tags, the registers and the elevation model is in its module's comments in `src/`,
+How each feature is made from its tags, the registers and the elevation model is in its module in `src/`,
 and what a tile's fields hold in the types (`src/osm.ts` and the modules it names). `src/osm.ts` parses the elements
 into features; `src/world.ts` has the stages that build the world from them, in the order `MapBuilder` runs them.
 Where to look:

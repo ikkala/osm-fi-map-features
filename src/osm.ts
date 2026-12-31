@@ -1,4 +1,3 @@
-// Fetches OpenStreetMap data from Overpass and turns it into map features in meters east / north of the origin.
 import type { BicycleParking } from "./bicycleParking.ts";
 import { FINNISH_DEFAULTS_MEASURED_IN_TAMPERE } from "./measuredDefaults.ts";
 import { createHash } from "node:crypto";
@@ -28,7 +27,7 @@ export interface GeoBox {
   east: number;
 }
 
-/** A way as OSM tags it: its `bridge` and `tunnel` are OSM's, where the stages built it otherwise its AsBuilt's facts */
+/** `bridge` and `tunnel` are as OSM tags them; AsBuilt tells where the map is built otherwise */
 export interface Road extends AsBuilt {
   /** OSM element, e.g. "w123" for way 123 */
   osm: string;
@@ -62,13 +61,13 @@ export interface Road extends AsBuilt {
   onLid?: boolean;
   /** Other tunnels and ramps to their portals: the floor (m above sea level) at every point of line, when known */
   floor?: number[];
-  /** In a map's tiles: what the way's surface lies on (profile.ts), its heights the field the kind names */
+  /** In a map's tiles: what the way's surface lies on, its heights in the field the kind names */
   profile?: ProfileKind;
-  /** People walking along the way per average day, both directions, at every point of line (see footfall.ts) */
+  /** People walking along the way per average day, both directions, at every point of line */
   footfall?: number[];
-  /** People cycling along the way on an average day of the year, as footfall (see footfall.ts) */
+  /** People cycling along the way on an average day of the year, as footfall */
   cycling?: number[];
-  /** Roads for vehicles: who may drive on it, from motor_vehicle=*, motorcar=*, vehicle=* or access=*, when OSM tells */
+  /** Roads for vehicles: who may drive on it, from motorcar=*, else motor_vehicle=*, vehicle=* or access=*, when OSM tells */
   motorVehicle?: string;
   /** service=* value of a service road, e.g. parking_aisle or driveway */
   service?: string;
@@ -78,13 +77,13 @@ export interface Road extends AsBuilt {
   lanes?: number;
   /** One-way roads for vehicles: on which side of the others, going along line, its lane only for buses is (bus:lanes=*, else psv:lanes=*), when OSM tells */
   busLane?: "left" | "right";
-  /** Tunnels: the room over the floor (m) where lower than its kind's, from maxheight=* (see tunnels.ts) */
+  /** Tunnels: the room over the floor (m) where lower than its kind's, from maxheight=* */
   room?: number;
   /** Roads for vehicles: whether buses may drive on it, from bus=* or psv=*, when OSM tells (e.g. designated on a bus lane closed to others) */
   bus?: string;
   /** Roads for vehicles: on which side of line, going along it, a bus bay lies beside the road (bus_bay=*), when OSM tells */
   busBay?: "left" | "right" | "both";
-  /** Roads for vehicles: where cars park on each side of line, going along it, when OSM tells (see parkingOf) */
+  /** Roads for vehicles: where cars park on each side of line, going along it, when OSM tells */
   parking?: { left?: ParkingSide; right?: ParkingSide };
   /** Steps: how many (step_count=*), and whether they climb along line or go down it (incline=*), when OSM tells */
   stepCount?: number;
@@ -94,13 +93,13 @@ export interface Road extends AsBuilt {
   /** Bridges: bridge:structure=* (beam, truss, arch, suspension, ...) and colour=*, when OSM tells */
   bridgeStructure?: string;
   bridgeColour?: string;
-  /** A boardwalk (bridge=boardwalk): planks laid on the ground, which its deck follows (see bridges.ts) */
+  /** A boardwalk (bridge=boardwalk): planks laid on the ground, which its deck follows */
   boardwalk?: boolean;
   /** The room over the way where it passes under a structure (maxheight:physical=*, else maxheight=*, m), when OSM tells */
   clearance?: number;
   /** Bridges: the room under the deck (min_height=*, m), when OSM tells */
   roomUnder?: number;
-  /** Lit at night (lit=* other than no or disused), which lamps along it light (see litLamps.ts) */
+  /** lit=* other than no or disused */
   lit?: true;
 }
 
@@ -136,7 +135,7 @@ export interface Rail extends AsBuilt {
   clearance?: number;
   /** Bridges: the room under the deck (min_height=*, m), when OSM tells */
   roomUnder?: number;
-  /** In a map's tiles: what the way's surface lies on (profile.ts), its heights the field the kind names */
+  /** In a map's tiles: what the way's surface lies on, its heights in the field the kind names */
   profile?: ProfileKind;
 }
 
@@ -152,13 +151,13 @@ export interface Building {
   height: number;
   /** The height is a guess (no height or levels in OSM), which better data may replace */
   heightEstimated?: boolean;
-  /** The estimated height comes from the building's type (HEIGHTS_BY_TYPE), which storeys would tell worse */
+  /** The estimated height comes from the building's type, which storeys would tell worse */
   heightByType?: boolean;
-  /** The height is counted from storeys (an old building's taller ones: ages.ts), which a measured one may replace */
+  /** The height is counted from storeys, which a measured one may replace */
   heightFromLevels?: boolean;
   /** Meters above the ground to the bottom (e.g. a part over a passage) */
   minHeight: number;
-  /** Meters above sea level that height and minHeight count from (see setBuildingBases); unset without elevations */
+  /** Meters above sea level that height and minHeight count from; unset without elevations */
   base?: number;
   /** Meters above sea level of the lowest ground along its outline and holes, which its walls reach down to */
   low?: number;
@@ -170,21 +169,21 @@ export interface Building {
   use?: BuildingUse;
   /** The year it was built, when known: start_date naming a year, or a building register's completion year that it allows */
   year?: number;
-  /** start_date as tagged (see startDates.ts), also when it names no single year ("C20", "1890s") */
+  /** start_date as tagged, also when it names no single year ("C20", "1890s") */
   startDate?: string;
-  /** How the walls' windows are drawn (see WindowStyle); no windows when unset */
+  /** No windows when unset */
   windows?: WindowStyle;
-  /** Tagged as no ordinary building (see isSpecial): a tower, a chimney, a church, a monument, ... */
+  /** Tagged as no ordinary building: a tower, a chimney, a church, a monument, ... */
   special?: boolean;
-  /** amenity=place_of_worship, which makes it special: a parish's block of flats may be one too (windows.ts) */
+  /** amenity=place_of_worship, which makes it special: a parish's block of flats may be one too */
   worship?: boolean;
-  /** A pitched roof (see RoofShape); no shape is a flat roof */
+  /** Flat when unset */
   roofShape?: RoofShape;
   /** OSM has no roof:shape: the shape is a guess, or flat by default */
   roofShapeEstimated?: boolean;
-  /** roof:shape=gambrel: gabled until its height is known, then drawn by its faces (taggedGambrels, gambrelRoofs.ts) */
+  /** roof:shape=gambrel: gabled until its height is known, then drawn by roofFaces */
   roofGambrel?: boolean;
-  /** roof:shape=round: gabled until its height is known, then drawn by its faces (taggedRounds, roundRoofs.ts) */
+  /** roof:shape=round: gabled until its height is known, then drawn by roofFaces */
   roofRound?: boolean;
   /** Meters from the eaves to the top of the roof (included in height) */
   roofHeight?: number;
@@ -195,14 +194,14 @@ export interface Building {
    * it slopes down to
    */
   roofAngle?: number;
-  /** A roof drawn from its ridge lines (roof:ridge=yes ways, see roofRidges.ts), instead of roofShape */
+  /** The roof's faces, instead of roofShape */
   roofFaces?: RoofFaces;
   /** Steps (building:part=steps): how many (step_count=*), when OSM tells; they climb against a skillion roof's slope */
   stepCount?: number;
   /** Wall colour: building:colour or colour */
   colour?: string;
   roofColour?: string;
-  /** The roof's colour is the orthophoto's (ortho.ts), as hazy as a photo from above, not OSM's */
+  /** The roof's colour is the orthophoto's, as hazy as a photo from above, not OSM's */
   roofColourFromPhoto?: boolean;
   /** roof:material (roof_tiles, metal, copper, glass, grass, ...), when OSM tells */
   roofMaterial?: string;
@@ -228,20 +227,17 @@ export interface Building {
   passages?: Opening[];
   /** The rooms of the ways through the building, walled off from its insides */
   passageRooms?: PassageRoom[];
-  /** Doors on the outline: OSM's entrance nodes, or guessed (see entrances.ts) */
+  /** Doors on the outline: OSM's entrance nodes, or guessed */
   entrances?: Entrance[];
-  /** Shops, restaurants, offices, ... inside the building (see businesses.ts) */
   businesses?: Business[];
   polygon: Polygon;
 }
 
-/** A street address: the street (or the place) and the house number */
 export interface Address {
   street: string;
   number: string;
 }
 
-/** A door at a point on a building's outline */
 export interface Entrance {
   at: Point;
   /** entrance=* value (main, staircase, shop, service, yes, ...) */
@@ -257,7 +253,6 @@ export interface Entrance {
 /** The OSM key that tells what a business is */
 export type BusinessCategory = "shop" | "office" | "craft" | "amenity" | "healthcare" | "tourism" | "leisure";
 
-/** A shop, restaurant, office or the like in a building */
 export interface Business {
   osm: string;
   category: BusinessCategory;
@@ -272,13 +267,12 @@ export interface Business {
   cuisine?: string;
   /** The storey it is on (level=*, 0 the ground floor; the lowest of several), when OSM has it */
   level?: number;
-  /** Meters east and north of the origin: OSM's node, or the centre of the element */
+  /** OSM's node, or the centre of the element */
   point: Point;
-  /** Where on the building's outline it shows, when it is near enough to a wall (see businesses.ts) */
+  /** Where on the building's outline it shows, e.g. for its sign, when it is near enough to a wall */
   front?: BusinessFront;
 }
 
-/** A point on a building's outline where a business shows, e.g. for its sign */
 export interface BusinessFront {
   at: Point;
   /** Degrees counter-clockwise from east: straight out of the wall */
@@ -287,10 +281,7 @@ export interface BusinessFront {
   entrance?: boolean;
 }
 
-/**
- * Windows guessed for ordinary buildings (there is no data on windows): a row per storey, spaced by the
- * style: "house" (few, far apart), "apartments" or "office" (narrow and close together)
- */
+/** A guess, as there is no data on windows: a row per storey, few and far apart (house) or narrow and close together (office) */
 export type WindowStyle = "house" | "apartments" | "office";
 
 /** A stretch of a building's outline from `from` to `to` (on one edge) that is open up to height meters */
@@ -331,14 +322,14 @@ export type AreaKind = "water" | "grass" | "forest" | "field" | "sand" | "rock" 
 export interface Area {
   osm: string;
   kind: AreaKind;
-  /** What grows there: woods get trees and scrub shrubs (see forests.ts) */
+  /** What grows there: trees in woods, shrubs in scrub */
   cover?: "trees" | "shrubs";
   /** Woods of conifers or of broadleaved trees alone (leaf_type); unset in mixed woods and where not known */
   leafType?: "needleleaved" | "broadleaved";
-  /** A platform's top, or a level pitch's or paved area's ground, meters above sea level (see platforms.ts, pitches.ts) */
+  /** A platform's top, or a level pitch's or paved area's ground, meters above sea level */
   top?: number;
   /** A tram stop's platform rising with the tramway beside it: its top (m above sea level) at the two ends of its long
-   * side's middle line, and along that line between them, level across; top is the lower one (see platforms.ts) */
+   * side's middle line, and along that line between them, level across; top is the lower one */
   slope?: { ends: [Point, Point]; tops: [number, number] };
   /** surface=* (artificial_turf, sand, asphalt, paving_stones, ...), when OSM tells */
   surface?: string;
@@ -351,11 +342,9 @@ export interface Area {
   polygon: Polygon;
 }
 
-/** Broadleaved and conifer trees, and shrubs (bushes) */
 export type TreeKind = "broadleaved" | "conifer" | "shrub";
 
 export interface Tree {
-  /** Meters east and north of the origin */
   point: Point;
   kind: TreeKind;
   /** Meters from the ground to the top */
@@ -384,17 +373,13 @@ export interface BridgeOutline {
   polygon: Polygon;
 }
 
-/**
- * A piece of a bridge's deck: its outline cut across the bridge into short pieces (see decks.ts), as
- * triangles with the height of the deck's top at their corners
- */
+/** A piece of a bridge's deck, whose outline is cut across the bridge into short pieces */
 export interface BridgeDeck {
   osm: string;
   name?: string;
   /** Its bridge's bridge:structure=* and colour=*, when OSM tells */
   structure?: string;
   colour?: string;
-  /** Meters east and north of the origin */
   vertices: Point[];
   /** Three vertex numbers (from 0) each */
   triangles: number[];
@@ -410,13 +395,12 @@ export interface BridgeDeck {
 export type LampMount = "straight" | "angled" | "bent" | "high" | "catenary" | "wall" | "wire";
 
 export interface StreetLamp {
-  /** Meters east and north of the origin */
   point: Point;
   /** Meters from its base to the light */
   height: number;
-  /** Not in OSM: guessed from the mount and the street next to it (see lamps.ts) */
+  /** Not in OSM: guessed from the mount and the street next to it */
   heightEstimated?: boolean;
-  /** Not in OSM: put by a lit way where OSM has no lamp near (see litLamps.ts) */
+  /** Not in OSM: put by a lit way where OSM has no lamp near */
   implied?: true;
   /** When OSM tells it (lamp_mount, support, power=catenary_mast) */
   mount?: LampMount;
@@ -434,9 +418,8 @@ export interface StreetLamp {
   colour?: string;
 }
 
-/** A point on a way (see streets.ts): where it is, which way the way runs there, and the way itself */
 export interface WayPoint {
-  /** Meters east and north of the origin, on the way's centre line */
+  /** On the way's centre line */
   point: Point;
   /** The way's direction there: degrees counter-clockwise from east, along its line */
   along: number;
@@ -470,7 +453,6 @@ export interface Gate {
   locked?: true;
 }
 
-/** Fences, walls, retaining walls, hedges and guard rails (barrier=*) */
 export type BarrierKind = "fence" | "wall" | "retaining_wall" | "hedge" | "guard_rail";
 
 export interface Barrier {
@@ -492,9 +474,9 @@ export interface Barrier {
   layer?: number;
   /** design=* in lower case: a railing's pattern (rosette, ...), when known */
   design?: string;
-  /** A railing's stretch on a bridge's deck (see barriers.ts): not on the ground, the look of the bridge's railing */
+  /** A railing's stretch on a bridge's deck: not on the ground, the look of the bridge's railing */
   onDeck?: boolean;
-  /** Cut open where ways cross it and at its gates (see barriers.ts) */
+  /** Cut open where ways cross it and at its gates */
   line: Point[];
 }
 
@@ -504,19 +486,15 @@ export interface Kerb {
   line: Point[];
 }
 
-/** A piece of playground equipment (playground=*): a swing, a slide, a sandpit, a climbing frame, ... */
 export interface PlayEquipment {
   osm: string;
   /** playground=* value in lower case: swing, basketswing, slide, sandpit, climbingframe, springy, structure, ... */
   kind: string;
-  /** Meters east and north of the origin: the node, the middle of the way's line or of its outline's box */
+  /** The node, the middle of the way's line or of its outline's box */
   point: Point;
-  /**
-   * Degrees counter-clockwise from east: the way it runs (a swing's beam, a slide's run), from its way's line or
-   * outline, a row of its kind or the edge of the playground it is in (see playgrounds.ts); unset when nothing tells
-   */
+  /** Degrees counter-clockwise from east: the way it runs (a swing's beam, a slide's run); unset when nothing tells */
   along?: number;
-  /** A way's meters along `along` and across it */
+  /** Mapped as a way: meters along `along` and across it */
   length?: number;
   width?: number;
   /** A closed way's outline, counter-clockwise */
@@ -537,6 +515,7 @@ export interface PlayEquipment {
   base?: number;
 }
 
+/** Every point is in meters east and north of the map's origin */
 export interface MapFeatures {
   roads: Road[];
   rails: Rail[];
@@ -550,9 +529,8 @@ export interface MapFeatures {
   barriers: Barrier[];
   playEquipment: PlayEquipment[];
   bridgeDecks: BridgeDeck[];
-  /** Kerbs drawn as ways, where the features were parsed with them */
   kerbs?: Kerb[];
-  /** The landmarks of a query of their own (landmarks.ts), when it was had */
+  /** This and the sections down to boatStorages are unset when the landmarks' query failed */
   seamarks?: Seamark[];
   landmarks?: Landmark[];
   piers?: Pier[];
@@ -562,18 +540,15 @@ export interface MapFeatures {
   pistes?: Piste[];
   moorings?: Mooring[];
   boatStorages?: BoatStorage[];
-  /** Bicycle parking, of a query of its own (bicycleParking.ts), when it was had */
+  /** Unset when their query failed */
   bicycleParkings?: BicycleParking[];
-  /** Pitches outdoors mapped as rectangles (pitches.ts) */
+  /** Pitches outdoors mapped as rectangles */
   pitches?: Pitch[];
-  /** Benches, bins, bollards, bus stops and the like, of a query of their own (streetFurniture.ts), when it was had */
+  /** Benches, bins, bollards, bus stops and the like; unset when their query failed */
   streetFurniture?: StreetFurniture[];
 }
 
-/**
- * Area tags and the kind they map to, most important first: an element matching several rules gets
- * the first one. "*" matches any value.
- */
+/** The most important first: an element matching several rules gets the first one; "*" matches any value */
 const AREA_RULES: [key: string, values: Record<string, AreaKind>][] = [
   ["railway", { platform: "platform" }],
   ["natural", { water: "water" }],
@@ -582,7 +557,6 @@ const AREA_RULES: [key: string, values: Record<string, AreaKind>][] = [
   ["amenity", { parking: "paved" }],
   ["place", { square: "paved" }],
   ["area:highway", { "*": "paved" }],
-  // a terrace outdoors, mostly paved; its surface=* may say otherwise
   ["leisure", { outdoor_seating: "paved" }],
   ["leisure", { pitch: "pitch", playground: "sand", park: "grass", garden: "grass", golf_course: "grass" }],
   ["natural", { sand: "sand", beach: "sand", shingle: "rock", bare_rock: "rock", scree: "rock" }],
@@ -592,8 +566,8 @@ const AREA_RULES: [key: string, values: Record<string, AreaKind>][] = [
   ["landuse", { farmland: "field" }],
 ];
 
-/** Default road widths in meters by highway=* value; other values are not roads. */
-const ROAD_WIDTHS: Record<string, number> = {
+/** By highway=* value; a way of any other value is no road */
+const DEFAULT_ROAD_WIDTHS_M: Record<string, number> = {
   motorway: 11,
   trunk: 10,
   primary: 9,
@@ -615,34 +589,24 @@ const ROAD_WIDTHS: Record<string, number> = {
   path: 1.5,
   bridleway: 2,
   steps: 2,
-  // indoors wherever it is tagged
   corridor: 3,
 };
 
 export const LANE_WIDTH_M = 3.25;
 
-/** Trees in a natural=tree_row stand this far apart (OSM has only the row's line) */
+/** OSM has only the row's line */
 const TREE_ROW_SPACING_M = 8;
-/** Heights of trees and shrubs whose height OSM does not have */
-const DEFAULT_TREE_HEIGHTS: Record<TreeKind, number> = { broadleaved: 10, conifer: 12, shrub: 2 };
+const DEFAULT_TREE_HEIGHTS_M: Record<TreeKind, number> = { broadleaved: 10, conifer: 12, shrub: 2 };
 
 const RAIL_KINDS = new Set(["rail", "tram", "light_rail", "narrow_gauge", "subway", "monorail"]);
 
 export const LEVEL_HEIGHT_M = 3;
-/** Building types that are usually one storey when the levels are not tagged */
-const SMALL_BUILDINGS = new Set(["shed", "kiosk", "garage", "garages", "carport", "roof", "hut", "cabin", "service", "toilets"]);
-/** Height of a bus or tram stop shelter's roof when OSM does not have it */
-const STOP_SHELTER_HEIGHT_M = 2.7;
-/**
- * Structures (man_made=*) drawn as buildings even without building=*: tall or big enough to stand out
- */
+const ONE_STOREY_BUILDINGS = new Set(["shed", "kiosk", "garage", "garages", "carport", "roof", "hut", "cabin", "service", "toilets"]);
+const DEFAULT_STOP_SHELTER_HEIGHT_M = 2.7;
+/** man_made=* values drawn as buildings even without building=* */
 const STRUCTURES = new Set(["chimney", "ventilation_shaft", "storage_tank", "silo", "water_tower", "tower", "gasometer"]);
-/** tower:construction values for a framework of bars */
 const LATTICES = new Set(["lattice", "guyed_lattice"]);
-/**
- * Guessed height of an untagged structure (man_made=*, else building=*) or church: perWidth times its base's
- * longest side, at most max meters. Fitted to tagged heights in OSM.
- */
+/** perWidth times the base's longest side, at most max meters; fitted to tagged heights in OSM */
 const HEIGHTS_BY_TYPE = new Map<string, { perWidth: number; max: number }>([
   ["chimney", FINNISH_DEFAULTS_MEASURED_IN_TAMPERE.chimneyHeight],
   ["water_tower", { perWidth: 1.3, max: 45 }],
@@ -656,22 +620,18 @@ const HEIGHTS_BY_TYPE = new Map<string, { perWidth: number; max: number }>([
   ["chapel", { perWidth: 0.45, max: 30 }],
 ]);
 
-/** How tall a passage through a building is when its way has no maxheight: for vehicles, and for people */
 export const PASSAGE_HEIGHT_M = 4;
 export const WALKWAY_PASSAGE_HEIGHT_M = 3;
-/** Ways indoors are kept this far on from a tunnel's end (m) */
 const INDOOR_REACH_M = 30;
-/** The passage of a way indoors out of a tunnel starts this far on from the tunnel's end (m) */
 const OUT_OF_TUNNEL_M = 1;
-/** Houses that are seldom over two storeys */
 const HOUSES = new Set(["house", "detached", "semidetached_house", "terrace", "bungalow"]);
 
 /**
- * The roof shapes: gabled (a ridge along the roof's angle), hipped (the ends slope too),
- * pyramidal (four faces meeting at the top) and skillion (one face)
+ * gabled (a ridge along the roof's angle), hipped (the ends slope too), pyramidal (four faces meeting at the top) and
+ * skillion (one face)
  */
 export type RoofShape = "gabled" | "hipped" | "pyramidal" | "skillion";
-/** roof:shape values and the shape drawn for them; others (flat, many, butterfly, ...) are flat */
+/** Other values of roof:shape (flat, many, butterfly, ...) are flat */
 const ROOF_SHAPES: Record<string, RoofShape> = {
   gabled: "gabled",
   saltbox: "gabled",
@@ -690,7 +650,6 @@ const ROOF_SHAPES: Record<string, RoofShape> = {
   skillion: "skillion",
   lean_to: "skillion",
 };
-/** Building types with a gabled roof when OSM has no roof:shape */
 const GABLED_BUILDINGS = new Set([
   ...HOUSES,
   "cabin",
@@ -707,32 +666,27 @@ const GABLED_BUILDINGS = new Set([
   "church",
   "chapel",
 ]);
-/** building=yes or residential gets a gabled roof too when it is at most this big (m²) and two storeys */
 const SMALL_GABLED_AREA_M2 = 150;
 /** A guessed roof needs an outline that fills this much of the rectangle around it */
 export const GUESS_MIN_FILL = 0.85;
-/** Slope of a pitched roof whose height is not tagged */
-const ROOF_PITCH = (27 * Math.PI) / 180;
-const SKILLION_PITCH = (10 * Math.PI) / 180;
+const GUESSED_ROOF_PITCH_RAD = (27 * Math.PI) / 180;
+const GUESSED_SKILLION_PITCH_RAD = (10 * Math.PI) / 180;
 const MAX_GUESSED_ROOF_M = 6;
-/** The points of the compass a direction (roof:direction=*, direction=*) may name, clockwise from north */
 export const COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
 
-/** Storeys of a building without height or levels, guessed from its type and floor area (m²) */
-export function estimatedLevels(kind: string, area: number): number {
-  if (SMALL_BUILDINGS.has(kind) || area < 40) {
+export function estimatedLevels(kind: string, areaM2: number): number {
+  if (ONE_STOREY_BUILDINGS.has(kind) || areaM2 < 40) {
     return 1;
   }
-  if (HOUSES.has(kind) || area < 150) {
+  if (HOUSES.has(kind) || areaM2 < 150) {
     return 2;
   }
   return 3;
 }
 
-/** An Overpass query of the union of the selectors in the box, `out` (with the geometry by default) */
-export function unionQuery(box: GeoBox, timeout: number, selectors: string[], out = "geom"): string {
+export function unionQuery(box: GeoBox, timeoutSeconds: number, selectors: string[], out = "geom"): string {
   const bbox = [box.south, box.west, box.north, box.east].join(",");
-  return `[out:json][timeout:${timeout}][bbox:${bbox}];\n(\n${selectors.map((s) => `  ${s};`).join("\n")}\n);\nout ${out};`;
+  return `[out:json][timeout:${timeoutSeconds}][bbox:${bbox}];\n(\n${selectors.map((s) => `  ${s};`).join("\n")}\n);\nout ${out};`;
 }
 
 export function overpassQuery(box: GeoBox): string {
@@ -771,7 +725,6 @@ export type OsmElement =
 
 export interface RelationMember {
   type: string;
-  /** The member's id, where the response tells it */
   ref?: number;
   role: string;
   geometry?: LatLon[];
@@ -779,7 +732,6 @@ export interface RelationMember {
   lon?: number;
 }
 
-/** A multipolygon's outer and inner ways stitched into rings in meters (those of under three points left out), and how many did not close */
 export function multipolygonRings(members: RelationMember[], toPoint: (p: LatLon) => Point): { outers: Ring[]; holes: Ring[]; unclosed: number } {
   const ways = members.flatMap((m) => (m.type === "way" && m.geometry && m.geometry.length >= 2 ? [{ role: m.role, geometry: m.geometry }] : []));
   const stitch = (inner: boolean) => stitchRings(ways.filter((m) => inner === (m.role === "inner")).map((m) => m.geometry), sameLatLon);
@@ -788,7 +740,6 @@ export function multipolygonRings(members: RelationMember[], toPoint: (p: LatLon
   return { outers: rings(outer), holes: rings(inner), unclosed: outer.unclosed + inner.unclosed };
 }
 
-/** A multipolygon's outer rings with the holes inside each, oriented (orientRings), and how many rings did not close */
 export function multipolygons(members: RelationMember[], toPoint: (p: LatLon) => Point): { polygons: Polygon[]; unclosed: number } {
   const { outers, holes, unclosed } = multipolygonRings(members, toPoint);
   return { polygons: outers.map((ring) => orientRings({ outer: ring, holes: holes.filter((hole) => pointInRing(hole[0], ring)) })), unclosed };
@@ -796,11 +747,11 @@ export function multipolygons(members: RelationMember[], toPoint: (p: LatLon) =>
 
 export interface FetchOptions extends CacheOptions {
   url: string;
-  /** OSM data read from a file (readOsmPbf), which answers the queries in place of Overpass at `url` */
+  /** Answers the queries in place of Overpass at `url` */
   local?: OsmData;
 }
 
-/** Reads an Overpass JSON response; elements it cannot use are left out. */
+/** Elements it cannot use are left out */
 export function parseOverpassResponse(value: unknown): OverpassResponse {
   const elements: OsmElement[] = [];
   for (const item of items(field(value, "elements"))) {
@@ -818,15 +769,14 @@ export function parseOverpassResponse(value: unknown): OverpassResponse {
       elements.push({ type, id, tags, geometry: parseGeometry(field(item, "geometry")), ...(center && { center }) });
     } else if (type === "relation") {
       const members = items(field(item, "members")).map((member) => {
-        // a node member's point, with "out geom"
-        const point = parseLatLon(member);
+        const nodePoint = parseLatLon(member);
         const ref = optionalNumber(field(member, "ref"));
         return {
           type: String(field(member, "type")),
           ...(ref !== undefined && { ref }),
           role: String(field(member, "role") ?? ""),
           geometry: parseGeometry(field(member, "geometry")),
-          ...(point && { lat: point.lat, lon: point.lon }),
+          ...(nodePoint && { lat: nodePoint.lat, lon: nodePoint.lon }),
         };
       });
       elements.push({ type, id, tags, members, ...(center && { center }) });
@@ -840,9 +790,8 @@ export function parseOverpassResponse(value: unknown): OverpassResponse {
 }
 
 /**
- * The elements reaching into the box, whole: a node in it, a way or relation whose points' box meets it (or whose
- * centre is in it, without geometry); one without a place is kept, and the tunnels' ways wherever they are, whose
- * networks' floors are worked out from end to end.
+ * An element without a place is kept, and so are the tunnels' ways wherever they are: their networks' floors are worked
+ * out from end to end
  */
 export function elementsWithin(elements: OsmElement[], box: GeoBox): OsmElement[] {
   return elements.filter((element) => {
@@ -869,10 +818,7 @@ export function elementsWithin(elements: OsmElement[], box: GeoBox): OsmElement[
 
 const TYPE_ORDER = { node: 0, way: 1, relation: 2 };
 
-/**
- * The responses to a query asked of pieces of an area as one response to it over the whole: each element once, in
- * Overpass' order (nodes, ways, relations, each by id), and the oldest piece's timestamp.
- */
+/** As one response over the whole area: each element once, in Overpass' order, with the oldest piece's timestamp */
 export function mergeOverpass(responses: OverpassResponse[]): OverpassResponse {
   if (responses.length === 1) {
     return responses[0];
@@ -919,10 +865,7 @@ function parseLatLon(value: unknown): LatLon | undefined {
   return lat !== undefined && lon !== undefined ? { lat, lon } : undefined;
 }
 
-/**
- * Why an answer of Overpass is no answer to the query, if it is not: a refusal sent as JSON with a 200 status (an
- * "error", such as a ban of the client), or no elements at all
- */
+/** Overpass may send a refusal, such as a ban of the client, as JSON with a 200 status */
 export function overpassRefusal(value: unknown): string | undefined {
   const error = field(value, "error");
   if (error !== undefined) {
@@ -931,7 +874,6 @@ export function overpassRefusal(value: unknown): string | undefined {
   return Array.isArray(field(value, "elements")) ? undefined : "Overpass answered with no elements";
 }
 
-/** Runs an Overpass query, caching the response by query text; a refusal is neither taken nor cached. Local data answers it instead, where given. */
 export async function fetchOverpass(query: string, options: FetchOptions): Promise<{ response: OverpassResponse; cached: boolean }> {
   if (options.local) {
     return { response: answerLocally(options.local, query), cached: true };
@@ -968,27 +910,23 @@ export async function fetchOverpass(query: string, options: FetchOptions): Promi
 
 export interface ParseResult {
   features: MapFeatures;
-  /** Crossings, traffic signals and gates, still to be put on their ways (streets.ts) */
+  /** Crossings, traffic signals and gates, not yet on their ways */
   streetNodes: StreetNode[];
-  /** Bridges' outlines, still to get the heights of their ways' decks (decks.ts) */
   bridgeOutlines: BridgeOutline[];
-  /** Playgrounds' outlines (leisure=playground), which their equipment lines up with (playgrounds.ts) */
   playgrounds: Polygon[];
-  /** Pitches' outlines (leisure=pitch), still to get their boxes (pitches.ts) */
   pitches: PitchOutline[];
-  /** Other outlines floodlit (floodlit=yes or floodlight=yes: a stadium's stands), which light the pitches beside them (pitches.ts) */
+  /** Other floodlit outlines, such as a stadium's stands, which light the pitches beside them */
   floodlit: Polygon[];
-  /** Problems worth reporting, such as multipolygons with rings that do not close */
   warnings: string[];
-  /** The storeys (level=*) of the roads and rails that OSM tells them for, to tell where tunnels come out */
+  /** The storeys (level=*) of the roads and rails that OSM tells them for */
   levels: Map<Road | Rail, number[]>;
-  /** Whether a point is an end of a way indoors left out: a bridge ending there goes into a building (see setBridgeDecks) */
+  /** Whether a point is an end of a way indoors left out: a bridge ending there goes into a building */
   indoors: (p: Point) => boolean;
-  /** The roof lines along roofs' ridges (roof:ridge=yes), still to shape their roofs (roofRidges.ts) */
+  /** Ways with roof:ridge=yes */
   ridges: Point[][];
-  /** The passages still to open in the buildings (passages.ts): the building passages tagged so, and the ways indoors kept out of tunnels */
+  /** Not yet open in the buildings: the passages tagged so, and the ways indoors kept out of tunnels */
   passages: Passage[];
-  /** The building passages tagged so, for those that stop short of their building's wall */
+  /** The building passages tagged so, to which openBuildings adds those it finds */
   tagged: { road: Road; passage: Passage }[];
   /** Tunnels and covered ways (arcades too) that may be passages through buildings tagged otherwise */
   maybePassages: { road: Road; passage: Passage; arcade: boolean }[];
@@ -996,7 +934,7 @@ export interface ParseResult {
   basements: ReadonlySet<string>;
   /** Covered ways (covered=yes) on the ground, of which those that are no passages may come in at a door */
   covered: Road[];
-  /** The building passages tagged so */
+  /** The roads tagged as building passages */
   through: Set<Road>;
 }
 
@@ -1005,7 +943,6 @@ function surfaceOf(tags: Record<string, string>): { surface?: string } {
   return surface ? { surface } : {};
 }
 
-/** Steps' count (step_count=*, a whole number) and which way they climb (incline=up / down, or a slope's sign) */
 function stepping(tags: Record<string, string>): { stepCount?: number; incline?: "up" | "down" } {
   const count = /^[0-9]+$/.test(tags.step_count ?? "") ? Number(tags.step_count) : undefined;
   const slope = Number.parseFloat(tags.incline ?? "");
@@ -1013,7 +950,6 @@ function stepping(tags: Record<string, string>): { stepCount?: number; incline?:
   return { ...(count !== undefined && count > 0 && { stepCount: count }), ...(incline && { incline }) };
 }
 
-/** Turns Overpass elements into features in meters east / north of origin. */
 export function parseOsm(elements: OsmElement[], origin: GeoPoint): ParseResult {
   const warnings: string[] = [];
   const toPoint = latLonMeters(origin);
@@ -1030,8 +966,7 @@ export function parseOsm(elements: OsmElement[], origin: GeoPoint): ParseResult 
   const covered: Road[] = [];
   const levels = new Map<Road | Rail, number[]>();
   const through = new Set<Road>();
-  // ways indoors, kept where they come out of a tunnel's end (the stairs up out of an underpass)
-  const indoors: Road[] = [];
+  const indoorWays: Road[] = [];
   const ridges: Point[][] = [];
 
   for (const element of elements) {
@@ -1055,13 +990,12 @@ export function parseOsm(elements: OsmElement[], origin: GeoPoint): ParseResult 
       }
       const closed = isClosed(element.geometry ?? []);
       const polygon = () => orientRings({ outer: points, holes: [] });
-      // a closed way as a line goes back to its start: the outline's points leave the closing one out
+      // dedupe leaves out a closed way's last point, which its line needs
       const line = closed && points.length >= 3 ? [...points, points[0]] : points;
-      const road = asBuilt(tags);
+      const road = finishedRoadTags(tags);
       if (road.highway && closed && road.area === "yes") {
-        // a square or a plaza drawn as an area, not a line
         addArea(features, osm, "paved", polygon(), { surface: road.surface, carriageway: forVehicles(road.highway) });
-      } else if (road.highway && ROAD_WIDTHS[road.highway] !== undefined) {
+      } else if (road.highway && DEFAULT_ROAD_WIDTHS_M[road.highway] !== undefined) {
         const width = roadWidth(road);
         const walkway = WALKWAYS.has(road.highway);
         const osmWidth = (meters(road.width) ?? meters(road["est_width"]) ?? 0) > 0;
@@ -1087,7 +1021,7 @@ export function parseOsm(elements: OsmElement[], origin: GeoPoint): ParseResult 
           levels.set(way, storeys);
         }
         if (road.indoor === "yes" || road.highway === "corridor") {
-          indoors.push(way);
+          indoorWays.push(way);
         } else {
           features.roads.push(way);
           const passage = { line, width, height: meters(road.maxheight) ?? (walkway ? WALKWAY_PASSAGE_HEIGHT_M : PASSAGE_HEIGHT_M) };
@@ -1096,6 +1030,7 @@ export function parseOsm(elements: OsmElement[], origin: GeoPoint): ParseResult 
             tagged.push({ road: way, passage });
             through.add(way);
           } else if ((inTunnel(way) || road.covered === "yes" || road.covered === "arcade") && way.layer >= -1) {
+            // a tunnel on a lower layer is a deep one, under the buildings
             maybePassages.push({ road: way, passage, arcade: road.covered === "arcade" });
             if (road.covered === "yes" && !inTunnel(way)) {
               covered.push(way);
@@ -1135,10 +1070,9 @@ export function parseOsm(elements: OsmElement[], origin: GeoPoint): ParseResult 
       if (unclosed > 0) {
         warnings.push(`${osm} (${tags.name ?? "unnamed"}): ${unclosed} unclosed ring(s) dropped`);
       }
-      const road = asBuilt(tags);
-      // a square with holes or of many ways; a multipolygon is an area without area=yes, but one of services or a rest
-      // area is not a road's
-      const square = road.highway !== undefined && ROAD_WIDTHS[road.highway] !== undefined && areaKind(tags) !== "paved";
+      const road = finishedRoadTags(tags);
+      // a multipolygon is an area without area=yes, but one of services or a rest area is not a road's
+      const square = road.highway !== undefined && DEFAULT_ROAD_WIDTHS_M[road.highway] !== undefined && areaKind(tags) !== "paved";
       for (const polygon of polygons) {
         if (square) {
           addArea(features, osm, "paved", polygon, { surface: road.surface, carriageway: forVehicles(road.highway) });
@@ -1148,32 +1082,28 @@ export function parseOsm(elements: OsmElement[], origin: GeoPoint): ParseResult 
     }
   }
 
-  // ways indoors are left out, except up to INDOOR_REACH_M on from a tunnel's end (how an underpass comes
-  // out through a building): they become passages, starting OUT_OF_TUNNEL_M on so the wall stays whole
-  // where they come up from under the ground. Those on storeys under the ground out of a tunnel on no storey (a
-  // ramp down into a basement) go on in the tunnel, and so do the ways on from them; out of a tunnel on a storey
-  // they go on at its level into a building and up in it. Out of a basement, a way only on storeys over it goes on
-  // from a lift, which OSM does not have: it is left out too.
+  // an underpass may come out through a building: the ways indoors near its end are kept, as passages from
+  // OUT_OF_TUNNEL_M on, so that the wall stays whole where they come up from under the ground. A way over the ground
+  // out of a basement goes on from a lift, which OSM does not have.
   const belowGround = (r: Road) => (levels.get(r) ?? [0]).every((storey) => storey < 0);
   const overGround = (r: Road) => (levels.get(r) ?? [0]).every((storey) => storey >= 0);
-  const reached = new Map<string, number>();
-  // the points from which ways indoors under the ground go on under it, and the ends of those that do
-  const under = new Set<string>();
+  const reachedM = new Map<string, number>();
+  const undergroundEnds = new Set<string>();
   const basements = new Set<string>();
   for (const r of features.roads.filter(inTunnel)) {
     for (const p of [r.line[0], r.line[r.line.length - 1]]) {
-      reached.set(pointKey(p), 0);
+      reachedM.set(pointKey(p), 0);
       if (!levels.has(r)) {
-        under.add(pointKey(p));
+        undergroundEnds.add(pointKey(p));
       }
     }
   }
   const kept = new Set<Road>();
   for (let grown = true; grown; ) {
     grown = false;
-    for (const r of indoors) {
+    for (const r of indoorWays) {
       const ends = [r.line[0], r.line[r.line.length - 1]].map(pointKey);
-      const from = Math.min(...ends.map((k) => reached.get(k) ?? Infinity));
+      const from = Math.min(...ends.map((k) => reachedM.get(k) ?? Infinity));
       if (kept.has(r) || from >= INDOOR_REACH_M || (overGround(r) && ends.some((k) => basements.has(k)))) {
         continue;
       }
@@ -1181,19 +1111,19 @@ export function parseOsm(elements: OsmElement[], origin: GeoPoint): ParseResult 
       grown = true;
       const to = from + lineLength(r.line);
       for (const k of ends) {
-        reached.set(k, Math.min(reached.get(k) ?? Infinity, to));
+        reachedM.set(k, Math.min(reachedM.get(k) ?? Infinity, to));
       }
       features.roads.push(r);
-      if (belowGround(r) && ends.some((k) => under.has(k))) {
+      if (belowGround(r) && ends.some((k) => undergroundEnds.has(k))) {
         r.tunnel = true;
         for (const k of ends) {
-          under.add(k);
+          undergroundEnds.add(k);
           basements.add(k);
         }
         continue;
       }
       const height = WALKWAYS.has(r.kind) ? WALKWAY_PASSAGE_HEIGHT_M : PASSAGE_HEIGHT_M;
-      const outward = reached.get(ends[1]) === 0 && reached.get(ends[0]) !== 0 ? [...r.line].reverse() : r.line;
+      const outward = reachedM.get(ends[1]) === 0 && reachedM.get(ends[0]) !== 0 ? [...r.line].reverse() : r.line;
       const line = from === 0 ? withoutStart(outward, OUT_OF_TUNNEL_M) : outward;
       if (line.length >= 2) {
         passages.push({ line, width: r.width, height });
@@ -1201,7 +1131,7 @@ export function parseOsm(elements: OsmElement[], origin: GeoPoint): ParseResult 
     }
   }
 
-  const indoorEnds = new Set(indoors.filter((r) => !kept.has(r)).flatMap((r) => [pointKey(r.line[0]), pointKey(r.line[r.line.length - 1])]));
+  const indoorEnds = new Set(indoorWays.filter((r) => !kept.has(r)).flatMap((r) => [pointKey(r.line[0]), pointKey(r.line[r.line.length - 1])]));
 
   return {
     features,
@@ -1223,7 +1153,6 @@ export function parseOsm(elements: OsmElement[], origin: GeoPoint): ParseResult 
   };
 }
 
-/** A pitch's sports (sport=*, a list), surface and whether it is indoors or covered */
 function pitchOutline(osm: string, tags: Tags, polygon: Polygon): PitchOutline {
   const sports = (tags.sport ?? "")
     .toLowerCase()
@@ -1234,12 +1163,10 @@ function pitchOutline(osm: string, tags: Tags, polygon: Polygon): PitchOutline {
   return { osm, sports, ...(tags.surface && { surface: tags.surface }), indoor, ...(floodlitOf(tags) && { floodlit: true as const }), polygon };
 }
 
-/** Floodlit: floodlit=* or floodlight=* other than no */
 function floodlitOf(tags: Tags): boolean {
   return [tags.floodlit, tags.floodlight].some((value) => value !== undefined && value !== "no");
 }
 
-/** Lit at night: lit=* other than no or disused (yes, 24/7, automatic, sunset-sunrise, limited, ...) */
 function litOf(tags: Tags): boolean {
   return tags.lit !== undefined && tags.lit !== "no" && tags.lit !== "disused";
 }
@@ -1262,8 +1189,7 @@ function addPolygonFeature(features: MapFeatures, bridgeOutlines: BridgeOutline[
   const buildingTag = tags.building === "construction" && tags.construction ? tags.construction : tags.building;
   const buildingKind = buildingTag && buildingTag !== "no" ? buildingTag : undefined;
   const partKind = tags["building:part"] && tags["building:part"] !== "no" ? tags["building:part"] : undefined;
-  // many chimneys, tanks and towers are mapped as man_made=* alone, and stop shelters as amenity=shelter alone: an
-  // open roof
+  // many chimneys, tanks and towers are mapped as man_made=* alone, and stop shelters as amenity=shelter alone
   const structure = tags.man_made !== undefined && STRUCTURES.has(tags.man_made) ? tags.man_made : undefined;
   const stopShelter = tags.amenity === "shelter" && tags.shelter_type === "public_transport" && tags.building !== "no" ? "roof" : undefined;
   const buildingOrPart = partKind ?? buildingKind ?? structure ?? stopShelter;
@@ -1298,14 +1224,13 @@ function addArea(features: MapFeatures, osm: string, kind: AreaKind, polygon: Po
   });
 }
 
-/** A road under construction as the road it will be: it is mostly there, and in use between works */
-function asBuilt(tags: Tags): Tags {
+/** A road under construction is mostly there, and in use between works */
+function finishedRoadTags(tags: Tags): Tags {
   return tags.highway === "construction" && tags.construction ? { ...tags, highway: tags.construction } : tags;
 }
 
-/** Whether highway=* is a road for vehicles, not a way for people alone, a traffic island or a platform */
 function forVehicles(highway: string | undefined): boolean {
-  return highway !== undefined && ROAD_WIDTHS[highway] !== undefined && !WALKWAYS.has(highway);
+  return highway !== undefined && DEFAULT_ROAD_WIDTHS_M[highway] !== undefined && !WALKWAYS.has(highway);
 }
 
 const PARKING_OFF_THE_GROUND = new Set(["underground", "multi-storey", "rooftop"]);
@@ -1323,7 +1248,6 @@ function openParking(tags: Tags): boolean {
 
 const FLOWING_WATERS = new Set(["river", "canal", "stream", "rapids", "ditch", "drain", "fish_pass", "lock"]);
 
-/** A river, canal or stream mapped as an area (water=*, or waterway=* on the area) */
 function flowingWater(tags: Tags): boolean {
   return tags.waterway === "riverbank" || FLOWING_WATERS.has(tags.water ?? "") || FLOWING_WATERS.has(tags.waterway ?? "");
 }
@@ -1340,7 +1264,6 @@ function woodsLeafType(tags: Tags): Area["leafType"] {
   return areaCover(tags) === "trees" && (leafType === "needleleaved" || leafType === "broadleaved") ? leafType : undefined;
 }
 
-/** A natural=tree or natural=shrub node, or a tree of a natural=tree_row */
 function tree(tags: Tags, point: Point): Tree {
   const kind: TreeKind = tags.natural === "shrub" ? "shrub" : tags.leaf_type === "needleleaved" ? "conifer" : "broadleaved";
   const genus = (tags.genus ?? tags.species)?.split(/\s+/)[0]?.toLowerCase();
@@ -1351,7 +1274,7 @@ function tree(tags: Tags, point: Point): Tree {
   return {
     point,
     kind,
-    height: height !== undefined && height > 0 ? height : DEFAULT_TREE_HEIGHTS[kind],
+    height: height !== undefined && height > 0 ? height : DEFAULT_TREE_HEIGHTS_M[kind],
     ...(genus && { genus }),
     ...(kind !== "shrub" && trunk !== undefined && trunk > 0 && { trunk }),
     ...(crown !== undefined && crown > 0 && { crown }),
@@ -1359,7 +1282,6 @@ function tree(tags: Tags, point: Point): Tree {
   };
 }
 
-/** lamp_mount=* and support=* values and the mount they are */
 const LAMP_MOUNTS = new Map<string, LampMount>([
   ["straight_mast", "straight"],
   ["cast_steel_mast", "straight"],
@@ -1373,8 +1295,8 @@ const LAMP_MOUNTS = new Map<string, LampMount>([
   ["catenary", "catenary"],
   ["bent_mast", "bent"],
 ]);
-/** Heights of street lamps whose height OSM does not have, until lamps.ts looks at the street */
-export const DEFAULT_LAMP_HEIGHTS: Record<LampMount | "unknown", number> = {
+/** Until the street next to the lamp tells better (lamps.ts) */
+export const DEFAULT_LAMP_HEIGHTS_M: Record<LampMount | "unknown", number> = {
   straight: 5,
   angled: 8,
   bent: 5,
@@ -1385,35 +1307,29 @@ export const DEFAULT_LAMP_HEIGHTS: Record<LampMount | "unknown", number> = {
   unknown: 5,
 };
 
-/** A highway=street_lamp node */
 function lamp(tags: Tags, point: Point): StreetLamp {
   const mount = tags.power === "catenary_mast" ? "catenary" : (LAMP_MOUNTS.get(tags.lamp_mount ?? "") ?? LAMP_MOUNTS.get(tags.support ?? ""));
   const height = meters(tags.height);
-  const direction = compassDegrees(tags.direction);
+  const clockwiseFromNorthDeg = compassDegrees(tags.direction);
   const lampType = tags.lamp_type?.trim().toLowerCase();
   const shape = tags["light:shape"]?.trim().toLowerCase();
   const structure = tags.structure?.trim().toLowerCase();
   const colour = tags.colour?.trim();
   return {
     point,
-    ...(height !== undefined && height > 0 ? { height } : { height: DEFAULT_LAMP_HEIGHTS[mount ?? "unknown"], heightEstimated: true }),
+    ...(height !== undefined && height > 0 ? { height } : { height: DEFAULT_LAMP_HEIGHTS_M[mount ?? "unknown"], heightEstimated: true }),
     ...(mount && { mount }),
-    // direction is clockwise from north
-    ...(direction !== undefined && { toward: (((90 - direction) % 360) + 360) % 360 }),
+    ...(clockwiseFromNorthDeg !== undefined && { toward: (((90 - clockwiseFromNorthDeg) % 360) + 360) % 360 }),
     ...truthy({ lampType, shape, structure, colour }),
   };
 }
 
-/** A crossing, traffic signal or gate node as OSM has it, before streets.ts puts it on its way */
+/** As OSM has it, not yet put on its way */
 export type StreetNode =
   | { kind: "crossing"; point: Point; signals?: true }
   | { kind: "signal"; point: Point; direction?: TrafficSignal["direction"] }
   | { kind: "gate"; point: Point; width?: number; locked?: true };
 
-/**
- * The street nodes that are drawn: crossings with markings (not crossing=unmarked, crossing:markings=no or
- * markings other than stripes), traffic signals and gates
- */
 function streetNode(tags: Tags, point: Point): StreetNode | undefined {
   if (tags.highway === "crossing") {
     const markings = tags["crossing:markings"];
@@ -1431,23 +1347,19 @@ function streetNode(tags: Tags, point: Point): StreetNode | undefined {
   }
   return undefined;
 }
-/** crossing=* values without markings, when crossing:markings does not tell */
 const UNMARKED_CROSSINGS = new Set(["unmarked", "no", "informal"]);
-/** crossing:markings values drawn as stripes */
 const STRIPED_MARKINGS = new Set(["yes", "zebra", "zebra:double", "zebra:paired", "zebra:bicolour", "lines", "ladder"]);
 
-/** barrier=* values of overpassQuery drawn as fences and walls, and their kinds; guard rails come with the street furniture */
+/** Without guard rails, which come with the street furniture's query */
 const BARRIER_KINDS = new Map<string, BarrierKind>([
   ["fence", "fence"],
   ["wall", "wall"],
   ["retaining_wall", "retaining_wall"],
   ["hedge", "hedge"],
 ]);
-/** Heights (m) of fences and walls whose height OSM does not have; a noise barrier is a tall wall */
-export const DEFAULT_BARRIER_HEIGHTS: Record<BarrierKind, number> = { fence: 1.2, wall: 1.5, retaining_wall: 1, hedge: 1.2, guard_rail: 0.75 };
-const NOISE_BARRIER_HEIGHT_M = 3;
+export const DEFAULT_BARRIER_HEIGHTS_M: Record<BarrierKind, number> = { fence: 1.2, wall: 1.5, retaining_wall: 1, hedge: 1.2, guard_rail: 0.75 };
+const DEFAULT_NOISE_BARRIER_HEIGHT_M = 3;
 
-/** A barrier=fence, wall, retaining_wall, hedge or guard_rail way */
 export function barrier(osm: string, kind: BarrierKind, tags: Tags, line: Point[]): Barrier {
   const material = (tags.fence_type ?? tags.material ?? tags.wall)?.trim().toLowerCase();
   const madeOf = tags.fence_type !== undefined ? tags.material?.trim().toLowerCase() : undefined;
@@ -1455,7 +1367,7 @@ export function barrier(osm: string, kind: BarrierKind, tags: Tags, line: Point[
   const design = tags.design?.trim().toLowerCase();
   const layer = Number(tags.layer);
   const height = meters(tags.height);
-  const guess = material === "noise_barrier" ? NOISE_BARRIER_HEIGHT_M : DEFAULT_BARRIER_HEIGHTS[kind];
+  const guess = material === "noise_barrier" ? DEFAULT_NOISE_BARRIER_HEIGHT_M : DEFAULT_BARRIER_HEIGHTS_M[kind];
   return {
     osm,
     kind,
@@ -1468,11 +1380,10 @@ export function barrier(osm: string, kind: BarrierKind, tags: Tags, line: Point[
   };
 }
 
-/** Points along a line every `spacing` meters or a little less, the ends included */
-export function alongLine(line: Point[], spacing: number): Point[] {
+export function alongLine(line: Point[], maxSpacingM: number): Point[] {
   const lengths = line.slice(1).map((p, i) => Math.hypot(p[0] - line[i][0], p[1] - line[i][1]));
   const total = lengths.reduce((sum, length) => sum + length, 0);
-  const count = Math.max(1, Math.ceil(total / spacing));
+  const count = Math.max(1, Math.ceil(total / maxSpacingM));
   const points: Point[] = [];
   let segment = 0;
   let start = 0;
@@ -1511,7 +1422,7 @@ function building(osm: string, tags: Tags, kind: string, part: boolean, polygon:
   let height = taggedHeight;
   const shelter = tags.amenity === "shelter" ? (tags.shelter_type ?? "shelter") : kind === "roof" || kind === "carport" ? kind : undefined;
   if (height === undefined && levelCount === undefined && shelter === "public_transport") {
-    height = STOP_SHELTER_HEIGHT_M;
+    height = DEFAULT_STOP_SHELTER_HEIGHT_M;
   }
   // levels say little about how tall an open roof is
   const heightEstimated = height === undefined && (levelCount === undefined || shelter !== undefined);
@@ -1526,13 +1437,11 @@ function building(osm: string, tags: Tags, kind: string, part: boolean, polygon:
     height = Math.max(LEVEL_HEIGHT_M, Math.min(byType.max, byType.perWidth * orientedBox(polygon.outer).length));
   }
   const area = Math.abs(ringArea(polygon.outer));
-  // no guessed roof on a tower or a tank
   const roof = pitchedRoof(tags, kind, part || shelter !== undefined || structure || chimney, polygon, area, levelCount, taggedHeight);
   // roof:levels=0 is a roof without a storey in it, not a flat one
   let roofHeight = taggedRoofHeight ?? (roof && roofLevels ? roofLevels * LEVEL_HEIGHT_M : undefined);
   if (height === undefined) {
     const levelsTall = (levelCount ?? estimatedLevels(kind, area)) * LEVEL_HEIGHT_M;
-    // a guessed roof goes on top of the storeys
     roofHeight ??= roof?.guessedHeight;
     height = levelsTall + (roofHeight ?? (roofLevels ?? 0) * LEVEL_HEIGHT_M);
   }
@@ -1588,7 +1497,6 @@ function building(osm: string, tags: Tags, kind: string, part: boolean, polygon:
   };
 }
 
-/** The street address tagged, with both a street (or a place) and a number */
 function optionalAddress(tags: Tags): { address?: Address } {
   const street = (tags["addr:street"] ?? tags["addr:place"])?.trim();
   const number = tags["addr:housenumber"]?.trim();
@@ -1606,11 +1514,6 @@ function wallMaterial(tags: Tags, chimney: boolean): { material?: string; materi
   return {};
 }
 
-/**
- * Whether tags say a building is no ordinary one, whatever its building=* value: a structure (man_made=*:
- * towers, chimneys, silos, ...), a place of worship, a historic site or monument (historic=* other than
- * building) or a sight (tourism=attraction or museum).
- */
 export function isSpecial(tags: Tags): boolean {
   return (
     (tags.man_made !== undefined && tags.man_made !== "no") ||
@@ -1621,15 +1524,10 @@ export function isSpecial(tags: Tags): boolean {
   );
 }
 
-/**
- * A building's pitched roof from roof:shape, or a guessed gabled roof for nearly rectangular houses and small
- * buildings. The ridge runs along the long side unless roof:orientation=across; a skillion slopes down to
- * roof:direction, else across. guessedHeight is the rise at ROOF_PITCH (SKILLION_PITCH), for when no height is tagged.
- */
 function pitchedRoof(
   tags: Tags,
   kind: string,
-  partOrOpen: boolean,
+  onlyTagged: boolean,
   polygon: Polygon,
   area: number,
   levelCount: number | undefined,
@@ -1639,7 +1537,7 @@ function pitchedRoof(
   let shape: RoofShape | undefined;
   if (tags["roof:shape"] !== undefined) {
     shape = ROOF_SHAPES[tags["roof:shape"]];
-  } else if (!partOrOpen && polygon.holes.length === 0 && area >= GUESS_MIN_FILL * box.length * box.width) {
+  } else if (!onlyTagged && polygon.holes.length === 0 && area >= GUESS_MIN_FILL * box.length * box.width) {
     const small = (kind === "yes" || kind === "residential") && area <= SMALL_GABLED_AREA_M2 && (levelCount ?? 1) <= 2;
     const low = taggedHeight === undefined || taggedHeight <= 2 * LEVEL_HEIGHT_M + MAX_GUESSED_ROOF_M;
     shape = (GABLED_BUILDINGS.has(kind) || small) && low ? "gabled" : undefined;
@@ -1653,22 +1551,21 @@ function pitchedRoof(
   if (shape === "skillion") {
     const bearing = compassDegrees(tags["roof:direction"]);
     angle = bearing !== undefined ? ((90 - bearing) * Math.PI) / 180 : box.angle - Math.PI / 2;
-    rise = extent(polygon.outer, angle) * Math.tan(SKILLION_PITCH);
+    rise = extent(polygon.outer, angle) * Math.tan(GUESSED_SKILLION_PITCH_RAD);
   } else {
     const across = extent(polygon.outer, angle + Math.PI / 2);
     const halfSpan = shape === "pyramidal" ? Math.min(across, extent(polygon.outer, angle)) / 2 : across / 2;
-    rise = halfSpan * Math.tan(ROOF_PITCH);
+    rise = halfSpan * Math.tan(GUESSED_ROOF_PITCH_RAD);
   }
   return { shape, angle: roofDegrees(angle), guessedHeight: Math.min(rise, MAX_GUESSED_ROOF_M) };
 }
 
-/** A roof's angle in radians as Building.roofAngle: degrees, 0 .. 360, to a tenth */
-export function roofDegrees(angle: number): number {
-  const degrees = (((angle * 180) / Math.PI) % 360 + 360) % 360;
+export function roofDegrees(angleRad: number): number {
+  const degrees = (((angleRad * 180) / Math.PI) % 360 + 360) % 360;
   return Math.round(degrees * 10) / 10;
 }
 
-/** Parses roof:direction, degrees clockwise from north ("135") or a compass point ("SE"). */
+/** Clockwise from north, from degrees ("135") or a compass point ("SE") */
 export function compassDegrees(value: string | undefined): number | undefined {
   if (value === undefined) {
     return undefined;
@@ -1681,7 +1578,7 @@ export function compassDegrees(value: string | undefined): number | undefined {
   return degrees !== undefined ? ((degrees % 360) + 360) % 360 : undefined;
 }
 
-/** A way through a building (tunnel=building_passage), `height` meters tall */
+/** A way through a building; its width and height are in meters */
 export interface Passage {
   line: Point[];
   width: number;
@@ -1708,13 +1605,12 @@ function roadWidth(tags: Tags): number {
     return width;
   }
   const lanes = number(tags.lanes);
-  const fallback = ROAD_WIDTHS[tags.highway];
+  const fallback = DEFAULT_ROAD_WIDTHS_M[tags.highway];
   return lanes !== undefined && lanes > 0 && fallback >= 6 ? Math.max(fallback, lanes * LANE_WIDTH_M) : fallback;
 }
 
-/** The line from `length` meters on (fewer than 2 points when it is no longer) */
-function withoutStart(line: Point[], length: number): Point[] {
-  let left = length;
+function withoutStart(line: Point[], lengthM: number): Point[] {
+  let left = lengthM;
   for (let i = 1; i < line.length; i++) {
     const [a, b] = [line[i - 1], line[i]];
     const step = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -1727,15 +1623,14 @@ function withoutStart(line: Point[], length: number): Point[] {
   return [];
 }
 
-/** The storeys a way is on (level=*, such as "0" or "0.5;1"), when OSM tells */
 function storeysOf(tags: Tags): number[] | undefined {
   const storeys = (tags.level ?? "").split(";").map((s) => Number.parseFloat(s)).filter(Number.isFinite);
   return storeys.length > 0 ? storeys : undefined;
 }
 
 /**
- * Whether a building or part is wholly under the ground: location=underground, or on a layer below 0 with its storeys
- * all below 0 or an underground car park in it (but for an open roof over its ramp)
+ * A building on a slope or under a bridge may have a negative layer or level alone, and the roof over an underground
+ * car park's ramp is tagged as the car park is
  */
 function underground(tags: Tags): boolean {
   if (tags.location === "underground") {
@@ -1751,7 +1646,6 @@ function underground(tags: Tags): boolean {
   return tags.parking === "underground" && tags.building !== "roof" && tags.building !== "carport";
 }
 
-/** A bridge way's bridge:structure=* and colour=*, when it is a bridge and OSM tells, and whether it is a boardwalk (not one in a tunnel) */
 function bridgeLooks(tags: Tags): { bridgeStructure?: string; bridgeColour?: string; boardwalk?: boolean } {
   const { bridge, tunnel } = layering(tags);
   if (!bridge) {
@@ -1777,7 +1671,6 @@ function layering(tags: Tags): { layer: number; bridge: boolean; tunnel: boolean
   };
 }
 
-/** The fields whose values are truthy, in their order: as `...(x && { x })` of each */
 export function truthy<T extends object>(fields: T): { [K in keyof T]?: Exclude<T[K], false | "" | 0 | null | undefined> } {
   const kept: { [K in keyof T]?: Exclude<T[K], false | "" | 0 | null | undefined> } = {};
   for (const key in fields) {
@@ -1797,7 +1690,7 @@ function optionalName(tags: Tags): { name?: string } {
   return tags.name ? { name: tags.name } : {};
 }
 
-/** Which way traffic goes on a one-way road; motorways and roundabouts are one-way unless tagged otherwise */
+/** Motorways and roundabouts are one-way unless tagged otherwise */
 function oneway(tags: Tags): { oneway?: 1 | -1 } {
   const value = tags.oneway;
   if (value === "yes" || value === "1" || value === "true") {
@@ -1812,13 +1705,11 @@ function oneway(tags: Tags): { oneway?: 1 | -1 } {
   return {};
 }
 
-/** The way traffic usually goes on a track (railway:preferred_direction=*); unset when both ways */
 function preferredDirection(tags: Tags): { preferredDirection?: 1 | -1 } {
   const value = tags["railway:preferred_direction"];
   return value === "forward" ? { preferredDirection: 1 } : value === "backward" ? { preferredDirection: -1 } : {};
 }
 
-/** Who may walk and cycle on a way: foot=*, bicycle=* and segregated=* */
 export function access(tags: Tags): { foot?: string; bicycle?: string; segregated?: boolean } {
   return {
     ...(tags.foot && { foot: tags.foot }),
@@ -1827,10 +1718,6 @@ export function access(tags: Tags): { foot?: string; bicycle?: string; segregate
   };
 }
 
-/**
- * Who may drive on a road (the most specific of motor_vehicle=*, motorcar=*, vehicle=*, access=*), whether buses may
- * (bus=*, else psv=*), its service=* and its bus bays (bus_bay=*)
- */
 export function motorAccess(tags: Tags): { motorVehicle?: string; service?: string; bus?: string; busBay?: "left" | "right" | "both" } {
   const value = tags.motorcar ?? tags.motor_vehicle ?? tags.vehicle ?? tags.access;
   const bus = tags.bus ?? tags.psv;
@@ -1843,13 +1730,12 @@ export function motorAccess(tags: Tags): { motorVehicle?: string; service?: stri
   };
 }
 
-/** A road's lanes=*, when OSM tells a whole number of them */
 function lanesOf(tags: Tags): { lanes?: number } {
   const lanes = number(tags.lanes);
   return lanes !== undefined && Number.isInteger(lanes) && lanes > 0 ? { lanes } : {};
 }
 
-/** bus:lanes=*, else psv:lanes=*, from the left */
+/** bus:lanes=* and psv:lanes=* list the lanes from the left */
 function busLaneOf(tags: Tags): { busLane?: "left" | "right" } {
   const lanes = (tags["bus:lanes"] ?? tags["psv:lanes"])?.split("|").map((lane) => lane.trim() === "designated");
   if (!lanes || oneway(tags).oneway === undefined || lanes[0] === lanes[lanes.length - 1]) {
@@ -1871,11 +1757,7 @@ function isOrientation(value: string | undefined): value is NonNullable<ParkingS
   return value === "parallel" || value === "diagonal" || value === "perpendicular";
 }
 
-/**
- * One side's parked cars: parking:<side>=* (else parking:both=*) where cars stand, lane or street_side, and its
- * :orientation; else the older parking:lane:<side>=*, the orientation, beside the carriageway where its position says
- * so (street_side, lay_by, on_kerb), else on it. None where cars do not stand there (no, separate, ...).
- */
+/** The value of the older parking:lane:<side>=* is the cars' orientation, not where they stand */
 function parkingSide(tags: Tags, side: "left" | "right"): ParkingSide | undefined {
   const kind = tags[`parking:${side}`] ?? tags["parking:both"];
   if (kind !== undefined) {
@@ -1887,8 +1769,8 @@ function parkingSide(tags: Tags, side: "left" | "right"): ParkingSide | undefine
     return undefined;
   }
   const position = tags[`parking:lane:${side}:${older}`] ?? tags[`parking:lane:both:${older}`];
-  const beside = position === "street_side" || position === "lay_by" || position === "on_kerb";
-  return { kind: beside ? "street_side" : "lane", orientation: older };
+  const besideCarriageway = position === "street_side" || position === "lay_by" || position === "on_kerb";
+  return { kind: besideCarriageway ? "street_side" : "lane", orientation: older };
 }
 
 function parkingOf(tags: Tags): { parking?: { left?: ParkingSide; right?: ParkingSide } } {
@@ -1897,7 +1779,6 @@ function parkingOf(tags: Tags): { parking?: { left?: ParkingSide; right?: Parkin
   return left || right ? { parking: { ...(left && { left }), ...(right && { right }) } } : {};
 }
 
-/** A road's sidewalks from sidewalk=*, sidewalk:both=* or sidewalk:left=* and sidewalk:right=* */
 export function sidewalks(tags: Tags): { sidewalks?: Sidewalks } {
   const side = (value: string | undefined) => (value === "yes" ? "yes" : value === "no" || value === "none" ? "no" : value === "separate" ? "separate" : undefined);
   const both = tags.sidewalk ?? tags["sidewalk:both"];
@@ -1921,7 +1802,6 @@ export function sidewalks(tags: Tags): { sidewalks?: Sidewalks } {
   return left === "no" && right === "no" ? { sidewalks: "none" } : {};
 }
 
-/** Parses an OSM length such as "12", "12.5 m" or "40'" into meters. */
 export function meters(value: string | undefined): number | undefined {
   if (value === undefined) {
     return undefined;
@@ -1934,7 +1814,7 @@ export function meters(value: string | undefined): number | undefined {
   return match[2] === "ft" || match[2] === "'" ? amount * 0.3048 : amount;
 }
 
-/** Parses a plain number such as "3" or "2.5"; lists like "3;4" use the first value. */
+/** The first of a list such as "3;4" */
 export function number(value: string | undefined): number | undefined {
   if (value === undefined) {
     return undefined;
@@ -1943,7 +1823,6 @@ export function number(value: string | undefined): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
-/** An element's points in meters, a node's one or a way's without repeats, and whether they close; undefined with none */
 export function shapeOf(element: OsmElement, toPoint: (at: LatLon) => Point): { osm: string; points: Point[]; closed: boolean } | undefined {
   if (element.type === "node" && element.lat !== undefined && element.lon !== undefined) {
     return { osm: `n${element.id}`, points: [toPoint({ lat: element.lat, lon: element.lon })], closed: false };

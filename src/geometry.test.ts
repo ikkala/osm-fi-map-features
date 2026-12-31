@@ -48,7 +48,7 @@ test("pointInPolygon honours holes", () => {
 });
 
 test("polygonTest answers as pointInPolygon on a large jagged polygon with a hole", () => {
-  // a star of 400 points, with flat runs and points on band edges, and a smaller star as the hole
+  // rounded to whole meters for flat runs and points on band edges
   const star = (n: number, r: number, cx: number, cy: number): Point[] =>
     Array.from({ length: n }, (_, k) => {
       const a = (2 * Math.PI * k) / n;
@@ -88,9 +88,8 @@ test("indexBoxes gives the boxes that may meet a rectangle once each, in their o
   assert.deepEqual(near({ minX: 500, minY: 500, maxX: 510, maxY: 510 }), []);
 });
 
-test("simplifyLine drops points closer than the tolerance", () => {
+test("simplifyLine drops points closer than the tolerance, but not the ones it is told to keep", () => {
   assert.deepEqual(simplifyLine([[0, 0], [5, 0.1], [10, 0], [10, 10]], 0.5), [[0, 0], [10, 0], [10, 10]]);
-  // but not the ones it is told to keep, such as where other lines join
   assert.deepEqual(simplifyLine([[0, 0], [5, 0], [10, 0], [20, 0.1], [30, 0]], 0.5, ([e]) => e === 5), [[0, 0], [5, 0], [30, 0]]);
 });
 
@@ -113,11 +112,9 @@ test("triangulate covers a polygon with a hole", () => {
 });
 
 test("orientedBox finds a turned rectangle's long side", () => {
-  // 8 x 2, turned 30 degrees counter-clockwise
-  const turn = (x: number, y: number): Point => [x * Math.cos(Math.PI / 6) - y * Math.sin(Math.PI / 6), x * Math.sin(Math.PI / 6) + y * Math.cos(Math.PI / 6)];
-  const box = orientedBox([turn(0, 0), turn(8, 0), turn(8, 2), turn(0, 2)]);
+  const turn30Deg = (x: number, y: number): Point => [x * Math.cos(Math.PI / 6) - y * Math.sin(Math.PI / 6), x * Math.sin(Math.PI / 6) + y * Math.cos(Math.PI / 6)];
+  const box = orientedBox([turn30Deg(0, 0), turn30Deg(8, 0), turn30Deg(8, 2), turn30Deg(0, 2)]);
   assert.deepEqual([((box.angle * 180) / Math.PI).toFixed(1), box.length.toFixed(3), box.width.toFixed(3)], ["30.0", "8.000", "2.000"]);
-  // the long side north-south
   assert.equal(((orientedBox([[0, 0], [2, 0], [2, 8], [0, 8]]).angle * 180) / Math.PI).toFixed(1), "90.0");
 });
 

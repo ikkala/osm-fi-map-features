@@ -9,7 +9,7 @@ function road(kind: string, line: Point[], extra: Partial<Road> = {}): Road {
 }
 
 const lane = { kind: "lane" } as const;
-/** A street east with walkways 2 m wide along it, their near edges `right` and `left` of its line, and one across it */
+/** The walkways' near edges are `right` and `left` of the street's line */
 function widthOf(extra: Partial<Road>, right = 10, left = 10): number {
   const street = road("secondary", [[0, 0], [100, 0]], extra);
   const beside = [-right - 1, left + 1].map((n) => road("footway", [[-20, n], [120, n]], { width: 2 }));
@@ -24,10 +24,9 @@ test("a street with cars parked on its carriageway is a lane each way wide besid
   assert.equal(widthOf({ parking: { left: { kind: "lane", orientation: "perpendicular" } }, oneway: 1, lanes: 2 }), 12);
 });
 
-test("a street is widened no farther than the walkways along both its sides", () => {
+test("a street is widened no farther than the walkways along both its sides, and not at all with one on one side alone", () => {
   assert.equal(widthOf({ parking: { left: lane, right: lane } }, 5, 9), 10);
   assert.equal(widthOf({ parking: { left: lane, right: lane } }, 3, 9), 8);
-  // a walkway on one side alone
   assert.equal(widthOf({ parking: { left: lane, right: lane } }, 10, 40), 8);
 });
 

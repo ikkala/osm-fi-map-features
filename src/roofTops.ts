@@ -1,6 +1,3 @@
-// Measured roof tops from cities' 3D building parts: WFS polygon layers with the height above sea level of
-// each part's highest roof point, fetched only for maps reaching their area. They give the buildings under
-// them their heights, and old ones a hipped roof up to the top.
 import { storeyHeight } from "./ages.ts";
 import { builtBefore } from "./startDates.ts";
 import { fetchWfs, type CacheOptions } from "./cache.ts";
@@ -10,12 +7,12 @@ import { FINNISH_DEFAULTS_MEASURED_IN_TAMPERE } from "./measuredDefaults.ts";
 import { bounds, GUESS_MIN_FILL, roofDegrees, type Building, type GeoBox } from "./osm.ts";
 import type { GeoPoint } from "./projection.ts";
 
+/** A WFS layer of 3D building parts */
 export interface RoofTopSource {
   /** Starts the cache keys */
   name: string;
   /** For logs and error messages */
   title: string;
-  /** The WFS endpoint */
   url: string;
   layer: string;
   /** The layer's geometry property */
@@ -28,7 +25,6 @@ export interface RoofTopSource {
   count?: number;
 }
 
-/** The City of Tampere's 3D building parts */
 export const TAMPERE_ROOF_TOPS: RoofTopSource = {
   name: "tampere-roof-tops",
   title: "Tampere 3D building parts",
@@ -40,27 +36,23 @@ export const TAMPERE_ROOF_TOPS: RoofTopSource = {
   count: 200000,
 };
 
-/** The open layers of 3D building parts known; a map uses those whose area it reaches into */
+/** A map uses those whose area it reaches into */
 export const ROOF_TOP_SOURCES: RoofTopSource[] = [TAMPERE_ROOF_TOPS];
 
-/** A building part with its measured roof top, as the layer has it */
 export interface RoofTopPart {
   outer: GeoPoint[];
   holes: GeoPoint[][];
-  /** Meters above sea level to the highest point of its roof */
+  /** The roof's highest point, m above sea level */
   top: number;
 }
 
-/** A building part in map meters */
 export interface MeasuredPart {
   polygon: Polygon;
+  /** m above sea level */
   top: number;
 }
 
-/**
- * Reads the parts of a WFS GeoJSON response: kattokorkeus is the roof's top, suhdemaanpintaan whether the
- * part is on, over or under the ground (those under it are left out).
- */
+/** The layer's kattokorkeus is the roof's top, suhdemaanpintaan whether the part is on, over or under the ground */
 export function parseRoofTops(response: unknown): RoofTopPart[] {
   const result: RoofTopPart[] = [];
   const ring = (value: unknown): GeoPoint[] =>
@@ -86,64 +78,46 @@ export function parseRoofTops(response: unknown): RoofTopPart[] {
   return result;
 }
 
-/** Fetches a layer's parts in a box, cached by request. */
 export async function fetchRoofTops(source: RoofTopSource, box: GeoBox, options: CacheOptions): Promise<{ parts: RoofTopPart[]; cached: boolean }> {
   const { json, cached } = await fetchWfs(source, box, options, `${source.geometry},kattokorkeus,suhdemaanpintaan`);
   return { parts: parseRoofTops(json), cached };
 }
 
-/** An outline is sampled at most this far apart (m), and at least MIN_SAMPLES times */
 const SAMPLE_M = 1;
 const MIN_SAMPLES = 100;
-/** Measured parts must cover this share of an outline */
 const MIN_COVER = 0.5;
-/** Storeys are at least this tall (m): a top lower than that is a lower wing's */
+/** A top too low for storeys of this is a lower wing's */
 const MIN_STOREY_M = 2.7;
-/** The tops fitting the storeys must cover this share of the outline */
-export const MIN_SHARE = 0.1;
-/** A top lower than this (m) is no building's */
+export const MIN_FITTING_SHARE = 0.1;
 const MIN_TOP_M = 2;
-/** Roofs are at most this steep */
-const MAX_PITCH = (50 * Math.PI) / 180;
-/** A top higher than the steepest roof and this (m) is another building's */
+const MAX_PITCH_RAD = (50 * Math.PI) / 180;
+/** A top further over the steepest roof is another building's */
 const SLACK_M = 3;
-/** A top more than this (m) over the laser scanning's roof stands on a small part of it: a chimney, a lantern */
+/** A top further over the laser scanning's roof stands on a small part of it: a chimney, a lantern */
 const OVER_ROOF_M = 1;
-/** The parts are indexed in square cells this big (m) */
 const CELL_M = 50;
 
 export interface RoofTopMatch {
-  /** Buildings whose height is now their measured top */
   heights: number;
-  /** Of them, the ones that got a hipped roof up to it */
+  /** Of the heights, those with a new hipped roof */
   roofs: number;
-  /** Of them, the ones whose top came down to the laser scanning's roof */
+  /** Of the heights, those brought down to the laser scanning's roof */
   lowered: number;
-  /** Buildings too little covered by the parts */
   uncovered: number;
-  /** Buildings whose top fits neither their storeys nor a roof */
   rejected: number;
 }
 
-/** Whether measured tops may give the building its height: an ordinary one standing on its base */
 export function measurable(b: Building): b is Building & { base: number } {
   return !(b.part || b.hasParts || b.base === undefined || b.special || b.shelter !== undefined || b.lattice || b.minHeight > 0);
 }
 
-/** The lowest top (m over its base) that a building's storeys fit under */
-export function lowestTop(b: Building): number {
+export function lowestTopOverBaseM(b: Building): number {
   return Math.max(MIN_TOP_M, (b.levels ?? 0) * MIN_STOREY_M);
 }
 
-/**
- * Sets the heights of ordinary buildings standing on their base (not parts, outlines with parts, special,
- * open or raised ones) to the measured tops over them, the median of the tops that fit their storeys, and with
- * storeys the roof between the eaves and the top: a guessed roof height up to it, else a hipped roof for an old,
- * nearly rectangular building whose top is clearly over its eaves. A top fitting neither is left out. A top that
- * fits, well over the roof laserRoof measures (m above sea level), comes down to it where that fits the storeys known.
- */
+/** laserRoof: m above sea level, undefined where not measured */
 export function applyRoofTops(buildings: Building[], parts: MeasuredPart[], laserRoof?: (b: Building) => number | undefined): RoofTopMatch {
-  const highestTop = partIndex(parts);
+  const highestTop = highestTopIndex(parts);
   const result: RoofTopMatch = { heights: 0, roofs: 0, lowered: 0, uncovered: 0, rejected: 0 };
   for (const b of buildings) {
     if (!measurable(b)) {
@@ -155,19 +129,19 @@ export function applyRoofTops(buildings: Building[], parts: MeasuredPart[], lase
       result.uncovered++;
       continue;
     }
-    const lowest = lowestTop(b);
+    const lowest = lowestTopOverBaseM(b);
     const fitting = tops.map((t) => t - base).filter((t) => t >= lowest);
-    if (fitting.length < MIN_SHARE * samples) {
+    if (fitting.length < MIN_FITTING_SHARE * samples) {
       result.rejected++;
       continue;
     }
     const box = orientedBox(b.polygon.outer);
-    const maxRise = (box.width / 2) * Math.tan(MAX_PITCH);
+    const maxRise = (box.width / 2) * Math.tan(MAX_PITCH_RAD);
     const old = builtBefore(b, FINNISH_DEFAULTS_MEASURED_IN_TAMPERE.pitchedRoofsBefore) === true;
     const rectangular = b.polygon.holes.length === 0 && Math.abs(ringArea(b.polygon.outer)) >= GUESS_MIN_FILL * box.length * box.width;
     const riseOf = (top: number) => (b.levels === undefined ? undefined : top - b.levels * storeyHeight(b));
     const pitched = (rise: number | undefined): rise is number => rise !== undefined && rise > FINNISH_DEFAULTS_MEASURED_IN_TAMPERE.flatRoofRiseM && !b.roofShape;
-    // a roof that cannot be told or drawn, or another building's top
+    // a later building's top this far over its storeys is mostly a machine room's, on a flat roof
     const rejects = (rise: number | undefined) =>
       b.roofShape && b.roofHeightEstimated
         ? rise !== undefined && rise > maxRise + SLACK_M
@@ -181,7 +155,7 @@ export function applyRoofTops(buildings: Building[], parts: MeasuredPart[], lase
     const top = lowered ? roof - base : median(fitting);
     const rise = riseOf(top);
     if (b.roofShape && b.roofHeightEstimated) {
-      // the storeys tell the eaves too roughly to make a guessed roof lower: up to the rise, at most half of the height
+      // the storeys tell the eaves too roughly to make a guessed roof lower
       b.roofHeight = Math.min(Math.max(b.roofHeight ?? 0, Math.min(rise ?? 0, maxRise)), top / 2);
     } else if (pitched(rise)) {
       b.roofShape = "hipped";
@@ -193,6 +167,7 @@ export function applyRoofTops(buildings: Building[], parts: MeasuredPart[], lase
     if (b.roofHeight !== undefined) {
       b.roofHeight = Math.min(b.roofHeight, top);
     }
+    // OSM's height gives way too: it is mostly a rule of thumb from the storeys
     b.height = top;
     delete b.heightEstimated;
     delete b.heightFromLevels;
@@ -205,7 +180,6 @@ export function applyRoofTops(buildings: Building[], parts: MeasuredPart[], lase
   return result;
 }
 
-/** The parts in a grid of CELL_M, each with its box */
 export function partGrid(parts: MeasuredPart[]): RectGrid<{ part: MeasuredPart; box: Rect }> {
   const cells = new RectGrid<{ part: MeasuredPart; box: Rect }>(CELL_M);
   for (const part of parts) {
@@ -215,8 +189,7 @@ export function partGrid(parts: MeasuredPart[]): RectGrid<{ part: MeasuredPart; 
   return cells;
 }
 
-/** The highest measured top over a point, if any part is over it */
-function partIndex(parts: MeasuredPart[]): (p: Point) => number | undefined {
+function highestTopIndex(parts: MeasuredPart[]): (p: Point) => number | undefined {
   const cells = partGrid(parts);
   return (p) => {
     let highest: number | undefined;
@@ -229,7 +202,6 @@ function partIndex(parts: MeasuredPart[]): (p: Point) => number | undefined {
   };
 }
 
-/** The highest tops over points on a grid inside an outline, and how many points there are */
 function sampleTops(polygon: Polygon, highestTop: (p: Point) => number | undefined): { tops: number[]; samples: number } {
   const step = Math.min(SAMPLE_M, Math.sqrt(Math.abs(ringArea(polygon.outer)) / MIN_SAMPLES));
   const box = bounds(polygon.outer);

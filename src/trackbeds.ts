@@ -1,43 +1,28 @@
-// Track beds: railways rise and fall gently, so a line's bed is the ground averaged along it, never more
-// than BURY_M under the ground. Lines meeting end to end share its height: a deck or tunnel floor ending
-// there, else the ground averaged around it. Tramways meeting end to end, two at a point, are one line for
-// this, their changes of grade are rounded to vertical curves, under a deck their bed leaves a tram its room, and
-// one branching off another's middle ends at that one's bed.
+// Railways rise and fall gently, so a line's bed is the ground averaged along it
 import { densify, distancesAlong, pointAt, pushTo, type Point } from "./geometry.ts";
 import type { Rail } from "./osm.ts";
 import { profileOf } from "./profile.ts";
 import { TRAMWAYS } from "./ways.ts";
 
-/** railway=* kinds that get beds, trams too */
 const BED_KINDS = new Set(["rail", "narrow_gauge", "preserved", "subway", "tram", "light_rail"]);
-/** The ground is averaged over this long a stretch, centred on each point (m) */
 const BED_WINDOW_M = 30;
-/** The ground along a line is sampled this often (m) */
 const SAMPLE_M = 2;
-/** A line is densified to this step before simplifying (m) */
 const BED_STEP_M = 10;
-/** The bed is at most this far under the ground under it (m), but where a tramway's curves or a deck take it */
-const BURY_M = 0.5;
-/** The ground at a line's end is averaged within this radius (m) */
+const MAX_BURY_M = 0.5;
 const END_RADIUS_M = 10;
-/** Points are dropped where the line and its bed stay this close to straight without them (m) */
 const TOLERANCE_M = 0.05;
-/** and a tramway's, whose curves are kept closer (m) */
 const TRAM_TOLERANCE_M = 0.02;
-/** A tramway's bed bends no tighter than this radius (m), over a crest or through a dip */
-const TRAM_CURVE_M = 300;
-/** A tramway's bed is rounded in at most this many sweeps along it */
-const ROUNDING_SWEEPS = 2000;
-/** A branch's end is this near (m) the line it branches off, which the simplified line strays from by its tolerance */
+const MIN_TRAM_CURVE_RADIUS_M = 300;
+const MAX_ROUNDING_SWEEPS = 2000;
+/** More than the simplified line strays from the line as mapped */
 const BRANCH_M = 0.5;
 
-/** A line of a chain, and whether it runs against the chain */
+/** `reversed`: the line runs against the chain */
 type Member = { rail: Rail; reversed: boolean };
 
 /**
- * Sets `bed` (reshaping the line) on railway lines without decks or floors; returns how many got one. ceilingAt
- * gives the highest a tramway's bed may be at a point of a line on a layer (under a deck), or undefined. A point
- * another of the rails or of others (the roads' lines) has stays in a tramway's line: a junction or a level crossing.
+ * Also reshapes the lines. `ceilingAt` limits only tramways' beds; a point that `others` (the roads' lines) or another
+ * rail has stays in a tramway's line, a level crossing or a junction. Returns how many lines got a bed.
  */
 export function setTrackBeds(
   rails: Rail[],
@@ -71,12 +56,11 @@ export function setTrackBeds(
 
   const eligible = rails.filter((rail) => BED_KINDS.has(rail.kind) && profileOf(rail).kind === "ground" && rail.line.length >= 2);
   const lines = new Map(eligible.map((rail) => [rail, rail.line]));
-  // the tramways' points between their ends, where another may branch off
-  const middles = new Map<string, Rail>();
+  const tramMiddles = new Map<string, Rail>();
   for (const rail of eligible) {
     if (TRAMWAYS.has(rail.kind)) {
       for (const p of rail.line.slice(1, -1)) {
-        middles.set(key(p), rail);
+        tramMiddles.set(key(p), rail);
       }
     }
   }
@@ -87,7 +71,7 @@ export function setTrackBeds(
       count += chain.length;
     }
   }
-  // a tramway branching off another's middle ends at that one's bed there, once that has it
+  // a tramway branching off another's middle ends at that one's bed, which it has only now
   for (const chain of all) {
     const [first, last] = [chain[0], chain[chain.length - 1]];
     const firstLine = lines.get(first.rail) ?? first.rail.line;
@@ -95,7 +79,7 @@ export function setTrackBeds(
     const chainEnds = [first.reversed ? firstLine[firstLine.length - 1] : firstLine[0], last.reversed ? lastLine[0] : lastLine[lastLine.length - 1]];
     let branches = false;
     for (const p of chainEnds) {
-      const main = middles.get(key(p));
+      const main = tramMiddles.get(key(p));
       const h = main && !chain.some((m) => m.rail === main) && !decks.has(key(p)) ? bedAt(main, p) : undefined;
       if (h !== undefined) {
         ends.set(key(p), h);
@@ -112,7 +96,6 @@ export function setTrackBeds(
   return count;
 }
 
-/** A line's bed (m) at its point nearest p, when that is within BRANCH_M of p */
 function bedAt(rail: Rail, p: Point): number | undefined {
   const { line, bed } = rail;
   let best: { off: number; h: number } | undefined;
@@ -128,7 +111,6 @@ function bedAt(rail: Rail, p: Point): number | undefined {
   return best && best.off <= BRANCH_M ? best.h : undefined;
 }
 
-/** The lines in chains: tramways joined end to end where exactly two meet and no deck or floor ends, others alone */
 function chains(rails: Rail[], deckEnds: Set<string>): Member[][] {
   const key = (p: Point) => `${p[0]},${p[1]}`;
   const trams = rails.filter((r) => TRAMWAYS.has(r.kind));
@@ -138,7 +120,6 @@ function chains(rails: Rail[], deckEnds: Set<string>): Member[][] {
       pushTo(byEnd, key(p), rail);
     }
   }
-  // the line going on from rail at its end p, or undefined
   const onward = (rail: Rail, p: Point): Rail | undefined => {
     const there = byEnd.get(key(p)) ?? [];
     const other = there.find((r) => r !== rail);
@@ -150,7 +131,6 @@ function chains(rails: Rail[], deckEnds: Set<string>): Member[][] {
     if (done.has(start)) {
       continue;
     }
-    // back to the chain's first line, then along it
     let first = start;
     let reversed = false;
     const seen = new Set([start]);
@@ -180,7 +160,7 @@ function chains(rails: Rail[], deckEnds: Set<string>): Member[][] {
   return out;
 }
 
-/** Sets the beds of a chain's lines; false where it has no ground */
+/** Returns false where the chain has no ground */
 function setChainBed(
   chain: Member[],
   heightAt: (e: number, n: number) => number | undefined,
@@ -188,7 +168,6 @@ function setChainBed(
   ceilingAt: (p: Point, layer: number) => number | undefined,
   meets: (p: Point) => boolean,
 ): boolean {
-  // the chain's line, densified, and where each member's points are in it
   const line: Point[] = [];
   const spans: [number, number][] = [];
   for (const { rail, reversed } of chain) {
@@ -221,16 +200,15 @@ function setChainBed(
   const half = BED_WINDOW_M / 2;
   const bed = along.map((d, i) => {
     const smooth = average(d) ?? heightAt(...line[i]) ?? first;
-    // bent to the ends' heights over half a window from each end
     const toStart = atStart === undefined ? 0 : (first - atStart) * Math.max(0, 1 - d / half);
     const toEnd = atEnd === undefined ? 0 : (last - atEnd) * Math.max(0, 1 - (length - d) / half);
     const ground = heightAt(...line[i]);
     const h = i === 0 ? first : i === line.length - 1 ? last : smooth + toStart + toEnd;
-    return ground === undefined || i === 0 || i === line.length - 1 ? h : Math.max(h, ground - BURY_M);
+    return ground === undefined || i === 0 || i === line.length - 1 ? h : Math.max(h, ground - MAX_BURY_M);
   });
   const tram = TRAMWAYS.has(chain[0].rail.kind);
   if (tram) {
-    // under a deck, the lowest ceiling within a point's segments on either side, so the line between stays under it
+    // the lowest ceiling along a point's segments on either side, so that the bed between the points stays under it too
     const layer = chain[0].rail.layer;
     const ceilings = samples.map((s) => ({ d: s.d, c: ceilingAt(pointAt(line, along, s.d), layer) }));
     const ceiling = along.map((d, i) => {
@@ -239,7 +217,7 @@ function setChainBed(
       const under = ceilings.filter((s) => s.c !== undefined && s.d >= from && s.d <= to).map((s) => s.c ?? Infinity);
       return under.length > 0 ? Math.min(...under) : Infinity;
     });
-    // a deck the curves cannot pass under (too near the line's ends) is left over it
+    // the curves cannot pass under a deck too near the line's ends
     const rounded = [...bed];
     if (round(rounded, along, ceiling)) {
       bed.splice(0, bed.length, ...rounded);
@@ -255,22 +233,17 @@ function setChainBed(
       points.reverse();
       heights.reverse();
     }
-    const kept = simplifyProfile(points, heights, tram ? TRAM_TOLERANCE_M : TOLERANCE_M, (p) => tram && meets(p));
+    const kept = keptIndices(points, heights, tram ? TRAM_TOLERANCE_M : TOLERANCE_M, (p) => tram && meets(p));
     rail.line = kept.map((i) => points[i]);
     rail.bed = kept.map((i) => heights[i]);
   });
   return true;
 }
 
-/**
- * Rounds a bed (heights at points along[i] meters along its line, its ends kept) to vertical curves no tighter than
- * TRAM_CURVE_M, under the ceilings at its points. A point off the chord between its neighbours by more than such a
- * curve's bend there is brought back to it with them, by the least change of the three, and points over their
- * ceiling down to it, sweep after sweep until none moves.
- */
+/** To vertical curves, by the least change of a point and its neighbours. Returns whether the heights settled. */
 function round(heights: number[], along: number[], ceiling: number[]): boolean {
   const last = heights.length - 1;
-  for (let sweep = 0; sweep < ROUNDING_SWEEPS; sweep++) {
+  for (let sweep = 0; sweep < MAX_ROUNDING_SWEEPS; sweep++) {
     let moved = 0;
     for (let i = 1; i < last; i++) {
       const a = along[i] - along[i - 1];
@@ -280,7 +253,7 @@ function round(heights: number[], along: number[], ceiling: number[]): boolean {
       }
       const [before, after] = [b / (a + b), a / (a + b)];
       const off = heights[i] - before * heights[i - 1] - after * heights[i + 1];
-      const bend = (a * b) / (2 * TRAM_CURVE_M);
+      const bend = (a * b) / (2 * MIN_TRAM_CURVE_RADIUS_M);
       const excess = off > bend ? off - bend : off < -bend ? off + bend : 0;
       if (excess === 0) {
         continue;
@@ -305,7 +278,6 @@ function round(heights: number[], along: number[], ceiling: number[]): boolean {
   return false;
 }
 
-/** The ground averaged over the SAMPLE_M grid within END_RADIUS_M of p, or undefined where there is none */
 function averageAround(p: Point, heightAt: (e: number, n: number) => number | undefined): number | undefined {
   let sum = 0;
   let count = 0;
@@ -321,9 +293,7 @@ function averageAround(p: Point, heightAt: (e: number, n: number) => number | un
   return count > 0 ? sum / count : undefined;
 }
 
-/** Indices of points to keep so the line and its heights stay within tolerance of straight between them, and the
- * points keep says */
-function simplifyProfile(line: Point[], heights: number[], tolerance: number, keep: (p: Point) => boolean): number[] {
+function keptIndices(line: Point[], heights: number[], tolerance: number, keep: (p: Point) => boolean): number[] {
   const kept = [0];
   let from = 0;
   while (from < line.length - 1) {

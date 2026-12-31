@@ -1,4 +1,3 @@
-// Keeps the raw responses of each source between runs, keyed by source and request.
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -6,12 +5,10 @@ import { field, items } from "./json.ts";
 import type { GeoBox } from "./osm.ts";
 
 export interface SourceCache {
-  /** The text stored under key, or undefined when there is none. */
   get(key: string): Promise<string | undefined>;
   put(key: string, text: string): Promise<void>;
 }
 
-/** A cache of one file per key in a directory. */
 export function fileCache(dir: string): SourceCache {
   return {
     async get(key) {
@@ -28,7 +25,6 @@ export function fileCache(dir: string): SourceCache {
   };
 }
 
-/** A cache in memory, for tests and one-off builds. */
 export function memoryCache(): SourceCache {
   const entries = new Map<string, string>();
   return {
@@ -47,12 +43,11 @@ export interface CacheOptions {
   refresh: boolean;
 }
 
-/** The cache key of a request: the source's name and a hash of its URL */
 export function requestKey(name: string, url: string, extension: string): string {
   return `${name}-${createHash("sha256").update(url).digest("hex").slice(0, 16)}.${extension}`;
 }
 
-/** A WFS layer's GeoJSON in a box, cached by request (`name` starts the keys, `title` names it in errors) */
+/** `name` starts the cache keys, `title` names the source in errors */
 export async function fetchWfs(
   source: { name: string; title: string; url: string; layer: string; count?: number },
   box: GeoBox,

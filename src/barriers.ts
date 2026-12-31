@@ -1,9 +1,5 @@
-// Fences, walls and hedges are cut open where ways cross them at grade and at their gates: in OSM a fence
-// often runs on over a path with no opening of its own. A wall is cut open at a tunnel's portal in it too. A parapet
-// stands on a bridge's deck, over the ways passing under it, and so does a railing on a layer over the ground: they
-// open at their gates alone. Such a railing stands on a deck a little farther out of its edge than other barriers,
-// where OSM's width of the bridge falls short of the real one, and nowhere else: off the decks it is left out, never
-// on the ground across what passes under it.
+// In OSM a fence often runs on over a path with no opening of its own. A parapet, and a railing on a layer over the
+// ground, stand on a bridge's deck, over the ways passing under it: they open at their gates alone.
 import { crossing, distancesAlong, distanceToSegment, pointKey, rectsMeet, type Point } from "./geometry.ts";
 import { deckAt } from "./bridges.ts";
 import { DeckIndex } from "./deckIndex.ts";
@@ -11,36 +7,25 @@ import { bounds, type Barrier, type Gate, type MapFeatures } from "./osm.ts";
 import { inTunnel, isBridge, profileOf } from "./profile.ts";
 import { ROOM_SIDE_M, widthOf } from "./ways.ts";
 
-/** An opening is this much (m) wider than the way through it */
 const OPENING_MARGIN_M = 0.4;
-/** A gate this close (m) to a barrier's line, spanning along it (the cosine of the angle between them at least this), is
- * in it, and opens it from post to post */
-const IN_BARRIER_M = 1;
+const GATE_IN_BARRIER_M = 1;
 const GATE_ALONG_COS = Math.cos(Math.PI / 4);
-/** A barrier is on a deck or lid this far (m) out of its edge, which is at least this much over the ground (m) */
 const ON_DECK_M = 1.5;
-const OVER_GROUND_M = 1;
-/** A railing on a layer is on a deck this far (m) out of its edge, beside a bridge wider than OSM's width */
+const MIN_OVER_GROUND_M = 1;
+/** Farther out of the deck's edge than other barriers, as a bridge is often wider than its width in OSM */
 const RAILING_ON_DECK_M = 2.5;
-/** A barrier crossing a bridge's way at this sine or more passes under it, at less runs along it */
 const CROSSING_SINE = 0.5;
-/** A barrier passing under a deck that is less than this (m) over its top is left out there */
-const UNDER_DECK_M = 0.5;
-/** A barrier is looked at this often (m) */
+const MIN_UNDER_DECK_M = 0.5;
 const SAMPLE_M = 1;
-/** A barrier crossing a tunnel's line this near its end (m), in or out of it, is the wall its portal is in */
+/** A barrier crossing a tunnel's line this near its end is the wall its portal is in */
 const PORTAL_M = 3;
-/** Pieces of a barrier shorter than this (m) are left out */
 const MIN_PIECE_M = 0.3;
 
-/**
- * Cuts the barriers open where the roads and rails cross them and at their gates (features.gates, so after
- * streets.ts), replacing each with its pieces; a parapet only at its gates. Returns how many openings were cut.
- */
+/** Run after streets.ts, which finds the features' gates */
 export function openBarriers(features: MapFeatures): number {
   const ways = [
-    ...[...features.roads.map((r) => ({ line: r.line, width: r.width, over: isBridge(r) || inTunnel(r) })), ...features.rails.map((r) => ({ line: r.line, width: widthOf(r), over: isBridge(r) || inTunnel(r) }))]
-      .filter((w) => !w.over && w.line.length >= 2),
+    ...[...features.roads.map((r) => ({ line: r.line, width: r.width, offGround: isBridge(r) || inTunnel(r) })), ...features.rails.map((r) => ({ line: r.line, width: widthOf(r), offGround: isBridge(r) || inTunnel(r) }))]
+      .filter((w) => !w.offGround && w.line.length >= 2),
     ...portals(features),
   ].map((w) => ({ ...w, box: bounds(w.line) }));
   let openings = 0;
@@ -48,7 +33,6 @@ export function openBarriers(features: MapFeatures): number {
   for (const barrier of features.barriers) {
     const box = bounds(barrier.line);
     const lengths = distancesAlong(barrier.line);
-    // [from, to] meters along the barrier
     const cuts: [number, number][] = [];
     for (const way of barrier.parapet || bridgeRailing(barrier) ? [] : ways) {
       if (!rectsMeet(way.box, box)) {
@@ -75,7 +59,7 @@ export function openBarriers(features: MapFeatures): number {
   features.barriers = pieces;
   return openings;
 }
-/** The tunnels' lines from PORTAL_M out of their ends that no other tunnel goes on from to PORTAL_M in, as wide as their rooms */
+
 function portals(features: MapFeatures): { line: Point[]; width: number }[] {
   const tunnels = [...features.roads, ...features.rails].filter((w) => profileOf(w).kind === "bored" && w.line.length >= 2);
   const points = new Map<string, number>();
@@ -100,22 +84,17 @@ function portals(features: MapFeatures): { line: Point[]; width: number }[] {
   return result;
 }
 
-/** A railing on a layer over the ground: along a bridge, on its deck however little over the ground it is */
 function bridgeRailing(barrier: Barrier): boolean {
   return barrier.kind === "fence" && barrier.material === "railing" && (barrier.layer ?? 0) > 0;
 }
 
 /**
- * Leaves out the stretches of barriers on bridges' decks and tunnels' lids (a railing along a bridge): a barrier
- * stands on the ground, which is under the deck there. One crossing a bridge's way passes under it, left out only
- * where the deck is too low for it, as where the bridge lands. A retaining wall stays under a bridge: it holds up
- * the ground there. A parapet stays too: it stands on the deck. A railing's stretches on a deck stay as onDeck,
- * not on the ground, the look of the bridge's railing there; a railing on a layer has none on the ground. Returns how
- * many stretches were left out.
+ * A barrier stands on the ground, which is under the deck where it runs along a bridge: those stretches are left out,
+ * a railing's kept as onDeck. A railing on a layer has none on the ground, across what passes under the bridge.
  */
 export function leaveOutOnDecks(features: MapFeatures, heightAt: (e: number, n: number) => number | undefined): number {
   const decks = new DeckIndex([...features.roads, ...features.rails]);
-  let count = 0;
+  let leftOut = 0;
   const pieces: Barrier[] = [];
   for (const barrier of features.barriers) {
     if (barrier.parapet) {
@@ -129,22 +108,22 @@ export function leaveOutOnDecks(features: MapFeatures, heightAt: (e: number, n: 
     const cuts: [number, number][] = [];
     for (let d = 0; d <= total; d += SAMPLE_M) {
       const [p] = between(barrier.line, lengths, d, d);
-      // the barrier's way there
       const [from] = between(barrier.line, lengths, Math.max(0, d - SAMPLE_M / 2), Math.max(0, d - SAMPLE_M / 2));
       const [to] = between(barrier.line, lengths, Math.min(total, d + SAMPLE_M / 2), Math.min(total, d + SAMPLE_M / 2));
       const ground = heightAt(...p);
       const on = decks.coversNear(p, out).some(({ kind, line, heights, half, edge, segment: nearest, distance }) => {
         const across = half + edge;
-        const high = ground !== undefined && (deckAt(line, heights, p) - ground >= OVER_GROUND_M || raised);
+        const high = ground !== undefined && (deckAt(line, heights, p) - ground >= MIN_OVER_GROUND_M || raised);
         if (kind === "lid") {
           return distance <= across + ON_DECK_M && high;
         }
+        // it holds up the ground under the bridge
         if (barrier.kind === "retaining_wall") {
           return false;
         }
-        if (sine(from, to, line[nearest], line[nearest + 1]) >= CROSSING_SINE) {
-          // across the bridge's way it passes under the deck, unless the deck is too low for it
-          return distance <= across && ground !== undefined && deckAt(line, heights, p) - ground < barrier.height + UNDER_DECK_M;
+        if (sineBetween(from, to, line[nearest], line[nearest + 1]) >= CROSSING_SINE) {
+          // it passes under the deck, unless the deck is too low for it, as where the bridge lands
+          return distance <= across && ground !== undefined && deckAt(line, heights, p) - ground < barrier.height + MIN_UNDER_DECK_M;
         }
         return distance <= across + out && high;
       });
@@ -159,14 +138,14 @@ export function leaveOutOnDecks(features: MapFeatures, heightAt: (e: number, n: 
     }
     const off = cutOut(barrier.line, lengths, cuts);
     if (raised) {
-      count += off.length;
+      leftOut += off.length;
     } else if (cuts.length === 0) {
       pieces.push(barrier);
       continue;
     } else {
       pieces.push(...off.map((line) => ({ ...barrier, line })));
     }
-    count += cuts.length;
+    leftOut += cuts.length;
     if (barrier.kind === "fence" && barrier.material === "railing") {
       for (const [from, to] of cuts) {
         const line = between(barrier.line, lengths, from, to);
@@ -177,17 +156,15 @@ export function leaveOutOnDecks(features: MapFeatures, heightAt: (e: number, n: 
     }
   }
   features.barriers = pieces;
-  return count;
+  return leftOut;
 }
 
-/** The sine of the angle between a to b and c to d, 0 where either has no length */
-function sine(a: Point, b: Point, c: Point, d: Point): number {
+function sineBetween(a: Point, b: Point, c: Point, d: Point): number {
   const [ux, uy, vx, vy] = [b[0] - a[0], b[1] - a[1], d[0] - c[0], d[1] - c[1]];
   const lengths = Math.hypot(ux, uy) * Math.hypot(vx, vy);
   return lengths > 0 ? Math.abs(ux * vy - uy * vx) / lengths : 0;
 }
 
-/** Meters along the line to the gate's point, when the gate is in the line */
 function gateCuts(line: Point[], lengths: number[], gate: Gate): [number, number][] {
   const [ue, un] = [Math.cos((gate.across * Math.PI) / 180), Math.sin((gate.across * Math.PI) / 180)];
   const posts: Point[] = [-1, 1].map((side) => [gate.point[0] + (ue * side * gate.width) / 2, gate.point[1] + (un * side * gate.width) / 2]);
@@ -195,7 +172,7 @@ function gateCuts(line: Point[], lengths: number[], gate: Gate): [number, number
   for (let i = 0; i + 1 < line.length; i++) {
     const [a, b] = [line[i], line[i + 1]];
     const length = lengths[i + 1] - lengths[i];
-    if (length <= 0 || distanceToSegment(gate.point, a, b) > IN_BARRIER_M) {
+    if (length <= 0 || distanceToSegment(gate.point, a, b) > GATE_IN_BARRIER_M) {
       continue;
     }
     const [de, dn] = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
@@ -212,10 +189,9 @@ function gateCuts(line: Point[], lengths: number[], gate: Gate): [number, number
   return cuts;
 }
 
-/** The pieces of the line left between the cuts (meters along it), at least MIN_PIECE_M long */
-export function cutOut(line: Point[], lengths: number[], cuts: [number, number][]): Point[][] {
+export function cutOut(line: Point[], lengths: number[], cutsAlongM: [number, number][]): Point[][] {
   const total = lengths[lengths.length - 1];
-  const sorted = [...cuts].sort((a, b) => a[0] - b[0]);
+  const sorted = [...cutsAlongM].sort((a, b) => a[0] - b[0]);
   const kept: [number, number][] = [];
   let from = 0;
   for (const [a, b] of sorted) {
@@ -230,8 +206,7 @@ export function cutOut(line: Point[], lengths: number[], cuts: [number, number][
   return kept.filter(([a, b]) => b - a >= MIN_PIECE_M).map(([a, b]) => between(line, lengths, a, b));
 }
 
-/** The part of the line from a to b meters along it */
-function between(line: Point[], lengths: number[], a: number, b: number): Point[] {
+function between(line: Point[], lengths: number[], fromM: number, toM: number): Point[] {
   const at = (d: number): Point => {
     let i = 0;
     while (i + 2 < lengths.length && lengths[i + 1] < d) {
@@ -241,6 +216,6 @@ function between(line: Point[], lengths: number[], a: number, b: number): Point[
     const t = span > 0 ? (d - lengths[i]) / span : 0;
     return [line[i][0] + (line[i + 1][0] - line[i][0]) * t, line[i][1] + (line[i + 1][1] - line[i][1]) * t];
   };
-  const inside = line.filter((_, i) => lengths[i] > a && lengths[i] < b);
-  return [at(a), ...inside, at(b)];
+  const inside = line.filter((_, i) => lengths[i] > fromM && lengths[i] < toM);
+  return [at(fromM), ...inside, at(toM)];
 }

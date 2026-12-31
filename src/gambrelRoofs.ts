@@ -1,61 +1,52 @@
-// Gambrel roofs: two slopes on either side of the ridge, the lower one much steeper, which hold a storey in the roof.
-// Fitted to the laser scanning's points (laserScanning.ts) over an outline near its box, the ridge along the box or
-// across it: the points out to the eaves count, where the lower slopes are, and the ridge may lie a little off the
-// box's middle line, as an outline drawn on an aerial photograph lies a little off the roof. For each offset of the
-// ridge and each place of the knee the two slopes are fitted (fitProfile), and so a gabled roof
-// on the same points; the best is the one the points lie nearest, each counted at most MISS_CAP_M, so that a
-// chimney's or a tree's do not outweigh the lower slopes' few. It is a gambrel roof (isGambrel) where its slopes bend
-// as one's do and its lower slopes' points, on both sides, lie much nearer it than a gabled roof: dormers on them
-// and lower roofs beside them make the whole roof's misses alike. The roof is drawn as triangles (roofFaces) over the
-// outline, centred on its box, the knee's share of the roof's height along the outline's sides.
 import { inBoxFrame, orientedBox, ringArea, triangulate, type Point, type Polygon } from "./geometry.ts";
 import { GUESS_MIN_FILL, type Building } from "./osm.ts";
 import type { RoofFaces } from "./roofRidges.ts";
 
+/** Kept in the cache's files */
 export interface GambrelFit {
-  /** 0 with the ridge along the long side of the outline's oriented box, 90 across it */
+  /** Degrees: 0 with the ridge along the long side of the outline's oriented box, 90 across it */
   angle: number;
-  /** How far (m) the ridge lies off the box's middle line, to the left of the ridge's direction */
+  /**
+   * The ridge's from the box's middle line, to the left of the ridge's direction (m): the outline's error, not the
+   * roof's, which is drawn centred on the outline
+   */
   offset: number;
-  /** The knee's distance from the ridge, a share of the way to the eaves */
+  /** Its distance from the ridge, a share of the way to the eaves */
   knee: number;
-  /** From the eaves at the outline to the top (m) */
+  /** From the eaves to the top (m) */
   rise: number;
-  /** The top (m above sea level) */
+  /** m above sea level */
   top: number;
-  /** Rise over run of the upper slopes, and of the lower */
+  /** Rise over run, of the upper slopes */
   slope: number;
   lowerSlope: number;
-  /** The mean distance of the points from the fit, each counted at most MISS_CAP_M (m) */
+  /** The points' mean distance from the fit, each capped (m) */
   miss: number;
-  /** The median distance of the lower slopes' points from the fit, and from a gabled roof fitted to the same points (m) */
+  /** The median distance of the lower slopes' points (m) */
   lowerMiss: number;
+  /** The same points' from a gabled roof (m) */
   gabledLowerMiss: number;
-  /** The points on the lower slopes: the fewer of the two sides' */
+  /** On the side with fewer */
   lowerPoints: number;
 }
 
-/** How far (m) the ridge may lie off the box's middle line, and the steps it is tried in */
+/** An outline drawn on an aerial photograph lies a little off the roof */
 const OFFSET_M = 1.5;
 const OFFSET_STEP_M = 0.25;
-/** The knee's places tried, as shares of the way from the ridge to the eaves */
 const KNEES = [0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9];
-/** Points this close (m) to the gable ends, and to the eaves, are left out (walls, misalignment) */
+/** Points nearer the edges may be the walls', or off a misaligned outline */
 const END_MARGIN_M = 0.5;
 const EAVE_MARGIN_M = 0.3;
-/** A point's distance from a fit counts at most this much (m) */
+/** Keeps a chimney's or a tree's points from outweighing the lower slopes' few */
 const MISS_CAP_M = 0.6;
-/** Fewer points than this tell no gambrel roof */
 const MIN_POINTS = 24;
-/** Rounds of leaving out the points far off the fit, and how far: this many times the typical miss, at least the floor */
 const TRIM_ROUNDS = 3;
 const TRIM_TIMES = 3;
 const TRIM_FLOOR_M = 0.3;
 
-/** Points near an outline (east, north, height) that its gambrel roof is fitted to reach this far (m) past it */
 export const GAMBREL_REACH_M = OFFSET_M + 0.5;
 
-/** The least squares fit of z = c0 + c1 * x1 + c2 * x2 over the rows (x1, x2, z), or undefined where it is singular */
+/** The least squares fit of z = c0 + c1 * x1 + c2 * x2 */
 function solve(rows: [number, number, number][]): [number, number, number] | undefined {
   const m = [0, 0, 0, 0, 0, 0, 0, 0, 0];
   const r = [0, 0, 0];
@@ -77,7 +68,7 @@ function solve(rows: [number, number, number][]): [number, number, number] | und
   return [det(column(0)) / d, det(column(1)) / d, det(column(2)) / d];
 }
 
-/** The least squares fit of z = c0 + c1 * x1 over the rows (x1, unused, z), c2 0, or undefined where it is singular */
+/** As solve, with c2 = 0 */
 function line(rows: [number, number, number][]): [number, number, number] | undefined {
   let [n, sx, sz, sxx, sxz] = [0, 0, 0, 0, 0];
   for (const [x, , z] of rows) {
@@ -91,29 +82,24 @@ function line(rows: [number, number, number][]): [number, number, number] | unde
   return [(sz - c1 * sx) / n, c1, 0];
 }
 
-/** The lower median, 0 of none */
 export function median(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
   return sorted.length === 0 ? 0 : sorted[Math.floor((sorted.length - 1) / 2)];
 }
 
-/**
- * Fits z = top - slope * min(d, k) - lower * max(d - k, 0) to the points (distance from the ridge, height), the
- * far ones left out; k past every point fits a gabled roof. Returns the fit and its capped mean miss over all points.
- */
-function fitProfile(points: [number, number][], k: number): { top: number; slope: number; lower: number; miss: number } | undefined {
-  const gabled = points.every(([d]) => d <= k);
+function fitProfile(points: [fromRidgeM: number, height: number][], kneeM: number): { top: number; slope: number; lower: number; miss: number } | undefined {
+  const gabled = points.every(([d]) => d <= kneeM);
   let kept = points;
   let fit: { top: number; slope: number; lower: number } | undefined;
   for (let round = 0; round <= TRIM_ROUNDS; round++) {
-    const rows = kept.map(([d, z]): [number, number, number] => [-Math.min(d, k), gabled ? 0 : -Math.max(d - k, 0), z]);
+    const rows = kept.map(([d, z]): [number, number, number] => [-Math.min(d, kneeM), gabled ? 0 : -Math.max(d - kneeM, 0), z]);
     const solved = gabled ? line(rows) : solve(rows);
     if (solved === undefined) {
       break;
     }
     const f = { top: solved[0], slope: solved[1], lower: solved[2] };
     fit = f;
-    const misses = points.map(([d, z]) => Math.abs(z - (f.top - f.slope * Math.min(d, k) - f.lower * Math.max(d - k, 0))));
+    const misses = points.map(([d, z]) => Math.abs(z - (f.top - f.slope * Math.min(d, kneeM) - f.lower * Math.max(d - kneeM, 0))));
     const limit = Math.max(TRIM_TIMES * median(misses), TRIM_FLOOR_M);
     const next = points.filter((_, i) => misses[i] <= limit);
     if (next.length < MIN_POINTS / 2 || next.length === kept.length) {
@@ -125,16 +111,12 @@ function fitProfile(points: [number, number][], k: number): { top: number; slope
     return undefined;
   }
   const f = fit;
-  const miss = points.reduce((sum, [d, z]) => sum + Math.min(MISS_CAP_M, Math.abs(z - (f.top - f.slope * Math.min(d, k) - f.lower * Math.max(d - k, 0)))), 0) / points.length;
+  const miss = points.reduce((sum, [d, z]) => sum + Math.min(MISS_CAP_M, Math.abs(z - (f.top - f.slope * Math.min(d, kneeM) - f.lower * Math.max(d - kneeM, 0)))), 0) / points.length;
   return { ...f, miss };
 }
 
-/**
- * The gambrel roof that fits the points near an outline best (east, north, height: those over the ground within
- * GAMBREL_REACH_M of it, inside or out), its ridge along the outline's box or across it; undefined with too few, or
- * for an outline with holes or far from its box (GUESS_MIN_FILL)
- */
-export function fitGambrel(points: [number, number, number][], outline: Polygon): GambrelFit | undefined {
+/** The points: those over the ground within GAMBREL_REACH_M of the outline, inside or out */
+export function fitGambrel(points: [east: number, north: number, height: number][], outline: Polygon): GambrelFit | undefined {
   const box = orientedBox(outline.outer);
   if (outline.holes.length > 0 || Math.abs(ringArea(outline.outer)) < GUESS_MIN_FILL * box.length * box.width) {
     return undefined;
@@ -142,17 +124,16 @@ export function fitGambrel(points: [number, number, number][], outline: Polygon)
   const local = inBoxFrame(points, outline.outer, box.angle);
   let best: GambrelFit | undefined;
   for (const angle of [0, 90]) {
-    // along the ridge (s) and across it (t), and their half extents
-    const [along, run] = angle === 0 ? [box.length / 2, box.width / 2] : [box.width / 2, box.length / 2];
+    const [halfRidge, run] = angle === 0 ? [box.length / 2, box.width / 2] : [box.width / 2, box.length / 2];
     const turned = local.map(([u, v, z]) => (angle === 0 ? [u, v, z] : [v, -u, z]));
     let gambrel: GambrelFit | undefined;
     for (let offset = -OFFSET_M; offset <= OFFSET_M + 1e-9; offset += OFFSET_STEP_M) {
       const profile: [number, number][] = [];
       const sides: number[] = [];
-      for (const [s, t, z] of turned) {
-        if (Math.abs(s) <= along - END_MARGIN_M && Math.abs(t - offset) <= run - EAVE_MARGIN_M) {
-          profile.push([Math.abs(t - offset), z]);
-          sides.push(t >= offset ? 1 : 0);
+      for (const [along, across, z] of turned) {
+        if (Math.abs(along) <= halfRidge - END_MARGIN_M && Math.abs(across - offset) <= run - EAVE_MARGIN_M) {
+          profile.push([Math.abs(across - offset), z]);
+          sides.push(across >= offset ? 1 : 0);
         }
       }
       if (profile.length < MIN_POINTS) {
@@ -206,27 +187,24 @@ export function fitGambrel(points: [number, number, number][], outline: Polygon)
   };
 }
 
-/** The least and the most an upper slope may rise, the least and most a lower one, and the least they differ by (degrees) */
 const MIN_UPPER_DEGREES = 12;
 const MAX_UPPER_DEGREES = 40;
 const MIN_LOWER_DEGREES = 40;
 const MAX_LOWER_DEGREES = 80;
 const MIN_BEND_DEGREES = 20;
-/**
- * A gambrel roof's miss is at most this (m), and on its lower slopes at most this much, and this share of a gabled
- * roof's, which misses them by at least this much (m): the lower slopes' few points tell it apart
- */
 const MAX_MISS_M = 0.22;
+/**
+ * The lower slopes' few points tell a gambrel roof from a gabled one: over the whole roof, dormers and lower roofs
+ * beside it make the two miss alike
+ */
 const MAX_LOWER_MISS_M = 0.4;
-const GABLED_SHARE = 0.5;
+const MAX_SHARE_OF_GABLED_MISS = 0.5;
 const MIN_GABLED_LOWER_MISS_M = 0.4;
-/** The fewer side's points on the lower slopes are at least this many */
 const MIN_LOWER_POINTS = 4;
-/** A gambrel roof rises at least this much (m), its lower slopes at least this much: a storey's walls, not a kick at the eaves */
 const MIN_RISE_M = 2;
+/** A storey's walls, not a kick at the eaves */
 export const MIN_LOWER_RISE_M = 1.5;
 
-/** Whether a fit is a gambrel roof: its slopes bent as one's, fitting the points closely, much better than a gabled roof */
 export function isGambrel(fit: GambrelFit): boolean {
   const degrees = (slope: number) => (Math.atan(slope) * 180) / Math.PI;
   const [upper, lower] = [degrees(fit.slope), degrees(fit.lowerSlope)];
@@ -238,7 +216,7 @@ export function isGambrel(fit: GambrelFit): boolean {
     lower - upper >= MIN_BEND_DEGREES &&
     fit.miss <= MAX_MISS_M &&
     fit.lowerMiss <= MAX_LOWER_MISS_M &&
-    fit.lowerMiss <= GABLED_SHARE * fit.gabledLowerMiss &&
+    fit.lowerMiss <= MAX_SHARE_OF_GABLED_MISS * fit.gabledLowerMiss &&
     fit.gabledLowerMiss >= MIN_GABLED_LOWER_MISS_M &&
     fit.lowerPoints >= MIN_LOWER_POINTS &&
     fit.rise >= MIN_RISE_M &&
@@ -246,13 +224,12 @@ export function isGambrel(fit: GambrelFit): boolean {
   );
 }
 
-/** The share of a gambrel roof's height at its knee, from the eaves */
+/** Of the roof's height, from the eaves */
 export function kneeShare(fit: Pick<GambrelFit, "knee" | "slope" | "lowerSlope">): number {
   const lower = fit.lowerSlope * (1 - fit.knee);
   return lower / (fit.slope * fit.knee + lower);
 }
 
-/** The points of a ring with t (across the ridge) between lo and hi, its edges cut where they cross them */
 function clipBetween(ring: Point[], t: (p: Point) => number, lo: number, hi: number): Point[] {
   let out = ring;
   for (const [limit, keep] of [
@@ -276,27 +253,17 @@ function clipBetween(ring: Point[], t: (p: Point) => number, lo: number, hi: num
   return out;
 }
 
-/**
- * A gambrel roof's faces over an outline (map metres), its ridge at angle (radians counter-clockwise from east)
- * through the middle of the outline's extent across it, kneeHeight of the roof's height at the knee, a share knee of
- * the way from the ridge to the eaves (profileFaces)
- */
-export function gambrelFaces(outer: Point[], angle: number, knee: number, kneeHeight: number): RoofFaces {
-  return profileFaces(outer, angle, [
+export function gambrelFaces(outer: Point[], ridgeRad: number, kneeRunShare: number, kneeHeightShare: number): RoofFaces {
+  return profileFaces(outer, ridgeRad, [
     [0, 1],
-    [knee, kneeHeight],
+    [kneeRunShare, kneeHeightShare],
     [1, 0],
   ]);
 }
 
-/**
- * A roof's faces over an outline (map metres), its ridge at angle (radians counter-clockwise from east) through the
- * middle of the outline's extent across it, by its profile: [distance, share] from the ridge ([0, 1]) out to the
- * eaves ([1, 0]), the distance a share of the way to the eaves and the share of the roof's height there, straight
- * between them. The outline is cut into slopes between the profile's distances on either side, each triangulated.
- */
-export function profileFaces(outer: Point[], angle: number, profile: [number, number][]): RoofFaces {
-  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+/** The profile: from the ridge, [0, 1], out to the eaves, [1, 0] */
+export function profileFaces(outer: Point[], ridgeRad: number, profile: [runShare: number, heightShare: number][]): RoofFaces {
+  const [cos, sin] = [Math.cos(ridgeRad), Math.sin(ridgeRad)];
   const across = (p: Point) => -p[0] * sin + p[1] * cos;
   const ts = outer.map(across);
   const [t0, t1] = [Math.min(...ts), Math.max(...ts)];
@@ -314,8 +281,8 @@ export function profileFaces(outer: Point[], angle: number, profile: [number, nu
     }
     return profile[profile.length - 1][1];
   };
-  // the cuts across the outline, out past the eaves at either end
-  const cuts = profile.map(([d], i) => (i === profile.length - 1 ? run + 1 : d * run));
+  const pastEaves = run + 1;
+  const cuts = profile.map(([d], i) => (i === profile.length - 1 ? pastEaves : d * run));
   const bands: [number, number][] = [];
   for (let i = cuts.length - 1; i > 0; i--) {
     bands.push([-cuts[i], -cuts[i - 1]]);
@@ -340,24 +307,17 @@ export function profileFaces(outer: Point[], angle: number, profile: [number, nu
   return faces;
 }
 
-/**
- * Where OSM tags a gambrel roof the knee is this share of the way from the ridge to the eaves, at this share of the
- * roof's height: about where the laser scanning finds it
- */
-const TAGGED_KNEE = 0.65;
-const TAGGED_KNEE_HEIGHT = 0.7;
+/** OSM does not tell where the knee is: about where the laser scanning finds it */
+const TAGGED_KNEE_RUN_SHARE = 0.65;
+const TAGGED_KNEE_HEIGHT_SHARE = 0.7;
 
-/**
- * Draws the gabled roofs OSM tags gambrel (roofGambrel) by their faces (gambrelFaces), the knee at TAGGED_KNEE, where
- * their outline has no holes and is near its box. Returns how many.
- */
-export function taggedGambrels(buildings: Building[]): number {
+export function drawTaggedGambrels(buildings: Building[]): number {
   let count = 0;
   for (const b of buildings) {
     if (!b.roofGambrel || b.roofAngle === undefined || !drawableByFaces(b)) {
       continue;
     }
-    b.roofFaces = gambrelFaces(b.polygon.outer, (b.roofAngle * Math.PI) / 180, TAGGED_KNEE, TAGGED_KNEE_HEIGHT);
+    b.roofFaces = gambrelFaces(b.polygon.outer, (b.roofAngle * Math.PI) / 180, TAGGED_KNEE_RUN_SHARE, TAGGED_KNEE_HEIGHT_SHARE);
     delete b.roofShape;
     delete b.roofAngle;
     count++;
@@ -365,10 +325,6 @@ export function taggedGambrels(buildings: Building[]): number {
   return count;
 }
 
-/**
- * Whether a building's gabled roof may be drawn by faces of another profile instead: its ridge and height known, no
- * faces yet, its outline without holes and near its box
- */
 export function drawableByFaces(b: Building): boolean {
   const box = orientedBox(b.polygon.outer);
   return (

@@ -28,7 +28,6 @@ test("railway platforms are areas of their own, a multipolygon's holes kept", ()
         tags: { type: "multipolygon", railway: "platform", public_transport: "platform" },
         members: [
           { type: "way", role: "outer", geometry: rectangle(0, 10, 100, 18) },
-          // stairs down through it
           { type: "way", role: "inner", geometry: rectangle(40, 12, 44, 16) },
         ],
       },
@@ -42,25 +41,21 @@ test("railway platforms are areas of their own, a multipolygon's holes kept", ()
 });
 
 test("a platform's top is the ground's median inside it: the ridge the elevation model has, not its smoothed edges", () => {
-  // a platform 6 m wide over ground that rises from 95.4 at its edges to 96.3 a meter in
   const platform: Area = { osm: "w1", kind: "platform", polygon: { outer: [[0, 0], [50, 0], [50, 6], [0, 6]], holes: [] } };
   const grass: Area = { osm: "w2", kind: "grass", polygon: { outer: [[0, 0], [10, 0], [10, 10]], holes: [] } };
   const ground = (_e: number, n: number) => (n < 1 || n > 5 ? 95.4 : 96.3);
   assert.equal(setPlatformTops([platform, grass], ground), 1);
   assert.equal(platform.top, 96.3);
   assert.equal(grass.top, undefined);
-  // no ground known: no top
-  const unknown: Area = { osm: "w3", kind: "platform", polygon: platform.polygon };
-  assert.equal(setPlatformTops([unknown], () => undefined), 0);
-  assert.equal(unknown.top, undefined);
+  const withoutGround: Area = { osm: "w3", kind: "platform", polygon: platform.polygon };
+  assert.equal(setPlatformTops([withoutGround], () => undefined), 0);
+  assert.equal(withoutGround.top, undefined);
 });
 
 test("a tram stop's platform stands over the lowest bed of the tramway beside it, not over one passing under it", () => {
   const stop: Area = { osm: "w1", kind: "platform", polygon: { outer: [[0, 1.5], [30, 1.5], [30, 4], [0, 4]], holes: [] } };
   const station: Area = { osm: "w2", kind: "platform", polygon: { outer: [[0, 101.5], [30, 101.5], [30, 104], [0, 104]], holes: [] } };
-  // level along the stop, rising to 102 well past it
   const tram: Rail = { osm: "w3", kind: "light_rail", layer: 0, bridge: false, tunnel: false, line: [[-20, 0], [30, 0], [100, 0]], bed: [100, 100, 102] };
-  // out of a tunnel under the station's platform, 6 m under it
   const under: Rail = { osm: "w4", kind: "light_rail", layer: 0, bridge: false, tunnel: false, line: [[0, 102], [30, 102]], bed: [94, 94] };
   const ground = (_e: number, n: number) => (n < 50 ? 100.2 : 100);
   assert.equal(setPlatformTops([stop, station], ground, [tram, under]), 2);
@@ -72,12 +67,10 @@ test("a tram stop's platform stands over the lowest bed of the tramway beside it
 
 test("a tram stop's platform rises with the tramway beside it, as a street on a hill does, level across", () => {
   const stop: Area = { osm: "w1", kind: "platform", polygon: { outer: [[0, 1.5], [30, 1.5], [30, 4], [0, 4]], holes: [] } };
-  // rising 1 m along the stop eastward
   const tram: Rail = { osm: "w3", kind: "light_rail", layer: 0, bridge: false, tunnel: false, line: [[-20, 0], [0, 0], [30, 0], [100, 0]], bed: [100, 100, 101, 101] };
   assert.equal(setPlatformTops([stop], () => 100.5, [tram]), 1);
   const slope = stop.slope;
   assert.ok(slope);
-  // along its middle line from end to end, 0.4 m over the bed abeam: 100.4 m at the west end, 101.4 m at the east
   assert.deepEqual(slope.ends.map((p) => p.map((v) => Math.round(v * 100) / 100)), [[0, 2.75], [30, 2.75]]);
   assert.ok(Math.abs(slope.tops[0] - 100.4) < 0.1 && Math.abs(slope.tops[1] - 101.4) < 0.1, String(slope.tops));
   assert.equal(stop.top, slope.tops[0]);
@@ -85,7 +78,6 @@ test("a tram stop's platform rises with the tramway beside it, as a street on a 
 
 test("a rising tram stop's platform is nowhere more than 0.4 m over the bed beside it, where that sags", () => {
   const stop: Area = { osm: "w1", kind: "platform", polygon: { outer: [[0, 1.5], [40, 1.5], [40, 4], [0, 4]], holes: [] } };
-  // rising 1 m along it, sagging 0.3 m in its middle
   const tram: Rail = { osm: "w3", kind: "light_rail", layer: 0, bridge: false, tunnel: false, line: [[0, 0], [20, 0], [40, 0]], bed: [100, 100.2, 101] };
   assert.equal(setPlatformTops([stop], () => 100.5, [tram]), 1);
   const slope = stop.slope;

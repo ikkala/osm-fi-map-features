@@ -1,32 +1,19 @@
-// The height buildings stand at on sloping ground: at an OSM entrance, else at their highest ground, with
-// walls down to the lowest ground (a plinth or basement on the downhill side).
 import { inRect, pointInPolygon, rectsMeet, ringCentroid, type Point, type Polygon, type Ring } from "./geometry.ts";
 import { bounds, LEVEL_HEIGHT_M, type Area, type Building, type Entrance } from "./osm.ts";
 import { platformTopAt } from "./platforms.ts";
 
-/** A building stands at most this far above its lowest ground (m), so it does not tower on a steep slope */
+/** So that a building does not tower on a steep slope */
 export const MAX_PLINTH_M = 6;
-/** Ground heights are sampled at the outline's corners and this often along its edges (m) */
 const SAMPLE_M = 2;
-/** Entrances that say nothing of the floor: often down to a basement or up a ramp */
+/** Often down to a basement or up a ramp: they say nothing of the floor */
 const NOT_FLOOR_ENTRANCES = new Set(["service", "emergency", "exit", "garage", "underground"]);
-/** A door has at least this much room over the ground by it under the roof (m) */
 const ROOM_OVER_DOOR_M = 2.5;
-/** An open roof of an estimated height has this much room over the ways under it, under its own thickness (m) */
 const ROOM_UNDER_ROOF_M = 2.5;
 const ROOF_THICKNESS_M = 0.3;
 
 /**
- * Sets every building's base (m above sea level): the ground at its OSM entrance (a main one first), else its
- * highest ground; at most MAX_PLINTH_M above its lowest ground, and at least the top of any tunnel lid under it.
- * Parts share the base of their outline. A building lower than ROOM_OVER_DOOR_M over the ground at one of its
- * doors (a stair hall up a slope) is made taller and pushed to raised. A building or part with a minHeight and
- * nothing under it counts that minHeight from its own highest ground. Open shelters get a base only on a lid or
- * a railway platform (an area with a top) under them; one of an estimated height is made tall enough for
- * ROOM_UNDER_ROOF_M over the ways under it, standing at its lowest corner on a slope. A carport stands as a
- * building does, so there is room for a car under all of it on a slope. A building or part with a base also gets its
- * own low: the lowest ground along its outline and holes, which its walls reach down to, from lowAt (the ground
- * stepped at the buildings' walls, buildingSteps.ts). Returns how many buildings got a base.
+ * Returns how many buildings got a base. Those made taller for a door up the slope are pushed to raised. lowAt is the
+ * ground stepped at the buildings' walls, which the walls reach down to
  */
 export function setBuildingBases(
   buildings: Building[],
@@ -47,9 +34,8 @@ export function setBuildingBases(
     const door = mapped.find((e) => e.kind === "main") ?? mapped[0];
     const atDoor = door && heightAt(...door.at);
     const base = atDoor === undefined ? top : Math.max(range.low, Math.min(top, atDoor));
-    return Math.max(base, lidUnder(b, lids));
+    return Math.max(base, highestLidUnder(b, lids));
   };
-  // an outline with parts: its entrances and those on its parts
   const outlines = buildings.filter((b) => b.hasParts).map((b) => ({ b, box: bounds(b.polygon.outer), entrances: [...(b.entrances ?? [])] }));
   const outlineOf = (part: Building) => {
     const centre = ringCentroid(part.polygon.outer);
@@ -64,7 +50,6 @@ export function setBuildingBases(
     }
   }
   const outlineBases = new Map(outlines.map((o) => [o, baseOf(o.b, o.entrances)]));
-  // what is drawn (not the outlines with parts), to see whether anything stands under a raised building
   const drawn = buildings.filter((b) => !b.hasParts).map((b) => ({ b, box: bounds(b.polygon.outer) }));
   const floating = (b: Building) => {
     const centre = ringCentroid(b.polygon.outer);
@@ -77,9 +62,10 @@ export function setBuildingBases(
   for (const b of buildings) {
     delete b.base;
     delete b.low;
+    // a carport stands as a building does, at its highest ground: there is room for a car under all of it on a slope
     if (b.shelter !== undefined && b.shelter !== "carport") {
-      // on a lid, so its posts do not reach down into the tunnel, or on a platform, its roof over the platform
-      const under = Math.max(lidUnder(b, lids), platformUnder(b, platforms));
+      // on a lid its posts do not reach down into the tunnel
+      const under = Math.max(highestLidUnder(b, lids), highestPlatformUnder(b, platforms));
       if (Number.isFinite(under)) {
         b.base = under;
         count++;
@@ -117,7 +103,6 @@ export function setBuildingBases(
   return count;
 }
 
-/** Makes an open roof tall enough for ROOM_UNDER_ROOF_M over the highest ground of the ways under it */
 function raiseOverWays(b: Building, ways: { line: Point[] }[], heightAt: (e: number, n: number) => number | undefined): void {
   const box = bounds(b.polygon.outer);
   const corners = b.polygon.outer.map((p) => heightAt(...p)).filter((h) => h !== undefined);
@@ -145,8 +130,7 @@ function raiseOverWays(b: Building, ways: { line: Point[] }[], heightAt: (e: num
   b.height = Math.max(b.height, high + ROOM_UNDER_ROOF_M + ROOF_THICKNESS_M - base);
 }
 
-/** The highest top of the platforms under a building (its outline sampled), a rising one's where it is, or -Infinity */
-function platformUnder(b: Building, platforms: Area[]): number {
+function highestPlatformUnder(b: Building, platforms: Area[]): number {
   const box = bounds(b.polygon.outer);
   let top = -Infinity;
   for (const platform of platforms) {
@@ -167,7 +151,6 @@ function platformUnder(b: Building, platforms: Area[]): number {
   return top;
 }
 
-/** The ring's corners and points every SAMPLE_M along its edges */
 function alongRing(ring: Ring): Point[] {
   const points: Point[] = [];
   for (let i = 0; i < ring.length; i++) {
@@ -180,8 +163,7 @@ function alongRing(ring: Ring): Point[] {
   return points;
 }
 
-/** The highest top of the lids under a building (sampled along the tunnels), or -Infinity */
-function lidUnder(b: Building, lids: { line: Point[]; lid: number[] }[]): number {
+function highestLidUnder(b: Building, lids: { line: Point[]; lid: number[] }[]): number {
   const box = bounds(b.polygon.outer);
   let top = -Infinity;
   for (const { line, lid } of lids) {
@@ -200,13 +182,11 @@ function lidUnder(b: Building, lids: { line: Point[]; lid: number[] }[]): number
   return top;
 }
 
-/** The lowest ground along a polygon's outer ring and its holes, where its walls stand, or undefined */
 function lowestGround(polygon: Polygon, heightAt: (e: number, n: number) => number | undefined): number | undefined {
   const lows = [polygon.outer, ...polygon.holes].flatMap((ring) => groundRange(ring, heightAt)?.low ?? []);
   return lows.length > 0 ? Math.min(...lows) : undefined;
 }
 
-/** The lowest and highest ground along a ring, or undefined where the elevation model has none */
 function groundRange(ring: Ring, heightAt: (e: number, n: number) => number | undefined): { low: number; high: number } | undefined {
   let low = Infinity;
   let high = -Infinity;

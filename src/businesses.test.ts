@@ -49,11 +49,10 @@ test("lowestLevel reads lists and ranges", () => {
 });
 
 test("placeBusinesses: a front on the street side of the building, not against its neighbour", () => {
-  // two buildings wall to wall along a street to their south, a yard to their north
   const a = rectangle("w10", 0, 0, 20, 15);
   const b = rectangle("w11", 20, 0, 20, 15);
   const roads = [street([[-50, -10], [100, -10]])];
-  // nearest to the wall against b, then to the yard, but the street side wins
+  // nearest to the wall against b, then to the yard's
   const clothes = shop("n1", [19, 9]);
   const counts = placeBusinesses([a, b], [clothes], roads);
   assert.deepEqual(counts, { placed: 1, fronts: 1, atDoors: 0 });
@@ -100,7 +99,6 @@ test("placeBusinesses: fronts at one door or spot move apart along the wall, or 
   const fourth = shop("n11", [10, 5]);
   const counts = placeBusinesses([block], [first, second, third, fourth], roads);
   assert.deepEqual(first.front, { at: [10, 0], toward: 270, entrance: true });
-  // 6 m on either side along the 20 m street wall; there is no room for a fourth
   assert.deepEqual(second.front, { at: [16, 0], toward: 270 });
   assert.deepEqual(third.front, { at: [4, 0], toward: 270 });
   assert.equal(fourth.front, undefined);

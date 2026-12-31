@@ -9,7 +9,6 @@ const CORNER: Point = [326000, 6822000];
 const AT: Point = [327000, 6823000];
 const east = (m: number): Point => [AT[0] + m, AT[1]];
 
-/** The canopy of round crowns on open ground: domes of a height (m) and a width */
 const domes = (...trees: { at: Point; height: number; crown: number }[]) => ([e, n]: Point): number =>
   Math.max(0, ...trees.map(({ at, height, crown }) => {
     const out = Math.hypot(e - at[0], n - at[1]) / (crown / 2);
@@ -22,9 +21,9 @@ test("a tree alone is as high and wide as its canopy, whatever the register's cl
   const tree = measureCrowns([{ at: AT, height: 18 }], canopy).get(0);
   near(tree?.height, 28, 0.5);
   near(tree?.crown, 25, 2);
-  // the points missing here and there
   let k = 0;
-  near(measureCrowns([{ at: AT, height: 18 }], (cell) => (k++ % 3 === 0 ? undefined : canopy(cell))).get(0)?.crown, 25, 2.5);
+  const withGaps = (cell: Point) => (k++ % 3 === 0 ? undefined : canopy(cell));
+  near(measureCrowns([{ at: AT, height: 18 }], withGaps).get(0)?.crown, 25, 2.5);
 });
 
 test("trees whose crowns touch share the canopy, a small one its own part of it", () => {
@@ -33,8 +32,7 @@ test("trees whose crowns touch share the canopy, a small one its own part of it"
   near(measured.get(0)?.crown, 12, 2);
   near(measured.get(1)?.crown, 7, 2);
   near(measured.get(1)?.height, 10, 1);
-  // the other known but not measured itself
-  assert.deepEqual([...measureCrowns([{ at: AT, height: 20 }, { at: east(10), other: true }], domes(...trees)).keys()], [0]);
+  assert.deepEqual([...measureCrowns([{ at: AT, height: 20 }, { at: east(10), neighbourOnly: true }], domes(...trees)).keys()], [0]);
 });
 
 test("a tree not known ends a crown at the valley between them", () => {
@@ -45,12 +43,13 @@ test("a tree not known ends a crown at the valley between them", () => {
 });
 
 test("what is not the tree known there is not measured, and in a wood without edges only the height", () => {
-  // felled; a small one under a large one's branches; one planted since the scanning of what stood there
-  assert.equal(measureCrowns([{ at: AT, height: 18 }], () => 0).size, 0);
-  assert.equal(measureCrowns([{ at: AT, height: 3 }], domes({ at: AT, height: 22, crown: 14 })).size, 0);
-  assert.equal(measureCrowns([{ at: AT, height: 28 }], domes({ at: AT, height: 8, crown: 6 })).size, 0);
-  // of no height known, as it is
-  near(measureCrowns([{ at: AT }], domes({ at: AT, height: 22, crown: 14 })).get(0)?.height, 22, 0.5);
+  const felled = () => 0;
+  const large = domes({ at: AT, height: 22, crown: 14 });
+  const small = domes({ at: AT, height: 8, crown: 6 });
+  assert.equal(measureCrowns([{ at: AT, height: 18 }], felled).size, 0);
+  assert.equal(measureCrowns([{ at: AT, height: 3 }], large).size, 0);
+  assert.equal(measureCrowns([{ at: AT, height: 28 }], small).size, 0);
+  near(measureCrowns([{ at: AT }], large).get(0)?.height, 22, 0.5);
   const inWood = measureCrowns([{ at: AT, height: 18 }], () => 18).get(0);
   assert.deepEqual(inWood, { height: 18 });
 });
@@ -67,8 +66,7 @@ test("canopyOf keeps the highest over the ground, that under a crown from beside
 
 test("fetchLaserTrees measures from the cached canopies off the roofs, and leaves out the trees of a sheet that fails", async (t) => {
   const canopy = domes({ at: AT, height: 16, crown: 10 });
-  // a house of 6 m right by the tree, its crown not over it
-  const outline = { outer: [east(6), east(20), [AT[0] + 20, AT[1] + 12], [AT[0] + 6, AT[1] + 12]] satisfies Point[], holes: [] };
+  const houseOutline = { outer: [east(6), east(20), [AT[0] + 20, AT[1] + 12], [AT[0] + 6, AT[1] + 12]] satisfies Point[], holes: [] };
   const side = 2000;
   const cells = Uint8Array.from({ length: side * side }, (_, k) => {
     const cell: Point = [CORNER[0] + ((k % side) + 0.5) * 1.5, CORNER[1] + (Math.floor(k / side) + 0.5) * 1.5];
@@ -80,9 +78,8 @@ test("fetchLaserTrees measures from the cached canopies off the roofs, and leave
   t.mock.method(globalThis, "fetch", () => Promise.reject(new Error("no network")));
   const far: Point = [AT[0] + 6000, AT[1]];
   const logged: string[] = [];
-  const result = await fetchLaserTrees([{ at: AT, height: 13 }, { at: far, height: 13 }], [{ outline, height: 6 }], { cache, refresh: false, apiKey: "-", log: (m) => logged.push(m) });
+  const result = await fetchLaserTrees([{ at: AT, height: 13 }, { at: far, height: 13 }], [{ outline: houseOutline, height: 6 }], { cache, refresh: false, apiKey: "-", log: (m) => logged.push(m) });
   assert.deepEqual([result.cached, result.fetched, result.failed], [1, 0, 1]);
-  // what is to fetch told first, and each fetch's place among them
   assert.equal(logged[0], "the laser scanning for the trees: 2 sheets, 1 cached, 1 to fetch");
   assert.match(logged[1], /^fetching the laser scanning of sheet \w+ for its trees \(1 of 1\)$/);
   assert.deepEqual([...result.trees.keys()], [0]);

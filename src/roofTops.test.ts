@@ -6,14 +6,12 @@ import { applyRoofTops, parseRoofTops, type MeasuredPart } from "./roofTops.ts";
 
 const BASE = 90;
 
-/** Meters to a tenth, as the tops are measured */
-const tenth = (v: number | undefined) => (v === undefined ? undefined : Math.round(v * 10) / 10);
+const toTenth = (v: number | undefined) => (v === undefined ? undefined : Math.round(v * 10) / 10);
 
 function rectangle(x: number, y: number, width: number, depth: number): Point[] {
   return [[x, y], [x + width, y], [x + width, y + depth], [x, y + depth]];
 }
 
-/** A building at x, standing at BASE, width east and depth north */
 function building(x: number, width: number, depth: number, extra: Partial<Building> = {}): Building {
   return {
     osm: `w${x}`,
@@ -29,9 +27,8 @@ function building(x: number, width: number, depth: number, extra: Partial<Buildi
   };
 }
 
-/** A measured part over x .. x + width, y .. y + depth, its top that far over BASE */
-function part(x: number, y: number, width: number, depth: number, top: number): MeasuredPart {
-  return { polygon: { outer: rectangle(x, y, width, depth), holes: [] }, top: BASE + top };
+function part(x: number, y: number, width: number, depth: number, topOverBase: number): MeasuredPart {
+  return { polygon: { outer: rectangle(x, y, width, depth), holes: [] }, top: BASE + topOverBase };
 }
 
 test("parseRoofTops reads polygons and multipolygons with their tops, not parts under the ground", () => {
@@ -58,53 +55,48 @@ test("applyRoofTops gives an old building whose top is well over its eaves a hip
   const school = building(0, 36, 29, { kind: "school", levels: 4, year: 1907, height: 16 });
   const match = applyRoofTops([school], [part(-1, -1, 38, 31, 25.7)]);
   assert.deepEqual(match, { heights: 1, roofs: 1, lowered: 0, uncovered: 0, rejected: 0 });
-  assert.equal(tenth(school.height), 25.7);
-  // the walls are its 4 storeys of 3.5 m, the ridge along its long side
+  assert.equal(toTenth(school.height), 25.7);
+  // its walls are 4 storeys of 3.5 m
   assert.equal(school.roofShape, "hipped");
-  assert.equal(tenth(school.roofHeight), 11.7);
+  assert.equal(toTenth(school.roofHeight), 11.7);
   assert.equal(school.roofAngle, 0);
   assert.equal(school.roofHeightEstimated, true);
 });
 
 test("applyRoofTops brings a top over a small part of the roof down to the laser scanning's roof", () => {
-  // a lantern on the ridge's end: the ridge is under the measured top
   const school = building(0, 36, 29, { kind: "school", levels: 4, year: 1907, height: 16 });
-  // a chimney less than OVER_ROOF_M over it, a roof lower than the storeys, and no roof measured
-  const house = building(100, 10, 8, { levels: 2, year: 1950, height: 8 });
-  const sunk = building(200, 10, 8, { levels: 2, year: 1950, height: 8 });
-  const unmeasured = building(300, 10, 8, { levels: 2, year: 1950, height: 8 });
-  // storeys not known: perhaps a building site when it was scanned
-  const unknown = building(400, 10, 8, { height: 8 });
-  // a top too high for its roof stays out, though the laser scanning's roof would fit
-  const rejected = building(500, 10, 8, { levels: 2, year: 1950, height: 8 });
-  const roofs = new Map([[school, BASE + 22.4], [house, BASE + 8.6], [sunk, BASE + 4], [unknown, BASE + 4], [rejected, BASE + 9]]);
+  const barelyOverRoof = building(100, 10, 8, { levels: 2, year: 1950, height: 8 });
+  const roofUnderStoreys = building(200, 10, 8, { levels: 2, year: 1950, height: 8 });
+  const roofUnmeasured = building(300, 10, 8, { levels: 2, year: 1950, height: 8 });
+  // perhaps a building site when it was scanned
+  const storeysUnknown = building(400, 10, 8, { height: 8 });
+  const topTooHigh = building(500, 10, 8, { levels: 2, year: 1950, height: 8 });
+  const roofs = new Map([[school, BASE + 22.4], [barelyOverRoof, BASE + 8.6], [roofUnderStoreys, BASE + 4], [storeysUnknown, BASE + 4], [topTooHigh, BASE + 9]]);
   const parts = [part(-1, -1, 38, 31, 25.7), ...[100, 200, 300, 400].map((x) => part(x, 0, 10, 8, 9.4)), part(500, 0, 10, 8, 30)];
-  const match = applyRoofTops([school, house, sunk, unmeasured, unknown, rejected], parts, (b) => roofs.get(b));
+  const match = applyRoofTops([school, barelyOverRoof, roofUnderStoreys, roofUnmeasured, storeysUnknown, topTooHigh], parts, (b) => roofs.get(b));
   assert.deepEqual([match.lowered, match.rejected], [1, 1]);
-  assert.deepEqual([tenth(school.height), school.roofShape, tenth(school.roofHeight)], [22.4, "hipped", 8.4]);
-  assert.deepEqual([house, sunk, unmeasured, unknown, rejected].map((b) => tenth(b.height)), [9.4, 9.4, 9.4, 9.4, 8]);
+  assert.deepEqual([toTenth(school.height), school.roofShape, toTenth(school.roofHeight)], [22.4, "hipped", 8.4]);
+  assert.deepEqual([barelyOverRoof, roofUnderStoreys, roofUnmeasured, storeysUnknown, topTooHigh].map((b) => toTenth(b.height)), [9.4, 9.4, 9.4, 9.4, 8]);
 });
 
 test("applyRoofTops keeps flat roofs flat, and leaves a newer building's machine room out", () => {
   const block = building(0, 40, 12, { kind: "apartments", levels: 6, year: 1975, height: 25, heightFromLevels: true });
   const newer = building(100, 40, 12, { kind: "apartments", levels: 5, year: 1981, height: 15 });
-  // OSM says flat
-  const tagged = building(200, 40, 12, { levels: 3, year: 1925, height: 11, roofShapeEstimated: undefined });
-  const match = applyRoofTops([block, newer, tagged], [part(0, 0, 40, 12, 19.5), part(100, 0, 40, 12, 19.1), part(200, 0, 40, 12, 18)]);
+  const taggedFlat = building(200, 40, 12, { levels: 3, year: 1925, height: 11, roofShapeEstimated: undefined });
+  const match = applyRoofTops([block, newer, taggedFlat], [part(0, 0, 40, 12, 19.5), part(100, 0, 40, 12, 19.1), part(200, 0, 40, 12, 18)]);
   assert.deepEqual(match, { heights: 1, roofs: 0, lowered: 0, uncovered: 0, rejected: 2 });
-  assert.deepEqual([tenth(block.height), block.roofShape, block.heightFromLevels], [19.5, undefined, undefined]);
+  assert.deepEqual([toTenth(block.height), block.roofShape, block.heightFromLevels], [19.5, undefined, undefined]);
   assert.deepEqual([newer.height, newer.roofShape], [15, undefined]);
-  assert.deepEqual([tagged.height, tagged.roofShape], [11, undefined]);
+  assert.deepEqual([taggedFlat.height, taggedFlat.roofShape], [11, undefined]);
 });
 
 test("applyRoofTops takes the tops that fit the storeys: a tower on a podium, not a lower wing", () => {
   const tower = building(0, 30, 30, { kind: "apartments", levels: 12, year: 2018, height: 50 });
-  // the tower is a sixth of the outline, the podium the rest
-  const parts = [part(0, 0, 30, 30, 11), part(0, 0, 30, 5, 38.8)];
+  const [podium, towerOnIt] = [part(0, 0, 30, 30, 11), part(0, 0, 30, 5, 38.8)];
   const wing = building(100, 20, 20, { levels: 9, height: 35 });
-  const match = applyRoofTops([tower, wing], [...parts, part(100, 0, 20, 20, 15.7)]);
+  const match = applyRoofTops([tower, wing], [podium, towerOnIt, part(100, 0, 20, 20, 15.7)]);
   assert.deepEqual(match, { heights: 1, roofs: 0, lowered: 0, uncovered: 0, rejected: 1 });
-  assert.equal(tenth(tower.height), 38.8);
+  assert.equal(toTenth(tower.height), 38.8);
   assert.equal(wing.height, 35);
 });
 
@@ -113,16 +105,14 @@ test("applyRoofTops lets a guessed roof rise up to the top, at most half of the 
   const house = building(0, 12, 8, { kind: "house", height: 5, roofHeight: 2, ...roof });
   const garage = building(100, 6, 4, { kind: "garage", height: 4, roofHeight: 1, ...roof });
   const old = building(200, 12, 8, { kind: "house", height: 6.1, roofHeight: 2.5, ...roof, year: 1900 });
-  // roof:shape and roof:height in OSM
-  const hotel = building(300, 25, 24, { kind: "hotel", levels: 25, height: 90, roofShape: "hipped", roofHeight: 1.5, roofShapeEstimated: undefined });
+  const taggedHotel = building(300, 25, 24, { kind: "hotel", levels: 25, height: 90, roofShape: "hipped", roofHeight: 1.5, roofShapeEstimated: undefined });
   const parts = [part(0, 0, 12, 8, 5.5), part(100, 0, 6, 4, 3.1), part(200, 0, 12, 8, 8), part(300, 0, 25, 24, 80.3)];
-  const match = applyRoofTops([house, garage, old, hotel], parts);
+  const match = applyRoofTops([house, garage, old, taggedHotel], parts);
   assert.deepEqual(match, { heights: 4, roofs: 0, lowered: 0, uncovered: 0, rejected: 0 });
-  assert.deepEqual([tenth(house.height), house.roofShape, tenth(house.roofHeight)], [5.5, "gabled", 2.5]);
-  // the storeys are too rough a guess of the eaves to flatten a roof
-  assert.deepEqual([tenth(garage.height), garage.roofShape, garage.roofHeight], [3.1, "gabled", 1]);
-  assert.deepEqual([tenth(old.height), tenth(old.roofHeight)], [8, 4]);
-  assert.deepEqual([tenth(hotel.height), hotel.roofHeight], [80.3, 1.5]);
+  assert.deepEqual([toTenth(house.height), house.roofShape, toTenth(house.roofHeight)], [5.5, "gabled", 2.5]);
+  assert.deepEqual([toTenth(garage.height), garage.roofShape, garage.roofHeight], [3.1, "gabled", 1]);
+  assert.deepEqual([toTenth(old.height), toTenth(old.roofHeight)], [8, 4]);
+  assert.deepEqual([toTenth(taggedHotel.height), taggedHotel.roofHeight], [80.3, 1.5]);
 });
 
 test("applyRoofTops leaves out a roof too steep for its building, and buildings too little covered", () => {
@@ -138,8 +128,7 @@ test("applyRoofTops measures a building without storeys, its guessed roof at mos
   const shed = building(100, 4, 3, { kind: "shed", height: 3, heightEstimated: true });
   const match = applyRoofTops([church, shed], [part(0, 0, 30, 15, 11), part(100, 0, 4, 3, 1.5)]);
   assert.deepEqual(match, { heights: 1, roofs: 0, lowered: 0, uncovered: 0, rejected: 1 });
-  assert.deepEqual([tenth(church.height), tenth(church.roofHeight), church.heightEstimated, church.heightByType], [11, 5.5, undefined, undefined]);
-  // too low for any building
+  assert.deepEqual([toTenth(church.height), toTenth(church.roofHeight), church.heightEstimated, church.heightByType], [11, 5.5, undefined, undefined]);
   assert.deepEqual([shed.height, shed.heightEstimated], [3, true]);
 });
 

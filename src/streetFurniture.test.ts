@@ -23,14 +23,12 @@ const elements: OverpassResponse["elements"] = [
   node(1, [10, 20], { amenity: "bench", backrest: "no", material: "Wood", colour: "#336699", direction: "90" }),
   node(2, [12, 20], { amenity: "waste_basket" }),
   node(3, [14, 20], { amenity: "recycling", recycling_type: "container", operator: "Rinki" }),
-  // a recycling centre is no container
   node(4, [16, 20], { amenity: "recycling", recycling_type: "centre" }),
   node(5, [18, 20], { amenity: "post_box", operator: "Posti" }),
   node(6, [20, 20], { man_made: "street_cabinet", street_cabinet: "Power", height: "1.4" }),
   node(7, [0, 30], { barrier: "bollard", bollard: "removable" }),
   node(8, [0, 60], { barrier: "lift_gate" }),
   node(9, [30, 20], { tourism: "information", information: "board", name: "Kartta", direction: "S" }),
-  // an information office is no board
   node(10, [32, 20], { tourism: "information", information: "office" }),
   node(11, [34, 20], { leisure: "picnic_table" }),
   node(12, [36, 20], { leisure: "fitness_station", fitness_station: "horizontal_bar" }),
@@ -50,7 +48,7 @@ test("the street furniture's query asks for its nodes and the guard rails in one
   assert.match(query, /out geom;$/);
 });
 
-test("street furniture with its kind, own kind, facing and the tags that tell its look; guard rails as barriers", () => {
+test("street furniture with its kind, own kind, facing and the tags that tell its look, no recycling centres or information offices; guard rails as barriers", () => {
   const { furniture, guardRails } = parseStreetFurniture(elements, ORIGIN);
   assert.deepEqual(
     furniture.map((f) => [f.osm, f.kind, round(f.point), f.type, f.facing]),
@@ -99,12 +97,12 @@ test("barriers among the furniture lie across their ways, and bus stops tell the
   const counts = placeStreetFurniture(furniture, roads, [shelter("w30", 152, 22), shelter("w31", 200, 60)]);
   assert.deepEqual(counts, { onWays: 2, sheltered: 1 });
   const bollard = defined(furniture.find((f) => f.osm === "n7"));
-  // where ways meet, the narrowest: the service road, not the bridge
+  // where ways meet, the narrowest
   assert.deepEqual([bollard.along, bollard.wayWidth, bollard.base], [90, 4, undefined]);
   const gate = defined(furniture.find((f) => f.osm === "n8"));
   assert.deepEqual([gate.along, gate.wayWidth], [90, 4]);
-  // a bench on the way is not across it
-  assert.equal(defined(furniture.find((f) => f.osm === "n1")).along, undefined);
+  const bench = defined(furniture.find((f) => f.osm === "n1"));
+  assert.equal(bench.along, undefined);
   assert.deepEqual(furniture.filter((f) => f.kind === "bus_stop").map((f) => [f.osm, f.shelterMapped]), [["n13", true], ["n14", undefined]]);
 });
 

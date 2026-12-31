@@ -1,41 +1,29 @@
-// Buildings' walls step the ground. The elevation model has no ground under a building, only a slope across it from
-// the ground around, so where a building is cut into a slope the slope goes on out of its wall, a heap of ground
-// against it. Outside such a wall the ground is taken down to the slope's foot, as far out as the slope reaches, as
-// on a retaining wall's low side (retainingWalls.ts); the ground inside is left as it is.
 import { distanceToSegment, grownRect, pointInPolygon, polygonTest, RectGrid, rectsMeet, ringEdges, type Point, type Polygon, type Rect } from "./geometry.ts";
 import { bounds, type Building } from "./osm.ts";
-import { FLAT_M, MIN_STEP_M, REACH_M, slopeEnd, STRETCH_M, type GroundStep } from "./retainingWalls.ts";
+import { FLAT_M, MIN_STEP_M, BUILDING_WALL_REACH_M, slopeEnd, STRETCH_M, type GroundStep } from "./retainingWalls.ts";
 
-/** A wall is not stepped this far (m) beyond the half width of a way going through it */
 const THROUGH_MARGIN_M = 1;
-/** The width of a way without one, a railway's track (m) */
-const WAY_WIDTH_M = 3;
-/** How far out of a wall (m) another building is looked for: a wall on another's has no outside */
+const DEFAULT_WAY_WIDTH_M = 3;
+/** A wall on another building's has no outside */
 const BESIDE_M = 1;
-/** How far in from a wall (m) the ground is looked at, to tell a heap against the wall from a bank falling away */
 const INSIDE_M = 1;
-/** How far past a slope's foot (m) the water may be for the slope to be its bank */
 const SHORE_M = 2;
-/** Buildings and ways are looked up in squares this big (m) */
 const CELL_M = 16;
-/** And the water areas, a lake over thousands of them, in these */
+/** Larger: a lake is over thousands of the others */
 const WATER_CELL_M = 256;
 
 interface Way {
   line: Point[];
   width?: number;
-  /** highway=*: steps climb a slope that is the ground's */
+  /** highway=* */
   kind?: string;
 }
 
 /**
- * The stretches of the buildings' walls where the ground steps down outside them, from a to b with the building on
- * the left (its low side the right, so that the ground on the wall's line is the outside's). Left out: buildings
- * that do not stand on walls (shelters, lattices, those raised off the ground and building parts in an outline, whose
- * walls count; a part in none stands on its own), stretches with another building outside, stretches where a way goes
- * through the wall, and those whose slope's foot is in the water (one of the water areas) or by it, a bank, or that
- * have a dam (its line or outline) or steps (highway=steps) within the slope's reach: the dam stands on that ground,
- * and the steps climb it.
+ * The elevation model has no ground under a building, only a slope across it from the ground around: where a building
+ * is cut into a slope, the slope goes on out of its wall, a heap of ground against it. The steps take that down.
+ * Each runs from a to b with the building on the left, its low side the right, so that the ground on the wall's line
+ * is the outside's
  */
 export function buildingSteps(
   buildings: readonly Building[],
@@ -68,7 +56,7 @@ export function buildingSteps(
     damPoints.near({ minX: p[0], minY: p[1], maxX: p[0], maxY: p[1] }, reach).some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) <= reach);
   const outlines = buildings.filter((b) => !b.part);
   const byOutline = index(outlines.map((b) => ({ item: b, box: bounds(b.polygon.outer) })));
-  // a part in no outline (its vertices' middle in none) stands on its walls as an outline does
+  // a part in no outline stands on its own walls
   const orphans = buildings.filter((b) => {
     if (!b.part) {
       return false;
@@ -84,7 +72,7 @@ export function buildingSteps(
     ways.flatMap((way) =>
       way.line.slice(1).map((q, i) => {
         const p = way.line[i];
-        return { item: { p, q, half: (way.width ?? WAY_WIDTH_M) / 2 }, box: { minX: Math.min(p[0], q[0]), minY: Math.min(p[1], q[1]), maxX: Math.max(p[0], q[0]), maxY: Math.max(p[1], q[1]) } };
+        return { item: { p, q, half: (way.width ?? DEFAULT_WAY_WIDTH_M) / 2 }, box: { minX: Math.min(p[0], q[0]), minY: Math.min(p[1], q[1]), maxX: Math.max(p[0], q[0]), maxY: Math.max(p[1], q[1]) } };
       }),
     ),
   );
@@ -101,10 +89,9 @@ export function buildingSteps(
           continue;
         }
         const [ue, un] = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
-        // the building on the left: the outside is the right, (un, -ue)
         const left: Point = [(a[0] + b[0]) / 2 - un * 0.01, (a[1] + b[1]) / 2 + ue * 0.01];
-        const out = pointInPolygon(left, polygon) ? 1 : -1;
-        const [oe, on] = [un * out, -ue * out];
+        const buildingOnLeft = pointInPolygon(left, polygon);
+        const [oe, on] = buildingOnLeft ? [un, -ue] : [-un, ue];
         const count = Math.ceil(length / STRETCH_M);
         for (let k = 0; k < count; k++) {
           const p0: Point = [a[0] + (b[0] - a[0]) * (k / count), a[1] + (b[1] - a[1]) * (k / count)];
@@ -122,7 +109,7 @@ export function buildingSteps(
           const banked = (d: number) => wet([mid[0] + oe * d, mid[1] + on * d]);
           const reach = foot ? foot.footOut + STRETCH_M : 0;
           if (foot && !banked(foot.footOut) && !banked(foot.footOut + SHORE_M) && !damNear(mid, reach) && !climbed(mid, reach)) {
-            const [from, to] = out === 1 ? [p0, p1] : [p1, p0];
+            const [from, to] = buildingOnLeft ? [p0, p1] : [p1, p0];
             steps.push({ wall: building.osm, a: from, b: to, low: -1, ...foot, top: 0, topIn: 0, shareA: 1, shareB: 1 });
           }
         }
@@ -132,24 +119,20 @@ export function buildingSteps(
   return steps;
 }
 
-/**
- * The slope's foot out of a wall, from the ground d meters out: where it falls to one at least MIN_STEP_M lower; none
- * where the ground inside, INSIDE_M in, is not higher by FLAT_M a meter, the slope going on up through the wall (a
- * bank falling away from a building on its edge, not a heap)
- */
+/** None where the ground inside does not go on up: that is a bank falling away from a building on its edge, no heap */
 function footOf(at: (d: number) => number | undefined, inside: number | undefined): { foot: number; footOut: number } | undefined {
   const wall = at(0);
   if (wall === undefined || inside === undefined || inside - wall < FLAT_M * INSIDE_M) {
     return undefined;
   }
   const heights: number[] = [];
-  for (let d = 0; d <= REACH_M; d++) {
+  for (let d = 0; d <= BUILDING_WALL_REACH_M; d++) {
     const h = at(d);
     if (h === undefined) {
       break;
     }
     heights.push(h);
-    // the slope's end is known once two meters past it are
+    // slopeEnd tells the end only with the heights of two meters past it
     const end = heights.length >= 3 ? slopeEnd(heights.slice(-3), -1) : undefined;
     if (end === 0) {
       const footOut = heights.length - 3;
@@ -159,7 +142,6 @@ function footOf(at: (d: number) => number | undefined, inside: number | undefine
   return undefined;
 }
 
-/** Where ways going into the polygon meet its rings, and how far along a wall from there they keep it from stepping */
 function throughPoints(polygon: Polygon, segments: { p: Point; q: Point; half: number }[]): { at: Point; reach: number }[] {
   const points: { at: Point; reach: number }[] = [];
   for (const { p, q, half } of segments) {
@@ -167,7 +149,7 @@ function throughPoints(polygon: Polygon, segments: { p: Point; q: Point; half: n
     for (const ring of [polygon.outer, ...polygon.holes]) {
       for (let i = 0; i < ring.length; i++) {
         const hit = meet(p, q, ring[i], ring[(i + 1) % ring.length]);
-        if (hit && (inside || hit.proper)) {
+        if (hit && (inside || hit.crosses)) {
           points.push({ at: hit.at, reach: half + THROUGH_MARGIN_M });
         }
       }
@@ -176,8 +158,8 @@ function throughPoints(polygon: Polygon, segments: { p: Point; q: Point; half: n
   return points;
 }
 
-/** Where segments p-q and a-b meet, ends included, and whether they cross there (each strictly between its ends) */
-function meet(p: Point, q: Point, a: Point, b: Point): { at: Point; proper: boolean } | undefined {
+/** Segments touching with an end meet, but do not cross */
+function meet(p: Point, q: Point, a: Point, b: Point): { at: Point; crosses: boolean } | undefined {
   const [rx, ry, sx, sy] = [q[0] - p[0], q[1] - p[1], b[0] - a[0], b[1] - a[1]];
   const denominator = rx * sy - ry * sx;
   if (Math.abs(denominator) < 1e-12) {
@@ -189,10 +171,9 @@ function meet(p: Point, q: Point, a: Point, b: Point): { at: Point; proper: bool
   if (t < -eps || t > 1 + eps || u < -eps || u > 1 + eps) {
     return undefined;
   }
-  return { at: [p[0] + rx * t, p[1] + ry * t], proper: t > eps && t < 1 - eps && u > eps && u < 1 - eps };
+  return { at: [p[0] + rx * t, p[1] + ry * t], crosses: t > eps && t < 1 - eps && u > eps && u < 1 - eps };
 }
 
-/** Items by the squares (CELL_M by default) their boxes touch: near(box, reach) has those whose boxes come within reach of box */
 function index<T>(entries: { item: T; box: Rect }[], cell = CELL_M): { near: (box: Rect, reach: number) => T[] } {
   const cells = new RectGrid<{ item: T; box: Rect }>(cell);
   for (const entry of entries) {

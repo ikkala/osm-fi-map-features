@@ -8,14 +8,12 @@ import { defined } from "./testing.ts";
 const origin = { latitude: 61.5, longitude: 23.75 };
 const projection = new LocalProjection(origin);
 
-/** lat / lon of a point `east`, `north` meters from origin */
 function at(east: number, north: number): { lat: number; lon: number } {
   const geo = projection.toGeo([east, north]);
   return { lat: geo.latitude, lon: geo.longitude };
 }
 
-/** A closed square, its corner at east, north */
-function square(east: number, north: number, size: number) {
+function closedSquare(east: number, north: number, size: number) {
   return [at(east, north), at(east + size, north), at(east + size, north + size), at(east, north + size), at(east, north)];
 }
 
@@ -25,18 +23,17 @@ const elements: OsmElement[] = [
     id: 1,
     tags: { type: "boundary", boundary: "administrative", admin_level: "10", name: "Keskusta" },
     members: [
-      // the outer ring split into two ways, one drawn backwards, a hole, and a label node inside
       { type: "way", role: "outer", geometry: [at(0, 0), at(1000, 0), at(1000, 1000)] },
       { type: "way", role: "outer", geometry: [at(0, 0), at(0, 1000), at(1000, 1000)] },
-      { type: "way", role: "inner", geometry: square(100, 100, 100) },
+      { type: "way", role: "inner", geometry: closedSquare(100, 100, 100) },
       { type: "node", role: "label", ...at(700, 700) },
       { type: "node", role: "admin_centre", ...at(10, 10) },
     ],
   },
-  { type: "way", id: 2, tags: { place: "neighbourhood", name: "Kortteli" }, geometry: square(400, 400, 200) },
+  { type: "way", id: 2, tags: { place: "neighbourhood", name: "Kortteli" }, geometry: closedSquare(400, 400, 200) },
   { type: "way", id: 3, tags: { place: "suburb", name: "Auki" }, geometry: [at(0, 0), at(10, 0), at(10, 10)] },
-  { type: "way", id: 4, tags: { place: "suburb" }, geometry: square(0, 0, 10) },
-  { type: "way", id: 5, tags: { place: "city", name: "Kaupunki" }, geometry: square(0, 0, 5000) },
+  { type: "way", id: 4, tags: { place: "suburb" }, geometry: closedSquare(0, 0, 10) },
+  { type: "way", id: 5, tags: { place: "city", name: "Kaupunki" }, geometry: closedSquare(0, 0, 5000) },
   {
     type: "relation",
     id: 6,
@@ -73,9 +70,8 @@ test("districts are read in meters: a relation's rings stitched with their holes
   assert.equal(centre.polygons.length, 1);
   assert.equal(centre.polygons[0].holes.length, 1);
   assert.ok(Math.abs(centre.area - (1000 * 1000 - 100 * 100)) < 50, String(centre.area));
-  // the label node, inside it
+  // the label node's point, and without a label the centroid
   assert.ok(Math.abs(centre.center[0] - 700) < 0.5 && Math.abs(centre.center[1] - 700) < 0.5);
-  // without a label, the centroid
   assert.ok(Math.abs(block.center[0] - 500) < 0.5 && Math.abs(block.center[1] - 500) < 0.5);
 });
 

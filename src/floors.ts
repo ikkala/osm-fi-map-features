@@ -1,66 +1,39 @@
-// The floors of the bored tunnels, over the network of their points (tunnels.ts): a linear program for each group of
-// tunnels that touch (lp.ts), their bounds missed only by priority, at the least cost (HARD_COST and on), and each
-// conflict told with its way and place:
-// - the floors known from plans hold;
-// - straight between known floors of a tunnel and on to its portals, a tunnel's grade between its points, its floor
-//   bending no more than MAX_BEND_M over BEND_SPAN_M, tunnels of one layer whose rooms overlap one hall (a point of
-//   one and its point on the other share a floor), and a car park's floor no lower than its level;
-// - room and roof under the ways, decks, tunnels in cuts and buildings' footings over them, and under the floors of
-//   the tunnels of a higher layer whose rooms overlap theirs;
-// - the portals at the ground there, lower only for those;
-// - cover under the ground for their users' room and roof, eased in from the portals, and under water a bed; where
-//   it is missed, the roof is a lid.
-// Within the bounds a floor keeps as high as it can, no higher than it hangs between its portals.
+// A linear program for each group of tunnels that touch: every bound may be missed at its cost, so that those that
+// cannot all hold give way by priority. A hall is where the rooms of tunnels of one layer overlap: they share a floor.
 import { deckAt } from "./bridges.ts";
-import { densify, distanceToRing, distanceToSegment, grownRect, indexOwnBoxes, inRect, metersAlong, MinHeap, nearestOnLine, nearestOnSegment, pointInPolygon, pointKey, pushTo, rectsMeet, RESOLUTION_M, type Point, type Rect } from "./geometry.ts";
+import { densify, distanceToRing, distanceToSegment, grownRect, indexOwnBoxes, inRect, pointsEveryMeter, MinHeap, nearestOnLine, nearestOnSegment, pointInPolygon, pointKey, pushTo, rectsMeet, RESOLUTION_M, type Point, type Rect } from "./geometry.ts";
 import type { LinearProgram, SolveLp } from "./lp.ts";
 import { bounds, type Building, type MapFeatures, type Road } from "./osm.ts";
 import { inTunnel, isBridge } from "./profile.ts";
-import { acrossRoom, BED_M, COVER_M, lowestGround, pointsAround, spread, WALL_FOOTING_M, WATER_DEPTH_M, type TunnelNetwork, type TunnelNode } from "./tunnels.ts";
+import { acrossRoom, BED_M, COVER_M, lowestGround, pointsAround, leastCosts, WALL_FOOTING_M, WATER_DEPTH_M, type TunnelNetwork, type TunnelNode } from "./tunnels.ts";
 import { isRoad, ROOM_SIDE_M, TUNNEL_GRADE, widthOf, type Way } from "./ways.ts";
 
-/** A known floor is the floor of the tunnel's point nearest it within this far (m) */
 const KNOWN_REACH_M = 6;
-/** A way crossing a tunnel this near its free end (m), or beyond it, passes its portal, not over it */
 const OVER_PORTAL_M = 1;
-/** A tunnel at least this share under an open roof over its portal is a covered ramp */
 const COVERED_SHARE = 0.5;
-/** A tunnel's junctions are averaged this many rounds as it hangs between its portals (they settle in far fewer) */
-const HANG_ROUNDS = 1000;
-/** A floor bends over the line between its heights BEND_SPAN_M before and after it at most MAX_BEND_M (m), so that it does not kink */
+/** The junctions' heights settle in far fewer */
+const MAX_HANG_ROUNDS = 1000;
+/** A floor is at most MAX_BEND_M off the line between its heights BEND_SPAN_M before and after */
 const BEND_SPAN_M = 10;
 const MAX_BEND_M = 0.1;
-/**
- * The floors' bounds by priority, as the cost (per meter) of missing one at a point: the known floors hold; then the
- * straight floors between them, grades, bends and halls' shared floors (missed only where those leave no room for
- * them); then the room under what is over a tunnel and over what is under it; then a portal at its height (no higher,
- * and lower only for those); then the cover, a shortfall making the roof a lid. Each meter a floor is deeper than it
- * needs costs SHALLOW_COST, so that the floors keep as high as their bounds let them.
- */
+/** Of missing a bound by a meter at a point, far enough apart for a more important bound to win over many lesser ones */
 const HARD_COST = 1e5;
 const ROOM_COST = 1e3;
 const PORTAL_COST = 1e2;
 const COVER_COST = 1;
-const SHALLOW_COST = 1e-3;
-/** A point this far (m) past the end of another tunnel's line is on a way going on from it, not beside it */
+/** Keeps the floors as high as their bounds let them */
+const DEPTH_COST = 1e-3;
 const PAST_END_M = 0.5;
 
-/**
- * A tunnel's floor known at a point (m), from a plan or a survey rather than from the ground over it: the height of
- * its way's surface there
- */
+/** From a plan or a survey rather than from the ground over the tunnel */
 export interface KnownFloor {
   p: Point;
+  /** The height of the way's surface */
   floor: number;
-  /**
-   * The tunnel's name=*, or for a tunnel without one its way's OSM element (w123): only its ways' points are looked at,
-   * so that another tunnel passing nearer does not take it, and between two known floors of one name the floor runs
-   * straight along its ways
-   */
+  /** The tunnel's name=*, or its way's OSM element (w123) where it has none: another tunnel may pass nearer */
   name?: string;
 }
 
-/** A floor's bound missed (the bounds' costs by priority): on which way, where most and by how much (m) */
 export interface FloorConflict {
   way: string;
   bound: "known" | "grade" | "bend" | "hall" | "room" | "portal" | "cover";
@@ -68,7 +41,7 @@ export interface FloorConflict {
   by: number;
 }
 
-/** A bound on a sum of floors (their points' keys and factors), missed at its cost a meter, told at k */
+/** On a sum of floors, each term a point's key and its floor's factor */
 interface FloorBound {
   cost: number;
   bound: FloorConflict["bound"];
@@ -78,14 +51,6 @@ interface FloorBound {
   upper: number;
 }
 
-/**
- * Solves the floors of the bored tunnels (tunnels.ts' network) with lp, as high as their bounds let them and no higher
- * than they hang between their portals, and under the decks over them (deckOver: the deck over a point, over a way on
- * a layer, as the decks will be set). Under a bridge (`underBridge`) the floor is not kept under the elevation model,
- * which has no ground there. Returns how many tunnels got floors, how many of the known floors were on a tunnel, the
- * ways of the tunnels going down from a portal in a building under it (a ramp into a basement and the ways on from
- * it; see `openPortals`), and the bounds missed.
- */
 export function solveFloors(
   features: MapFeatures,
   network: TunnelNetwork,
@@ -95,28 +60,26 @@ export function solveFloors(
   deckOver?: (p: Point, layer: number) => { deck: number } | undefined,
 ): { floors: number; known: number; basements: Road[]; conflicts: FloorConflict[] } {
   const { tunnels, nodes, through, heightAt } = network;
-  const { beside, under } = besides(tunnels, nodes, through);
-  // the tunnels that touch a portal in a building go down into a basement under it
+  const { beside, under } = pairOverlappingRooms(tunnels, nodes, through);
   const groups = touching(network, [...beside, ...under]);
   const basements = groups.filter(({ keys }) => keys.some((k) => nodes.get(k)?.inBuilding)).flatMap(({ ways }) => ways.filter(isRoad));
-  const at = (cost: number, bound: FloorConflict["bound"], lower: boolean) => ([k, v]: [string, number]): FloorBound =>
+  const boundOf = (cost: number, bound: FloorConflict["bound"], lower: boolean) => ([k, v]: [string, number]): FloorBound =>
     ({ cost, bound, k, terms: [[k, 1]], lower: lower ? v : -Infinity, upper: lower ? Infinity : v });
-  const bounds = [
+  const floorBounds = [
     ...[
       ...underWays(features, tunnels, nodes, heightAt, underBridge),
       ...underDecks([...features.roads, ...features.rails], network, deckOver),
       ...underFootings(features.buildings, network, new Set(basements)),
-    ].map(at(ROOM_COST, "room", false)),
-    ...under.map(([low, high]): FloorBound => ({ cost: ROOM_COST, bound: "room", k: low, terms: [[low, 1], [high, -1]], lower: -Infinity, upper: -(nodes.get(low)?.depth ?? 0) })),
-    ...[...covers(features, network, underBridge), ...hang(nodes)].map(at(COVER_COST, "cover", false)),
+    ].map(boundOf(ROOM_COST, "room", false)),
+    ...under.map(([low, high]): FloorBound => ({ cost: ROOM_COST, bound: "room", k: low, terms: [[low, 1], [high, -1]], lower: -Infinity, upper: -(nodes.get(low)?.neededDepth ?? 0) })),
+    ...[...covers(features, network, underBridge), ...hang(nodes)].map(boundOf(COVER_COST, "cover", false)),
   ];
   nodes.forEach((node) => (node.floor = node.portal ?? Infinity));
   const { count: knownAt, straight } = holdKnown(nodes, through, known);
-  bounds.push(...[...straight].map(([k, { from, to, at }]): FloorBound => ({ cost: ROOM_COST, bound: "known", k, terms: [[k, 1], [from, at - 1], [to, -at]], lower: 0, upper: 0 })));
-  bounds.push(...[...nodes].filter(([, node]) => node.portal !== undefined && !node.known).map(([k, node]): [string, number] => [k, node.floor]).map(at(PORTAL_COST, "portal", true)));
-  // a known floor keeps its own, in a hall too, where the other has its own
-  bounds.push(...beside.filter(([p, q]) => p !== q && !(nodes.get(p)?.known && nodes.get(q)?.known)).map(([p, q]): FloorBound => ({ cost: HARD_COST, bound: "hall", k: p, terms: [[p, 1], [q, -1]], lower: 0, upper: 0 })));
-  const { floors, conflicts } = optimize(network, groups, bounds, lp);
+  floorBounds.push(...[...straight].map(([k, { from, to, share }]): FloorBound => ({ cost: ROOM_COST, bound: "known", k, terms: [[k, 1], [from, share - 1], [to, -share]], lower: 0, upper: 0 })));
+  floorBounds.push(...[...nodes].filter(([, node]) => node.portal !== undefined && !node.known).map(([k, node]): [string, number] => [k, node.floor]).map(boundOf(PORTAL_COST, "portal", true)));
+  floorBounds.push(...beside.filter(([p, q]) => p !== q && !(nodes.get(p)?.known && nodes.get(q)?.known)).map(([p, q]): FloorBound => ({ cost: HARD_COST, bound: "hall", k: p, terms: [[p, 1], [q, -1]], lower: 0, upper: 0 })));
+  const { floors, conflicts } = optimize(network, groups, floorBounds, lp);
   for (const [k, node] of nodes) {
     node.floor = floors.get(k) ?? Infinity;
   }
@@ -125,17 +88,13 @@ export function solveFloors(
   return { floors: floored.length, known: knownAt, basements, conflicts };
 }
 
-/**
- * The floors at the least cost of the bounds they miss (FloorBounds, by the priorities' costs), one linear program for
- * each group of tunnels that meet, share a hall or cross
- */
-function optimize(network: TunnelNetwork, groups: { keys: string[]; ways: Way[] }[], bounds: FloorBound[], lp: SolveLp): { floors: Map<string, number>; conflicts: FloorConflict[] } {
+function optimize(network: TunnelNetwork, groups: { keys: string[]; ways: Way[] }[], floorBounds: FloorBound[], lp: SolveLp): { floors: Map<string, number>; conflicts: FloorConflict[] } {
   const { nodes, through } = network;
   const floors = new Map<string, number>();
   const missed = new Map<string, FloorConflict>();
   for (const { keys, ways } of groups) {
     const index = new Map(keys.map((k, i) => [k, i]));
-    const of = (k: string) => index.get(k) ?? -1;
+    const columnOf = (k: string) => index.get(k) ?? -1;
     const program: LinearProgram = { cost: [], lower: [], upper: [], rows: [] };
     const column = (cost: number, lower: number, upper: number) => {
       program.lower.push(lower);
@@ -145,10 +104,9 @@ function optimize(network: TunnelNetwork, groups: { keys: string[]; ways: Way[] 
     keys.forEach((k) => {
       const node = nodes.get(k);
       const f = node?.known ? node.floor : undefined;
-      column(f === undefined ? -SHALLOW_COST : 0, f ?? node?.level ?? -Infinity, node?.known || node?.portal !== undefined ? (node?.floor ?? Infinity) : Infinity);
+      column(f === undefined ? -DEPTH_COST : 0, f ?? node?.carParkFloor ?? -Infinity, node?.known || node?.portal !== undefined ? (node?.floor ?? Infinity) : Infinity);
     });
     const slacks: { column: number; k: string; bound: FloorConflict["bound"] }[] = [];
-    // lower <= the terms' sum <= upper, missed by the slack's value at its cost
     const soft = ({ cost, bound, k, terms, lower, upper }: FloorBound) => {
       if (lower === -Infinity && upper === Infinity) {
         return;
@@ -156,7 +114,7 @@ function optimize(network: TunnelNetwork, groups: { keys: string[]; ways: Way[] 
       const slack = column(cost, 0, Infinity);
       slacks.push({ column: slack, k, bound });
       const sum = new Map<number, number>();
-      terms.forEach(([q, v]) => sum.set(of(q), (sum.get(of(q)) ?? 0) + v));
+      terms.forEach(([q, v]) => sum.set(columnOf(q), (sum.get(columnOf(q)) ?? 0) + v));
       if (upper < Infinity) {
         program.rows.push({ terms: new Map([...sum, [slack, -1]]), lower: -Infinity, upper });
       }
@@ -168,14 +126,13 @@ function optimize(network: TunnelNetwork, groups: { keys: string[]; ways: Way[] 
       (nodes.get(k)?.next ?? []).filter(({ key }) => k < key).map(({ key, length }): FloorBound => ({ cost: HARD_COST, bound: "grade", k, terms: [[k, 1], [key, -1]], lower: -TUNNEL_GRADE * length, upper: TUNNEL_GRADE * length })),
     );
     const bent = ways.flatMap((way) => bends(way.line).map(({ k, terms, allowed }): FloorBound => ({ cost: HARD_COST, bound: "bend", k, terms, lower: -allowed, upper: allowed })));
-    [...grades, ...bent, ...bounds.filter(({ k }) => index.has(k))].forEach(soft);
-    // a group of tunnels with no bound gets no floors
+    [...grades, ...bent, ...floorBounds.filter(({ k }) => index.has(k))].forEach(soft);
     const x = lp(program);
     if (!x) {
+      // a group of tunnels with no bound
       continue;
     }
     keys.forEach((k, i) => floors.set(k, x[i]));
-    // the most each way misses each bound by
     for (const { column: c, k, bound } of slacks.filter(({ column: c }) => x[c] >= RESOLUTION_M / 2)) {
       const way = through.get(k)?.[0]?.osm ?? k;
       if (x[c] > (missed.get(`${way} ${bound}`)?.by ?? 0)) {
@@ -186,10 +143,6 @@ function optimize(network: TunnelNetwork, groups: { keys: string[]; ways: Way[] 
   return { floors, conflicts: [...missed.values()] };
 }
 
-/**
- * A line's bends: at each point its floor less the line between its neighbours' floors, as its key and the terms, and
- * how far that may be either way: as far as a curve bending MAX_BEND_M over BEND_SPAN_M either way does
- */
 function bends(line: Point[]): { k: string; terms: [string, number][]; allowed: number }[] {
   const keys = line.map(pointKey);
   const length = (i: number) => Math.hypot(line[i + 1][0] - line[i][0], line[i + 1][1] - line[i][1]);
@@ -200,22 +153,16 @@ function bends(line: Point[]): { k: string; terms: [string, number][]; allowed: 
   });
 }
 
-/**
- * Tunnels whose rooms overlap: each point of one has a point of the other beside it, added to its line where it has
- * none (not past its end: a way going on from another's end is not beside it), in one hall only the first way's. Returned by their keys: those of tunnels
- * of one layer (and storey, where OSM tells), in one hall, which share a floor, and those under a tunnel of a higher
- * layer with the point of it beside them, which keep their room and roof under its floor.
- */
-function besides(tunnels: Way[], nodes: Map<string, TunnelNode>, through: Map<string, Way[]>): { beside: [string, string][]; under: [string, string][] } {
+/** Pairs of points' keys, in `under` the lower tunnel's first */
+function pairOverlappingRooms(tunnels: Way[], nodes: Map<string, TunnelNode>, through: Map<string, Way[]>): { beside: [string, string][]; under: [string, string][] } {
   const beside: [string, string][] = [];
   const under: [string, string][] = [];
-  const rooms = tunnels.map((way) => ({ way, half: widthOf(way) / 2 + ROOM_SIDE_M, box: bounds(way.line), points: [...way.line] }));
+  const rooms = tunnels.map((way) => ({ way, halfWidth: widthOf(way) / 2 + ROOM_SIDE_M, box: bounds(way.line), points: [...way.line] }));
   const branches = branchesAt(tunnels, nodes, through);
   for (const [i, a] of rooms.entries()) {
     for (const [j, b] of rooms.entries()) {
-      const reach = a.half + b.half;
-      // in a hall, the points of one way on the other only, a branch's on the way it leaves: both ways, a point's and
-      // its partner's would cross
+      const reach = a.halfWidth + b.halfWidth;
+      // in a hall only one way's points are paired with the other's line: with both ways' the pairs would cross
       const branch = branches.get(a.way)?.has(b.way);
       const first = branch || (!branches.get(b.way)?.has(a.way) && i < j);
       if (a === b || (a.way.layer === b.way.layer && !first) || !rectsMeet(a.box, b.box, reach)) {
@@ -228,7 +175,6 @@ function besides(tunnels: Way[], nodes: Map<string, TunnelNode>, through: Map<st
         if (kq === undefined) {
           continue;
         }
-        // ways on storeys apart (level=*, where OSM tells) are no hall
         const [sp, sq] = [nodes.get(kp)?.storeys, nodes.get(kq)?.storeys];
         if (a.way.layer === b.way.layer && (!sp || !sq || sp.some((x) => sq.includes(x)))) {
           beside.push([kp, kq]);
@@ -241,10 +187,6 @@ function besides(tunnels: Way[], nodes: Map<string, TunnelNode>, through: Map<st
   return { beside, under };
 }
 
-/**
- * The ways each tunnel branches off at a junction of one layer: the ways running through it (on from it both ways), or
- * where none does, the two going on from it the straightest, host the others
- */
 function branchesAt(tunnels: Way[], nodes: Map<string, TunnelNode>, through: Map<string, Way[]>): Map<Way, Set<Way>> {
   const branches = new Map<Way, Set<Way>>();
   for (const [k, node] of nodes) {
@@ -252,15 +194,17 @@ function branchesAt(tunnels: Way[], nodes: Map<string, TunnelNode>, through: Map
     if (node.next.length < 3 || ways.length < 2) {
       continue;
     }
-    // the way out of the junction along each way, and whether it goes on past it
     const out = ways.map((way) => {
       const i = way.line.findIndex((p) => pointKey(p) === k);
       const q = way.line[i === 0 ? 1 : i - 1];
       const length = Math.hypot(q[0] - node.p[0], q[1] - node.p[1]) || 1;
-      return { way, on: i > 0 && i < way.line.length - 1, d: [(q[0] - node.p[0]) / length, (q[1] - node.p[1]) / length] };
+      return { way, runsThrough: i > 0 && i < way.line.length - 1, direction: [(q[0] - node.p[0]) / length, (q[1] - node.p[1]) / length] };
     });
-    const runs = out.filter((o) => o.on);
-    const straightest = out.flatMap((a, i) => out.slice(i + 1).map((b) => ({ pair: [a, b], turn: a.d[0] * b.d[0] + a.d[1] * b.d[1] }))).sort((x, y) => x.turn - y.turn)[0]?.pair ?? [];
+    const runs = out.filter((o) => o.runsThrough);
+    const straightest =
+      out
+        .flatMap((a, i) => out.slice(i + 1).map((b) => ({ pair: [a, b], cosine: a.direction[0] * b.direction[0] + a.direction[1] * b.direction[1] })))
+        .sort((x, y) => x.cosine - y.cosine)[0]?.pair ?? [];
     const hosts = runs.length > 0 ? runs : straightest;
     for (const { way } of out.filter((o) => !hosts.includes(o))) {
       const of = branches.get(way) ?? new Set<Way>();
@@ -271,7 +215,6 @@ function branchesAt(tunnels: Way[], nodes: Map<string, TunnelNode>, through: Map
   return branches;
 }
 
-/** The points of a's line, added to it, where it leaves b's room (within reach of b's line): their hall's edges */
 function hallEdges(a: Way, b: Way, reach: number, nodes: Map<string, TunnelNode>, through: Map<string, Way[]>): Point[] {
   const inside = (x: Point) => nearestOnLine(b.line, x).distance < reach;
   const line = [...a.line];
@@ -279,13 +222,11 @@ function hallEdges(a: Way, b: Way, reach: number, nodes: Map<string, TunnelNode>
   for (const [k, p] of line.slice(0, -1).entries()) {
     const q = line[k + 1];
     const at = (t: number): Point => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
-    // halved until within the resolution
     let [into, out] = inside(p) ? [0, 1] : [1, 0];
     while (inside(p) !== inside(q) && Math.abs(out - into) * Math.hypot(q[0] - p[0], q[1] - p[1]) > RESOLUTION_M) {
       const middle = (into + out) / 2;
       [into, out] = inside(at(middle)) ? [middle, out] : [into, middle];
     }
-    // not past b's end: a way going on from it is not beside it
     const beside = inside(p) !== inside(q) && besideOn(b, at(into), reach, nodes, through, false) !== undefined;
     const edge = beside ? besideOn(a, at(into), Infinity, nodes, through) : undefined;
     edges.push(...(edge ? [edge] : []));
@@ -293,7 +234,6 @@ function hallEdges(a: Way, b: Way, reach: number, nodes: Map<string, TunnelNode>
   return edges;
 }
 
-/** The tunnels' points and ways in groups that touch: meeting, beside each other or one over the other */
 function touching(network: TunnelNetwork, pairs: [string, string][]): { keys: string[]; ways: Way[] }[] {
   const links = new Map([...network.nodes].map(([k, node]) => [k, node.next.map((n) => n.key)]));
   for (const [p, q] of pairs) {
@@ -316,11 +256,7 @@ function touching(network: TunnelNetwork, pairs: [string, string][]): { keys: st
   return [...new Set(groupOf.values())];
 }
 
-/**
- * The point of a tunnel's line beside p within reach, not past its ends: its own within a step of RESOLUTION_M, the
- * tiles' resolution (or the nearer where another tunnel has one there), else one added to it and to the network (unless
- * not `add`)
- */
+/** None past the line's ends: a way going on from it is not beside it. `add`: a point missing there goes into the line. */
 function besideOn(way: Way, p: Point, reach: number, nodes: Map<string, TunnelNode>, through: Map<string, Way[]>, add = true): Point | undefined {
   const line = way.line;
   const { point, distance, segment } = nearestOnLine(line, p);
@@ -333,8 +269,7 @@ function besideOn(way: Way, p: Point, reach: number, nodes: Map<string, TunnelNo
   }
   const [na, nc] = [nodes.get(pointKey(a)), nodes.get(pointKey(c))];
   const off = (q: Point) => Math.hypot(q[0] - point[0], q[1] - point[1]);
-  // another tunnel's point there (one crossing over or under) is not this one's
-  // a step of the resolution apart or less, they are one: as two, the tiles' heights rounded at each would step
+  // two points a step of the tiles' resolution apart would make a step of their rounded heights
   const near = (q: Point) => Math.round(off(q) / RESOLUTION_M) <= 1;
   if (near(a) || near(c) || !na || !nc || nodes.has(pointKey(point))) {
     return off(a) <= off(c) ? a : c;
@@ -342,67 +277,51 @@ function besideOn(way: Way, p: Point, reach: number, nodes: Map<string, TunnelNo
   line.splice(segment + 1, 0, point);
   na.next = na.next.map((n) => (n.key === pointKey(c) ? { key: pointKey(point), length: off(a) } : n));
   nc.next = nc.next.map((n) => (n.key === pointKey(a) ? { key: pointKey(point), length: off(c) } : n));
-  nodes.set(pointKey(point), { p: point, next: [{ key: pointKey(a), length: off(a) }, { key: pointKey(c), length: off(c) }], depth: Math.min(na.depth, nc.depth), half: Math.min(na.half, nc.half), floor: Infinity });
+  nodes.set(pointKey(point), { p: point, next: [{ key: pointKey(a), length: off(a) }, { key: pointKey(c), length: off(c) }], neededDepth: Math.min(na.neededDepth, nc.neededDepth), halfWidth: Math.min(na.halfWidth, nc.halfWidth), floor: Infinity });
   through.set(pointKey(point), [way]);
   return point;
 }
 
-/**
- * The cover: deep enough under the ground for the room and roof here and halfway to the neighbours, eased in from
- * the portals, whose walls the elevation model smooths into slopes, on one curve from level at the portal that bends
- * no more than MAX_BEND_M and is no steeper than TUNNEL_GRADE; where it cannot be met by a portal, the roof is a lid
- * over a cut; from a portal in a building only under a building (the model leaves buildings out, and beyond its walls
- * the ground over the tunnel is the open ground). Under water deeper by its depth and a bed over the roof, across the
- * room's width too, as a water's surface falls across it where it flows
- */
+/** Eased in from the portals, whose walls the elevation model smooths into slopes; where missed, the roof is a lid */
 function covers(features: MapFeatures, network: TunnelNetwork, underBridge: (p: Point) => boolean): [string, number][] {
   const { nodes, heightAt } = network;
   const portalsOf = (inBuilding: boolean): [string, number][] =>
     [...nodes].filter(([, node]) => node.portal !== undefined && !node.stairs && (node.inBuilding === true) === inBuilding).map(([k]) => [k, 0]);
-  const [fromOpen, fromHouse] = [false, true].map((inBuilding) => spread(nodes, portalsOf(inBuilding), (length) => length));
+  const [fromOpen, fromHouse] = [false, true].map((inBuilding) => leastCosts(nodes, portalsOf(inBuilding), (length) => length));
   const waters = features.areas.filter((a) => a.kind === "water").map((a) => ({ polygon: a.polygon, box: bounds(a.polygon.outer) }));
   const inWater = (p: Point) => waters.some(({ polygon, box }) => inRect(p, box) && pointInPolygon(p, polygon));
   const cover: [string, number][] = [];
   for (const [k, node] of nodes) {
     const around = pointsAround(nodes, node);
+    // across the room too: a flowing water's surface falls across it
     const wet = [...around, ...acrossRoom(nodes, node)].filter(inWater);
-    // the model has no ground under a bridge: the tunnel there only has to fit under its deck
+    // the model has no ground under a bridge
     const ground = [...around.filter((p) => !underBridge(p)), ...wet].map((p) => heightAt(...p)).filter((h) => h !== undefined);
     if (ground.length > 0) {
-      const d = Math.min(fromOpen.get(k) ?? Infinity, node.house === undefined ? Infinity : (fromHouse.get(k) ?? Infinity));
-      cover.push([k, Math.min(...ground) - easedDepth(node.depth, d) - (wet.length > 0 ? WATER_DEPTH_M + BED_M : 0)]);
+      // beyond the walls of the building a portal is in, the ground over the tunnel is the open ground
+      const d = Math.min(fromOpen.get(k) ?? Infinity, node.houseGround === undefined ? Infinity : (fromHouse.get(k) ?? Infinity));
+      cover.push([k, Math.min(...ground) - easedDepth(node.neededDepth, d) - (wet.length > 0 ? WATER_DEPTH_M + BED_M : 0)]);
     }
   }
   return cover;
 }
 
-/**
- * How deep a floor eased in from a portal is d meters in, on the way to `depth`: level at the portal, bending at most
- * as MAX_BEND_M lets it to TUNNEL_GRADE, on at that grade, and bending level again
- */
+/** How deep a floor on its way to `depth` is d meters in from a portal */
 export function easedDepth(depth: number, d: number): number {
   const curve = (2 * MAX_BEND_M) / BEND_SPAN_M ** 2;
-  // the bend's reach and how deep it takes the floor, half the way where the depth is too shallow for the grade
-  const bend = Math.min(TUNNEL_GRADE / curve, Math.sqrt(depth / curve));
-  const down = (curve * bend * bend) / 2;
-  const straight = (depth - 2 * down) / TUNNEL_GRADE;
-  if (d < bend) {
+  const bendLength = Math.min(TUNNEL_GRADE / curve, Math.sqrt(depth / curve));
+  const bendDepth = (curve * bendLength * bendLength) / 2;
+  const straight = (depth - 2 * bendDepth) / TUNNEL_GRADE;
+  if (d < bendLength) {
     return (curve * d * d) / 2;
   }
-  if (d < bend + straight) {
-    return down + TUNNEL_GRADE * (d - bend);
+  if (d < bendLength + straight) {
+    return bendDepth + TUNNEL_GRADE * (d - bendLength);
   }
-  const left = Math.max(0, 2 * bend + straight - d);
+  const left = Math.max(0, 2 * bendLength + straight - d);
   return depth - (curve * left * left) / 2;
 }
 
-/**
- * The floors under the buildings standing on the ground over a tunnel (but for the tunnels going down into a basement
- * from a portal in a building, which open its walls: openPortals, and a building a tunnel ends in or at, or a car
- * park's aisles are under):
- * their room and roof under the bottom of the walls' footings, WALL_FOOTING_M under the building's lowest ground, where
- * the room reaches under its outline
- */
 function underFootings(buildings: Building[], network: TunnelNetwork, basements: Set<Way>): [string, number][] {
   const { nodes, through, heightAt } = network;
   const standing = buildings.filter((b) => b.shelter === undefined && b.minHeight === 0 && !b.hasParts && b.polygon.outer.length >= 3);
@@ -411,9 +330,8 @@ function underFootings(buildings: Building[], network: TunnelNetwork, basements:
   }
   const boxes = standing.map((b) => bounds(b.polygon.outer));
   const near = indexOwnBoxes(boxes);
-  const under = (node: TunnelNode) => near(grownRect(bounds([node.p]), node.half)).filter((i) => pointInPolygon(node.p, standing[i].polygon) || distanceToRing(node.p, standing[i].polygon.outer) < node.half);
-  // a building a tunnel ends in or at (a portal, stairs up, a dead end), or a car park's aisles are under, is the
-  // tunnel's: it goes into it
+  const under = (node: TunnelNode) => near(grownRect(bounds([node.p]), node.halfWidth)).filter((i) => pointInPolygon(node.p, standing[i].polygon) || distanceToRing(node.p, standing[i].polygon.outer) < node.halfWidth);
+  // a tunnel that ends at a building, or a car park under it, goes into it rather than under its footings
   const aisles = new Set(network.tunnels.filter((w) => isRoad(w) && w.service === "parking_aisle"));
   const entered = new Set(
     [...nodes].filter(([k, node]) => node.next.length === 1 || node.stairs || node.sideStairs || (through.get(k) ?? []).some((w) => aisles.has(w))).flatMap(([, node]) => under(node)),
@@ -424,18 +342,13 @@ function underFootings(buildings: Building[], network: TunnelNetwork, basements:
   for (const [k, node] of nodes) {
     if (!(through.get(k) ?? []).some((w) => basements.has(w))) {
       for (const i of under(node).filter((i) => !entered.has(i))) {
-        found.push([k, lowest(i) - WALL_FOOTING_M - (node.depth - COVER_M)]);
+        found.push([k, lowest(i) - WALL_FOOTING_M - (node.neededDepth - COVER_M)]);
       }
     }
   }
   return found;
 }
 
-/**
- * Floors known from plans or surveys: the tunnel's point nearest each has that floor, deeper or shallower than the
- * ground asks, and keeps it; between two of a tunnel's name, and from the last to its portal, the floor runs straight.
- * Returns how many were on a tunnel, and the floors that run straight.
- */
 function holdKnown(nodes: Map<string, TunnelNode>, through: Map<string, Way[]>, known: readonly KnownFloor[]): { count: number; straight: Map<string, Straight> } {
   const knownByName = new Map<string, string[]>();
   const named = (k: string, name: string | undefined) =>
@@ -453,8 +366,7 @@ function holdKnown(nodes: Map<string, TunnelNode>, through: Map<string, Way[]>, 
       }
     }
   }
-  // the portals come down to them no steeper than TUNNEL_GRADE, which the floors run straight to from the last known floor
-  const toKnown = spread(nodes, [...nodes].filter(([, node]) => node.known).map(([k, node]) => [k, node.floor]), (length) => TUNNEL_GRADE * length);
+  const toKnown = leastCosts(nodes, [...nodes].filter(([, node]) => node.known).map(([k, node]) => [k, node.floor]), (length) => TUNNEL_GRADE * length);
   for (const [k, node] of nodes) {
     if (node.portal !== undefined && !node.known) {
       node.floor = Math.min(node.floor, toKnown.get(k) ?? Infinity);
@@ -464,16 +376,7 @@ function holdKnown(nodes: Map<string, TunnelNode>, through: Map<string, Way[]>, 
   return { count, straight: new Map([...straight].filter(([k]) => !nodes.get(k)?.known)) };
 }
 
-/**
- * The floors the ways over tunnels need at the tunnels' points either side of where a way passes over: the
- * room and roof under the ground there. A way is over a tunnel where its width and the tunnel's room overlap,
- * looked at every meter along the tunnel but not at its free ends, nor beyond them (a way going on past a
- * portal from a short way out of it), nor under an open roof (a shelter's) over a portal of its (not stairs'
- * foot) and over most of it, where the tunnel is a covered ramp with no ground over it. Ways at a tunnel's
- * level or under it,
- * bridges, tunnels and the ways meeting it are not over it, nor a way's points under a bridge (`underBridge`), where
- * the model has no ground: an approach's end over the tunnel at a bridge's end.
- */
+/** A tunnel mostly under an open roof that is over its portal too is a covered ramp, with no ground over it */
 function underWays(
   features: MapFeatures,
   tunnels: Way[],
@@ -484,12 +387,11 @@ function underWays(
   const inTunnels = new Set(tunnels);
   const over = [...features.roads, ...features.rails]
     .filter((w) => !inTunnels.has(w) && !inTunnel(w) && !isBridge(w) && w.line.length >= 2)
-    .map((way) => ({ way, box: bounds(way.line), half: widthOf(way) / 2 }));
+    .map((way) => ({ way, box: bounds(way.line), halfWidth: widthOf(way) / 2 }));
   const roofs = features.buildings
     .filter((b) => b.shelter !== undefined)
     .map((b) => ({ polygon: b.polygon, box: bounds(b.polygon.outer) }));
   const inBox = (p: Point, { box }: { box: Rect }, margin = 0) => inRect(p, grownRect(box, margin));
-  // a tunnel's portal on a roof's outline, or under it
   const endUnder = (q: Point, roof: (typeof roofs)[number]) => {
     const ring = roof.polygon.outer;
     return (
@@ -502,7 +404,6 @@ function underWays(
     const reach = widthOf(tunnel) / 2 + ROOM_SIDE_M;
     const box = bounds(tunnel.line);
     const points = new Set(tunnel.line.map(pointKey));
-    // the free ends, each with the way in from it
     const last = tunnel.line.length - 1;
     const freeEnds = [
       [tunnel.line[0], tunnel.line[1]],
@@ -513,7 +414,6 @@ function underWays(
         const length = Math.hypot(r[0] - q[0], r[1] - q[1]) || 1;
         return { q, inward: [(r[0] - q[0]) / length, (r[1] - q[1]) / length] satisfies Point };
       });
-    // the roofs over its portals
     const portals = freeEnds.filter(({ q }) => {
       const node = nodes.get(pointKey(q));
       return node?.portal !== undefined && !node.stairs;
@@ -523,14 +423,13 @@ function underWays(
     const along = portalRoofs.length > 0 ? densify(tunnel.line, 1) : [];
     const covered = along.length > 0 && along.filter(underPortalRoof).length >= along.length * COVERED_SHARE;
     const underRoof = (p: Point) => covered && underPortalRoof(p);
-    // a way's point beyond a free end, or within OVER_PORTAL_M in from it, passes the portal
     const pastPortal = (p: Point, at: Point, margin: number) =>
       freeEnds.some(
         ({ q, inward }) =>
           Math.hypot(p[0] - q[0], p[1] - q[1]) <= margin + OVER_PORTAL_M && (at[0] - q[0]) * inward[0] + (at[1] - q[1]) * inward[1] < OVER_PORTAL_M,
       );
-    for (const { way, box: b, half } of over) {
-      const margin = reach + half;
+    for (const { way, box: b, halfWidth } of over) {
+      const margin = reach + halfWidth;
       if (
         way.layer <= tunnel.layer ||
         !rectsMeet(b, box, margin) ||
@@ -541,7 +440,7 @@ function underWays(
       for (let i = 0; i + 1 < tunnel.line.length; i++) {
         const [a, c] = [tunnel.line[i], tunnel.line[i + 1]];
         let deepest = Infinity;
-        for (const p of metersAlong(a, c)) {
+        for (const p of pointsEveryMeter(a, c)) {
           if (freeEnds.some(({ q }) => Math.hypot(q[0] - p[0], q[1] - p[1]) < OVER_PORTAL_M) || underRoof(p)) {
             continue;
           }
@@ -558,7 +457,7 @@ function underWays(
           for (const q of [a, c]) {
             const node = nodes.get(pointKey(q));
             if (node) {
-              floors.push([pointKey(q), deepest - node.depth]);
+              floors.push([pointKey(q), deepest - node.neededDepth]);
             }
           }
         }
@@ -568,34 +467,24 @@ function underWays(
   return floors;
 }
 
-/**
- * The floors the decks over tunnels need at the tunnels' points and halfway to their neighbours: the bridges' (deckOver:
- * the deck over a point, over a way on a layer, as the decks will be set), and the floors of the tunnels in cuts over
- * them (not leading on into them) as decks: the room and roof under the deck, the deck as thick as a tunnel's roof. The
- * elevation model has no ground under a bridge, and at a bridge's end has it up at the deck, so that a tunnel under a
- * bridge's end would otherwise come out at the deck's height.
- */
+/** The elevation model has the ground at a bridge's end up at its deck, and a tunnel there would come out at its height */
 function underDecks(ways: Way[], network: TunnelNetwork, deckOver?: (p: Point, layer: number) => { deck: number } | undefined): [string, number][] {
   const { nodes, through } = network;
-  // a tunnel in a cut leading on into the tunnels is no deck over them
+  // one leading on into the tunnels is no deck over them
   const cuts = ways.filter((w) => w.lid !== undefined && w.line.length >= 2 && !w.line.some((p) => nodes.has(pointKey(p))));
   const found: [string, number][] = [];
   for (const [k, node] of nodes) {
     const layer = Math.max(...(through.get(k) ?? []).map((w) => w.layer));
     const decks = deckOver ? pointsAround(nodes, node).map((p) => deckOver(p, layer)?.deck) : [];
-    const cutFloors = cuts.map((way) => (way.floor && way.layer > layer && nearestOnLine(way.line, node.p).distance < node.half + widthOf(way) / 2 ? deckAt(way.line, way.floor, node.p) : undefined));
+    const cutFloors = cuts.map((way) => (way.floor && way.layer > layer && nearestOnLine(way.line, node.p).distance < node.halfWidth + widthOf(way) / 2 ? deckAt(way.line, way.floor, node.p) : undefined));
     const over = [...decks, ...cutFloors].filter((d) => d !== undefined);
     if (over.length > 0) {
-      found.push([k, Math.min(...over) - (node.depth - COVER_M)]);
+      found.push([k, Math.min(...over) - (node.neededDepth - COVER_M)]);
     }
   }
   return found;
 }
 
-/**
- * The floors hanging from the portals, the highest the cover lets them: junctions get the inverse-distance average of
- * their neighbours, stretches between are linear. Nodes reaching no portal get an infinite floor.
- */
 function hang(nodes: Map<string, TunnelNode>): [string, number][] {
   const { stretches, keys } = stretchesBetween(nodes, (node) => node.next.length !== 2 || node.portal !== undefined);
 
@@ -614,7 +503,7 @@ function hang(nodes: Map<string, TunnelNode>): [string, number][] {
       pushTo(ends, b, { other: a, length });
     }
   }
-  for (let round = 0; round < HANG_ROUNDS; round++) {
+  for (let round = 0; round < MAX_HANG_ROUNDS; round++) {
     let moved = 0;
     for (const k of keys) {
       if (nodes.get(k)?.portal !== undefined) {
@@ -647,10 +536,6 @@ function hang(nodes: Map<string, TunnelNode>): [string, number][] {
   });
 }
 
-/**
- * The stretches between key nodes: their nodes in order and each one's distance from the first, and the key
- * nodes (with a node of each loop that has none)
- */
 function stretchesBetween(nodes: Map<string, TunnelNode>, isKey: (node: TunnelNode) => boolean): { stretches: { keys: string[]; along: number[] }[]; keys: string[] } {
   const stretches: { keys: string[]; along: number[] }[] = [];
   const walked = new Set<string>();
@@ -683,7 +568,7 @@ function stretchesBetween(nodes: Map<string, TunnelNode>, isKey: (node: TunnelNo
   };
   const keys = [...nodes].filter(([, node]) => isKey(node)).map(([k]) => k);
   keys.forEach(walkFrom);
-  // loops without key nodes: any node of one will do
+  // of a loop without a key node any node will do
   for (const [k, node] of nodes) {
     if (node.next.some((n) => !walked.has(edge(k, n.key)))) {
       keys.push(k);
@@ -693,12 +578,6 @@ function stretchesBetween(nodes: Map<string, TunnelNode>, isKey: (node: TunnelNo
   return { stretches, keys };
 }
 
-/**
- * The floors straight between known floors along a tunnel (`on`: its points), by the length along it: at each point on
- * the shortest way from one known floor to another, or to the tunnel's portal, with none between, the floor on the
- * line from one to the other (of the shortest such way, where a point is on several), as the line's ends and how far
- * along it the point is (0 to 1)
- */
 function betweenKnown(nodes: Map<string, TunnelNode>, known: string[], on: (k: string) => boolean): Map<string, Straight> {
   const portals = [...nodes].filter(([k, node]) => node.portal !== undefined && !node.stairs && on(k)).map(([k]) => k);
   const isKnown = new Set(known);
@@ -709,7 +588,6 @@ function betweenKnown(nodes: Map<string, TunnelNode>, known: string[], on: (k: s
     const heap = new MinHeap<string>();
     heap.push(start, 0);
     for (let top = heap.pop(); top; top = heap.pop()) {
-      // on to the next known floor, not past it
       if (top.value > (best.get(top.item) ?? Infinity) || (top.item !== start && isKnown.has(top.item))) {
         continue;
       }
@@ -729,7 +607,7 @@ function betweenKnown(nodes: Map<string, TunnelNode>, known: string[], on: (k: s
       }
       for (let k = previous.get(end); k !== undefined && k !== start; k = previous.get(k)) {
         if (span < (found.get(k)?.span ?? Infinity)) {
-          found.set(k, { from: start, to: end, at: (best.get(k) ?? 0) / span, span });
+          found.set(k, { from: start, to: end, share: (best.get(k) ?? 0) / span, span });
         }
       }
     }
@@ -737,9 +615,9 @@ function betweenKnown(nodes: Map<string, TunnelNode>, known: string[], on: (k: s
   return found;
 }
 
-/** A floor on the line between two others, at `at` (0 to 1) along it */
+/** A floor on the line between two others, `share` (0 to 1) of the way from one to the other */
 interface Straight {
   from: string;
   to: string;
-  at: number;
+  share: number;
 }

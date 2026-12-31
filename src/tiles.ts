@@ -1,6 +1,3 @@
-// Splits map features into square tiles. Tile (x, y) covers east x*size ... (x+1)*size and north
-// y*size ... (y+1)*size meters from the map origin. Lines and areas are cut at tile edges; buildings,
-// points and bridge deck pieces belong whole to the tile of their centre.
 import { deckAt } from "./bridges.ts";
 import { profileOf } from "./profile.ts";
 import { clipPolygon, clipPolyline, ringCentroid, simplifyRing, type Point, type Polygon, type Rect, type Ring } from "./geometry.ts";
@@ -23,6 +20,7 @@ import {
 import type { OpenGround } from "./cells.ts";
 import type { Waterway } from "./waterways.ts";
 
+/** The tile covers east x * size .. (x + 1) * size and north y * size .. (y + 1) * size, in meters from the map's origin */
 export interface TileKey {
   x: number;
   y: number;
@@ -38,9 +36,14 @@ export interface Heights {
   values: number[];
 }
 
+/**
+ * Lines and areas are cut at the tiles' edges; buildings, points and bridge deck pieces are whole in the tile of their
+ * centre
+ */
 export interface Tile extends TileKey, MapFeatures {
+  /** Unset without the elevation model */
   heights?: Heights;
-  /** The waterways in the tile's water, where the elevation model was there to level it */
+  /** Those in the tile's water; unset without the elevation model */
   waterways?: Waterway[];
   /**
    * The lines where the ground steps, which its heights smooth into a slope (retaining walls and buildings' walls,
@@ -48,11 +51,10 @@ export interface Tile extends TileKey, MapFeatures {
    * wall's top, a building's outside): read the ground by tileGroundAt
    */
   groundSteps?: Point[][];
-  /** What the ground outside every area is, where the orthophoto was there to tell (openGround.ts) */
+  /** Unset without the orthophoto */
   openGround?: OpenGround;
 }
 
-/** Areas are simplified to this many meters before cutting. */
 const AREA_TOLERANCE_M = 0.25;
 
 export function tileName(tile: TileKey): string {
@@ -72,7 +74,6 @@ export function tileRect(tile: TileKey, size: number): Rect {
   return { minX: tile.x * size, minY: tile.y * size, maxX: (tile.x + 1) * size, maxY: (tile.y + 1) * size };
 }
 
-/** The tiles that a rectangle touches, west to east within south to north. */
 export function tilesCovering(rect: Rect, size: number): TileKey[] {
   const tiles: TileKey[] = [];
   const range = tileRange(rect, size);
@@ -84,7 +85,6 @@ export function tilesCovering(rect: Rect, size: number): TileKey[] {
   return tiles;
 }
 
-/** The tiles that any of the rectangles touches, each once, west to east within south to north. */
 export function tilesCoveringAny(rects: Rect[], size: number): TileKey[] {
   const tiles = new Map<string, TileKey>();
   for (const rect of rects) {
@@ -95,10 +95,6 @@ export function tilesCoveringAny(rects: Rect[], size: number): TileKey[] {
   return [...tiles.values()].sort((a, b) => a.y - b.y || a.x - b.x);
 }
 
-/**
- * The tiles in pieces: squares of pieceTiles tiles a side on a grid from tile 0, 0, each with those of the tiles it
- * has, in the order of the tiles.
- */
 export function tilePieces(tiles: TileKey[], pieceTiles: number): TileKey[][] {
   const pieces = new Map<string, TileKey[]>();
   for (const tile of tiles) {
@@ -123,8 +119,7 @@ function tileRange(rect: Rect, size: number): Rect {
   };
 }
 
-/** The deck, lid, floor and track bed heights of a piece clipped out of a line */
-function clippedDeck(
+function clippedHeights(
   feature: { line: Point[]; deck?: number[]; lid?: number[]; floor?: number[]; bed?: number[] },
   piece: Point[],
 ): { deck?: number[]; lid?: number[]; floor?: number[]; bed?: number[] } {
@@ -137,7 +132,6 @@ function clippedDeck(
   };
 }
 
-/** Distributes features into the given tiles; features outside them are dropped. */
 export function cutIntoTiles(features: MapFeatures, keys: TileKey[], size: number): Tile[] {
   const tiles = new Map<string, Tile>();
   for (const key of keys) {
@@ -150,7 +144,7 @@ export function cutIntoTiles(features: MapFeatures, keys: TileKey[], size: numbe
     for (const tile of touched(road.line)) {
       for (const line of clipPolyline(road.line, tileRect(tile, size))) {
         const { footfall, cycling } = road;
-        const piece = { ...road, line, ...clippedDeck(road, line) };
+        const piece = { ...road, line, ...clippedHeights(road, line) };
         tile.roads.push({
           ...piece,
           profile: profileOf(piece).kind,
@@ -163,7 +157,7 @@ export function cutIntoTiles(features: MapFeatures, keys: TileKey[], size: numbe
   for (const rail of features.rails) {
     for (const tile of touched(rail.line)) {
       for (const line of clipPolyline(rail.line, tileRect(tile, size))) {
-        const piece = { ...rail, line, ...clippedDeck(rail, line) };
+        const piece = { ...rail, line, ...clippedHeights(rail, line) };
         tile.rails.push({ ...piece, profile: profileOf(piece).kind } satisfies Rail);
       }
     }
@@ -216,7 +210,7 @@ export function cutIntoTiles(features: MapFeatures, keys: TileKey[], size: numbe
   cutLandmarks(features, tiles, tileAt, touched, size);
 
   const byOsmId = (a: { osm: string }, b: { osm: string }) => compareOsmIds(a.osm, b.osm);
-  // trees, lamps and the points on ways have no ids: south to north, then west to east
+  // trees, lamps and the points on ways have no ids
   const byPlace = (a: { point: Point }, b: { point: Point }) => a.point[1] - b.point[1] || a.point[0] - b.point[0];
   for (const tile of tiles.values()) {
     for (const key of ["roads", "rails", "buildings", "areas", "barriers", "playEquipment", "bridgeDecks"] as const) {
@@ -234,11 +228,6 @@ export function cutIntoTiles(features: MapFeatures, keys: TileKey[], size: numbe
 
 const LANDMARK_SECTIONS = ["seamarks", "landmarks", "piers", "dams", "rides", "powerLines", "pistes", "moorings", "boatStorages", "bicycleParkings", "pitches", "streetFurniture", "kerbs"] as const;
 
-/**
- * The landmarks, pitches and kerbs into the tiles, each section only where the features have it: points (and
- * outlines, and pitches' boxes) whole to the tile of their middle, lines cut at the tiles' edges, a course's heights
- * with its line, a boat storage's area cut at the tiles' edges as the areas are.
- */
 function cutLandmarks(
   features: MapFeatures,
   tiles: Map<string, Tile>,
@@ -253,7 +242,6 @@ function cutLandmarks(
       }
     }
   }
-  // a line cut at the tiles' edges, an outline whole to the tile of its middle
   const place = <T extends { line?: Point[]; outline?: Ring }>(list: T[] | undefined, section: (tile: Tile) => T[] | undefined) => {
     for (const feature of list ?? []) {
       const { line, outline } = feature;
@@ -315,10 +303,7 @@ function cutLandmarks(
   }
 }
 
-/**
- * Samples ground heights over a tile. heightAt takes meters east / north of the map origin; points
- * where it has no height get the tile's average, and are counted in `missing`.
- */
+/** Points where heightAt has no height get the tile's average, and are counted in `missing` */
 export function tileHeights(
   tile: TileKey,
   size: number,
@@ -341,12 +326,11 @@ export function tileHeights(
   };
 }
 
-/** Orders "w12" before "w100" and ways before relations; stable for pieces of one element. */
+/** "w12" before "w100", and ways before relations */
 function compareOsmIds(a: string, b: string): number {
   return a[0] === b[0] ? Number(a.slice(1)) - Number(b.slice(1)) : a < b ? 1 : -1;
 }
 
-/** toTm over a tile, bilinearly interpolated from a lattice of points about `spacing` apart. */
 export function latticeProjection(
   tile: TileKey,
   size: number,

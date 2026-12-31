@@ -3,7 +3,6 @@ import { test } from "node:test";
 import { deflateSync } from "node:zlib";
 import { indexOf, readOsmPbf } from "./pbf.ts";
 
-// a protocol buffer writer, enough to write the files read here
 const varint = (n: number): number[] => {
   const out: number[] = [];
   while (n >= 128) {
@@ -47,7 +46,7 @@ function file(): Uint8Array {
   const s = strings();
   const dense = [
     ...packed(1, deltas([10, 11, 12])),
-    // 61.5, 23.75 and so on, in steps of the granularity, 100 nanodegrees
+    // in steps of the block's granularity, 100 nanodegrees
     ...packed(8, deltas([615000000, 615000100, 615001000])),
     ...packed(9, deltas([237500000, 237500100, 237501000])),
     ...packed(10, [s.at("natural"), s.at("tree"), 0, 0, s.at("highway"), s.at("street_lamp"), s.at("name"), s.at("Ä"), 0]),
@@ -61,12 +60,11 @@ function file(): Uint8Array {
     ...packed(9, deltas([20, 12])),
     ...packed(10, [1, 0]),
   ];
-  // a node of its own, not dense, after the way: an unsorted file
-  const lone = [...bytes(1, [...number(1, zigzag(5)), ...number(8, zigzag(614000000)), ...number(9, zigzag(-10))])];
+  const plainNodeOutOfOrder = [...bytes(1, [...number(1, zigzag(5)), ...number(8, zigzag(614000000)), ...number(9, zigzag(-10))])];
   return Uint8Array.from([
     ...block("OSMHeader", header(["OsmSchema-V0.6", "DenseNodes"], 1765246328), false),
     ...block("OSMData", primitiveBlock(s, [bytes(2, dense), bytes(3, way), bytes(4, relation)]), true),
-    ...block("OSMData", primitiveBlock(strings(), [lone]), false),
+    ...block("OSMData", primitiveBlock(strings(), [plainNodeOutOfOrder]), false),
   ]);
 }
 
@@ -82,7 +80,6 @@ test("reads dense and plain nodes, ways and relations, sorted by id", () => {
   ]);
   assert.deepEqual([...data.ways.ids], [20]);
   assert.deepEqual(data.ways.tags, [{ highway: "residential" }]);
-  // node 99 is not in the file
   assert.deepEqual([...data.ways.nodeIndex.subarray(data.ways.start[0], data.ways.start[1])], [1, 2, -1]);
   assert.deepEqual(data.relations.members, [
     [

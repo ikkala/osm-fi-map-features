@@ -1,29 +1,23 @@
-// Ground that the elevation model has as it was while it was built on (a heap, a berm or a pit of a building site),
-// no longer there: an OSM XML file (as an editor such as JOSM saves it, never uploaded: this is no OSM data) of areas
-// tagged ground=levelled whose outlines' nodes have the ground's height there (ele, in the elevation model's system).
-// Inside an area the model's heights give way to a surface between the heights along its outline, eased in from the
-// outline over EASE_M or over the area's own ease (m; 0 where the ground steps at the outline, as at a wall or a
-// gate); given to MapBuilder as its groundCorrection, everything that takes heights from the model takes the
-// levelled ones.
+// Ground that the elevation model has as it was while it was built on (a heap, a berm or a pit of a building site), no
+// longer there. The file is OSM XML, as an editor such as JOSM saves it, never uploaded: this is no OSM data. It has
+// areas tagged ground=levelled, whose outlines' nodes have the ground's height there (ele, in the elevation model's
+// system) and which may have an ease of their own (m; 0 where the ground steps at the outline, as at a wall).
 import { LocalProjection, type GeoPoint } from "./projection.ts";
 import type { Point } from "./geometry.ts";
 import { readText, type TextSource } from "./text.ts";
 
-/** Points along an outline about this far apart (m) weigh the surface */
-const SPACING_M = 2;
-/** The surface is eased in over this many meters inside an outline, unless the area says otherwise (ease) */
-const EASE_M = 4;
+const POINT_SPACING_M = 2;
+const DEFAULT_EASE_M = 4;
 
 export interface LevelledArea {
   outline: Point[];
-  /** e, n and height (m) along the outline */
+  /** e, n and height along the outline, in meters */
   points: [number, number, number][];
   box: { minE: number; minN: number; maxE: number; maxN: number };
-  /** m the surface is eased in over from the outline */
+  /** The meters inside the outline over which the ground turns from the model's into the levelled one */
   ease: number;
 }
 
-/** An XML element's attributes, as JOSM writes them (single or double quotes) */
 function attributes(text: string): Map<string, string> {
   const result = new Map<string, string>();
   for (const match of text.matchAll(/([\w:-]+)=(?:'([^']*)'|"([^"]*)")/g)) {
@@ -44,7 +38,6 @@ function tagsOf(body: string): Map<string, string> {
   return tags;
 }
 
-/** The file's levelled areas in map meters; an outline not closed, or a node of it without ele, is an error */
 export function parseLevelledGround(xml: string, origin: GeoPoint): LevelledArea[] {
   const projection = new LocalProjection(origin);
   const nodes = new Map<string, { point: Point; ele: number | undefined }>();
@@ -66,7 +59,7 @@ export function parseLevelledGround(xml: string, origin: GeoPoint): LevelledArea
       continue;
     }
     const way = attributes(match[1]).get("id");
-    const ease = Number(tags.get("ease") ?? EASE_M);
+    const ease = Number(tags.get("ease") ?? DEFAULT_EASE_M);
     if (!Number.isFinite(ease) || ease < 0) {
       throw new Error(`levelled area ${way}: its ease is not a length`);
     }
@@ -85,7 +78,7 @@ export function parseLevelledGround(xml: string, origin: GeoPoint): LevelledArea
     for (let i = 0; i < ring.length - 1; i++) {
       const [ae, an] = ring[i].point;
       const [be, bn] = ring[i + 1].point;
-      const steps = Math.max(1, Math.ceil(Math.hypot(be - ae, bn - an) / SPACING_M));
+      const steps = Math.max(1, Math.ceil(Math.hypot(be - ae, bn - an) / POINT_SPACING_M));
       for (let k = 0; k < steps; k++) {
         const t = k / steps;
         points.push([ae + (be - ae) * t, an + (bn - an) * t, ring[i].ele + (ring[i + 1].ele - ring[i].ele) * t]);
@@ -123,10 +116,7 @@ function fromEdge(outline: readonly Point[], [e, n]: Point): number {
   return best;
 }
 
-/**
- * The ground's height at a point with the areas levelled: inside one, a surface between the heights along its
- * outline (weighted by the inverse square of the distance to points along it), eased in from the outline over its ease.
- */
+/** From the model's height at a point to the levelled one: inside an area, a surface between the heights along its outline */
 export function levelGround(areas: readonly LevelledArea[]): (point: Point, height: number) => number {
   return (point, height) => {
     const [e, n] = point;
@@ -148,7 +138,7 @@ export function levelGround(areas: readonly LevelledArea[]): (point: Point, heig
   };
 }
 
-/** The ground correction of a file of levelled ground, a text or a stream, for a map laid out around `origin` */
+/** A MapBuilder's groundCorrection from a file of levelled ground, for a map laid out around `origin` */
 export async function readLevelledGround(source: TextSource, origin: GeoPoint): Promise<(point: Point, height: number) => number> {
   return levelGround(parseLevelledGround(await readText(source), origin));
 }

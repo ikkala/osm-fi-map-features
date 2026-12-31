@@ -1,12 +1,10 @@
-// A city's districts as areas in meters around an origin, from OpenStreetMap: its administrative divisions below
-// the municipality and its places of a suburb's kind, each with its name and the kind it is mapped as, as cities
-// map them differently. A user's points matched to them (districtOf) are a Derivative Database under the ODbL (see
-// the README's Licences); the user's own data stays a database of its own.
+// A user's points matched to the districts (districtOf) are a Derivative Database under the ODbL (see the README's
+// Licences); the user's own data stays a database of its own.
 import { dedupe, orientRings, pointInPolygon, polygonArea, ringCentroid, type Point, type Polygon } from "./geometry.ts";
 import { fetchOverpass, isClosed, multipolygons, unionQuery, type FetchOptions, type GeoBox, type OsmElement } from "./osm.ts";
 import { latLonMeters, type GeoPoint } from "./projection.ts";
 
-/** The kinds a district can be mapped as, from the largest commonly: "admin_level=<n>" or "place=<value>" */
+/** From the largest, commonly: cities map their districts differently */
 export const DISTRICT_KINDS = ["admin_level=9", "admin_level=10", "place=suburb", "place=quarter", "place=neighbourhood"] as const;
 
 export interface District {
@@ -23,7 +21,6 @@ export interface District {
   area: number;
 }
 
-/** The Overpass query of the districts in the box, with their geometry */
 export function districtsQuery(box: GeoBox): string {
   const levels = DISTRICT_KINDS.flatMap((kind) => (kind.startsWith("admin_level=") ? [kind.slice("admin_level=".length)] : []));
   const places = DISTRICT_KINDS.flatMap((kind) => (kind.startsWith("place=") ? [kind.slice("place=".length)] : []));
@@ -35,7 +32,7 @@ export function districtsQuery(box: GeoBox): string {
   return unionQuery(box, 180, selectors);
 }
 
-/** The kind a district's tags map it as, or undefined for any other element */
+/** Undefined for an element that is no district */
 export function districtKind(tags: Record<string, string>): string | undefined {
   const kinds: readonly string[] = DISTRICT_KINDS;
   if (tags.boundary === "administrative" && kinds.includes(`admin_level=${tags.admin_level}`)) {
@@ -44,10 +41,7 @@ export function districtKind(tags: Record<string, string>): string | undefined {
   return tags.place !== undefined && kinds.includes(`place=${tags.place}`) ? `place=${tags.place}` : undefined;
 }
 
-/**
- * The districts of an Overpass answer (districtsQuery's), in meters around `origin`: a relation's outer and inner
- * members stitched into rings, a closed way a ring of its own; with warnings of the rings that do not close.
- */
+/** From the answer to districtsQuery, in meters around `origin` */
 export function parseDistricts(elements: OsmElement[], origin: GeoPoint): { districts: District[]; warnings: string[] } {
   const toPoint = latLonMeters(origin);
   const districts: District[] = [];
@@ -100,7 +94,7 @@ export async function fetchDistricts(box: GeoBox, origin: GeoPoint, options: Fet
   return { ...parseDistricts(response.elements, origin), cached };
 }
 
-/** The smallest of the districts of the kind (any, without one) that has the point in it, or undefined */
+/** The smallest that has the point in it, of any kind without `kind` */
 export function districtOf<T extends Pick<District, "kind" | "polygons" | "area">>(districts: T[], point: Point, kind?: string): T | undefined {
   let found: T | undefined;
   for (const district of districts) {
@@ -115,7 +109,7 @@ export function districtOf<T extends Pick<District, "kind" | "polygons" | "area"
 
 /**
  * The kind the city's districts are mapped as: of those with at least `least` districts, the one whose districts
- * have the most of the points in them, the earlier in DISTRICT_KINDS on a tie; undefined when none has
+ * have the most of the points in them, the earlier in DISTRICT_KINDS on a tie
  */
 export function districtKindOf(districts: Pick<District, "kind" | "polygons" | "area">[], points: Point[], least = 2): string | undefined {
   let best: { kind: string; count: number } | undefined;

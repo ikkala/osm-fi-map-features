@@ -25,7 +25,7 @@ test("parseBuildingRegister keeps standing buildings with their storeys, facade,
         geometry: point(23.1, 61.1),
         properties: { kerrosluku: 4, kokonaisala: 3200, julkisivumateriaali: "Tiili", kantavien_rakenteiden_rakennusaine: "Betoni", paaasiallinen_kayttotarkoitus: "Kerrostalo", valmistumispaivamaara: "1962-11-30Z" },
       },
-      // 29 February 1904 stands for an unknown date, and "Muu" for no known material; a frame without a facade
+      // 29 February 1904 stands for an unknown date
       {
         geometry: point(23.2, 61.2),
         properties: { kerrosluku: null, julkisivumateriaali: "Muu", kantavien_rakenteiden_rakennusaine: "Puu", valmistumispaivamaara: "1904-02-29Z" },
@@ -54,16 +54,13 @@ test("applyRegister replaces estimated heights and sets materials from the point
   const register = [at(2, 2, 2, "wood", "house", 1950), at(8, 8, 5, "brick", "apartments", 1912), at(9, 1, 1, "brick", "apartments"), at(25, 5, 4, "concrete", undefined, 1980), at(100, 100, 3)];
   const match = applyRegister([estimated, tagged, empty], register, (r) => [r.longitude, r.latitude]);
   assert.deepEqual(match, { matched: 2, heights: 1, materials: 1, frames: 0, unmatched: 1, elsewhere: 0, attics: 0, uncounted: 0, wings: 0, adjoined: 0 });
-  // the most storeys and the most common facade win
   assert.equal(estimated.height, 15);
   assert.equal(estimated.heightEstimated, undefined);
   assert.equal(estimated.material, "brick");
   assert.equal(estimated.levels, 5);
   assert.equal(estimated.use, "apartments");
-  // the earliest year, and the height is counted from storeys
   assert.equal(estimated.year, 1912);
   assert.equal(estimated.heightFromLevels, true);
-  // OSM heights, levels, materials and years are kept
   assert.equal(tagged.height, 30);
   assert.equal(tagged.year, 2001);
   assert.equal(tagged.levels, 8);
@@ -83,17 +80,14 @@ test("applyRegister gives a building with a start_date only a completion year it
 });
 
 test("applyRegister takes no materials from another wing's register building", () => {
-  // each old building adjoins a wing without a register building of its own
   const old = square(0, 10, { startDate: "1907" });
   const near = square(30, 10, { startDate: "1907" });
   const undated = square(60, 10, { startDate: "1890s" });
   const wings = [square(10, 10, { startDate: "1968" }), square(40, 10), square(70, 10)];
-  // and stands alone, its register building completed long after it
   const alone = square(100, 10, { startDate: "1881" });
   const at = (e: number, year?: number, area = 500): RegisterBuilding => ({ longitude: e, latitude: 5, floors: 2, area, facade: "brick", frame: "concrete", year });
-  // the wing's point in the old building, one completed a few years after it began, one of no known year, and one
-  // whose floor area its outline holds
-  const register = [at(5, 1920), at(35, 1910), at(65), at(105, 1990), at(125, 1990, 150)];
+  const wingsPointInOld = at(5, 1920);
+  const register = [wingsPointInOld, at(35, 1910), at(65), at(105, 1990), at(125, 1990, 150)];
   const small = square(120, 10, { startDate: "1907" });
   const match = applyRegister([old, near, undated, ...wings, alone, small, square(130, 10)], register, (r) => [r.longitude, r.latitude]);
   assert.deepEqual([old.material, old.frameMaterial], [undefined, undefined]);
@@ -139,50 +133,44 @@ test("applyRegister replaces a guessed material", () => {
 });
 
 test("applyRegister takes no storeys from a register building mostly elsewhere, but from one spanning a row", () => {
-  // a car park's kiosk of 10 m by 10 m whose register building has three storeys of 3500 m² under the ground
   const kiosk = square(0, 10);
-  // a row of three houses of 10 m by 10 m sharing walls, one register building of two storeys for them all
   const row = [square(20, 10), square(30, 10), square(40, 10)];
-  const match = applyRegister([kiosk, ...row], [{ longitude: 5, latitude: 5, floors: 3, area: 10500 }, { longitude: 25, latitude: 5, floors: 2, area: 600 }], (r) => [
+  const carPark: RegisterBuilding = { longitude: 5, latitude: 5, floors: 3, area: 10500 };
+  const wholeRow: RegisterBuilding = { longitude: 25, latitude: 5, floors: 2, area: 600 };
+  const match = applyRegister([kiosk, ...row], [carPark, wholeRow], (r) => [
     r.longitude,
     r.latitude,
   ]);
   assert.equal(match.elsewhere, 1);
   assert.deepEqual([kiosk.levels, kiosk.heightEstimated], [undefined, true]);
   assert.equal(row[0].levels, 2);
-  // the same building in the first house alone is mostly elsewhere
   const alone = square(20, 10);
   assert.equal(applyRegister([alone], [{ longitude: 25, latitude: 5, floors: 2, area: 1700 }], (r) => [r.longitude, r.latitude]).elsewhere, 1);
 });
 
 test("applyRegister gives a generic outline without a register building the use and materials of the one it shares the longest wall with", () => {
   const outline = (outer: Point[], extra: Partial<Building> = {}): Building => ({ ...square(0, 0, extra), osm: `w${outer[0].join("_")}`, polygon: { outer, holes: [] } });
-  // two wings with register buildings, and between them a stairwell sharing a longer wall with the left one
   const left = square(0, 10);
   const stairwell = outline([[10, 0], [20, 0], [20, 5], [20, 10], [10, 10]]);
   const right = outline([[20, 0], [30, 0], [30, 5], [20, 5]]);
-  // OSM's material is kept
   const tagged = outline([[20, 5], [30, 5], [30, 10], [20, 10]], { material: "plaster" });
-  // no generic kind, special, or only a corner shared
   const house = outline([[0, 10], [10, 10], [10, 20], [0, 20]], { kind: "house" });
   const chimney = outline([[-5, 0], [0, 0], [0, 10], [-5, 10]], { special: true, material: "brick", materialEstimated: true });
-  const corner = outline([[30, 5], [40, 5], [40, 15], [30, 15]]);
-  // a bin store takes the materials alone
+  const cornerShared = outline([[30, 5], [40, 5], [40, 15], [30, 15]]);
   const shed = outline([[0, -3], [10, -3], [10, 0], [0, 0]]);
   const register: RegisterBuilding[] = [
     { longitude: 5, latitude: 5, use: "public", facade: "concrete", frame: "brick" },
     { longitude: 25, latitude: 2, use: "apartments", facade: "wood", frame: "wood" },
   ];
-  const match = applyRegister([left, stairwell, right, tagged, house, chimney, corner, shed], register, (r) => [r.longitude, r.latitude]);
+  const match = applyRegister([left, stairwell, right, tagged, house, chimney, cornerShared, shed], register, (r) => [r.longitude, r.latitude]);
   assert.equal(match.adjoined, 3);
   assert.deepEqual([stairwell.use, stairwell.material, stairwell.frameMaterial], ["public", "concrete", "brick"]);
   assert.deepEqual([shed.use, shed.material, shed.frameMaterial], [undefined, "concrete", "brick"]);
   assert.deepEqual([tagged.use, tagged.material, tagged.frameMaterial], ["apartments", "plaster", "wood"]);
-  assert.deepEqual([house.use, house.material, chimney.use, chimney.material, corner.use, corner.material], [undefined, undefined, undefined, "brick", undefined, undefined]);
+  assert.deepEqual([house.use, house.material, chimney.use, chimney.material, cornerShared.use, cornerShared.material], [undefined, undefined, undefined, "brick", undefined, undefined]);
 });
 
 test("applyRegister gives the storeys its count leaves out to a guessed roof, or as storeys", () => {
-  // 10 m by 10 m each: a house under a guessed gabled roof, a flat-roofed one, and two whose area says nothing
   const gabled = square(0, 10, { roofShape: "gabled", roofHeight: 2, roofHeightEstimated: true });
   const flat = square(20, 10);
   const counted = square(40, 10);

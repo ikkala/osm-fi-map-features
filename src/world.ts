@@ -1,10 +1,5 @@
-// The stages that build the map's world from OpenStreetMap's features and the other sources, in the order MapBuilder
-// runs them. Each takes what it builds on as its arguments and returns what later stages need (`after`, where a stage
-// only has to follow another), so a stage cannot run before those it depends on: the ground stepped at walls before
-// the tunnels' lids, the lids before the bridges' decks (the ways over them are bridges), the decks before the tunnels'
-// floors under them, the portals' raised ground before the outlines' decks, the decks before the track beds, the lamps
-// and the barriers on them, the building register before the buildings' looks and the doors guessed from their
-// windows, the buildings' bases before their measured heights.
+// The stages are in the order MapBuilder runs them. Each takes what the stages it depends on return (`after`, where it
+// only has to follow one), which tells their order. The types hold only part of it: some of them are the same shape.
 import { applyAges } from "./ages.ts";
 import { applyRegister, BUILDING_REGISTER_ATTRIBUTION, fetchBuildingRegister } from "./buildingRegister.ts";
 import { leaveOutOnDecks, openBarriers } from "./barriers.ts";
@@ -26,8 +21,8 @@ import { flightSteps, stepAtFlights, type FlightStep } from "./flights.ts";
 import { estimateCycling, estimateFootfall } from "./footfall.ts";
 import { mergeTrees, moveTreesOffWays, plantForests } from "./forests.ts";
 import type { Ground, HeightAt } from "./ground.ts";
-import { taggedGambrels } from "./gambrelRoofs.ts";
-import { taggedRounds } from "./roundRoofs.ts";
+import { drawTaggedGambrels } from "./gambrelRoofs.ts";
+import { drawTaggedRounds } from "./roundRoofs.ts";
 import { grownRect, pointKey, simplifyLine, type Point, type Polygon, type Rect } from "./geometry.ts";
 import { placeLamps } from "./lamps.ts";
 import { fillLitWays } from "./litLamps.ts";
@@ -47,7 +42,7 @@ import { setPlatformTops } from "./platforms.ts";
 import { parsePlayEquipment, placePlayEquipment, playgroundQuery } from "./playgrounds.ts";
 import { inTunnel, isBridge } from "./profile.ts";
 import type { GeoPoint } from "./projection.ts";
-import { passagesUpSlopes, raisePassages } from "./raisedPassages.ts";
+import { raisePassagesUpSlopes, raisePassages } from "./raisedPassages.ts";
 import { groundSteps, stepAtWalls, type GroundStep } from "./retainingWalls.ts";
 import { withoutCourseWater } from "./rides.ts";
 import { applyRoofTops, fetchRoofTops, measurable, type RoofTopSource } from "./roofTops.ts";
@@ -60,7 +55,7 @@ import { solveFloors, type KnownFloor } from "./floors.ts";
 import type { SolveLp } from "./lp.ts";
 import { fillOverUnderpasses } from "./underpasses.ts";
 import { setPierDecks } from "./pierDecks.ts";
-import { fitRoomsUnderDecks, openPortals, portalWallsAt, raiseToWalls, rampsOut, setTunnelRooms, tunnelNetwork, uncoverAtGrade } from "./tunnels.ts";
+import { fitRoomsUnderDecks, openPortals, portalWallsAt, raiseToWalls, splitRampsOut, setTunnelRooms, tunnelNetwork, uncoverAtGrade } from "./tunnels.ts";
 import { leastDecks, lowerUnderBridges, tramBedCeiling } from "./underbridges.ts";
 import { parseWaterways, setWaterLevels, waterwayQuery, type WaterLevels } from "./waterways.ts";
 import { parseFairways, waterRoutes, type Fairway, type WaterRoutes } from "./waterRoutes.ts";
@@ -69,29 +64,24 @@ import { GRADE, isRoad, userOf, type Way } from "./ways.ts";
 import { assignWindows } from "./windows.ts";
 import { messageOf } from "./json.ts";
 
-/** Roads and rails are simplified to this many meters */
 const LINE_TOLERANCE_M = 0.3;
 
-/** How the stages that fetch reach the sources: in the map's pieces, cached */
 export interface Sources {
   cache: SourceCache;
   refresh: boolean;
   /** Maanmittauslaitos open interfaces' key, without which the stages that need it leave their work out */
   mmlApiKey: string | undefined;
   origin: GeoPoint;
-  /** An Overpass query's response over the area, with the local edits of the OSM data applied */
+  /** With the local edits of the OSM data applied */
   overpass(what: string, query: (box: GeoBox) => string, addNew?: boolean, report?: boolean): Promise<{ cached: boolean; response: OverpassResponse }>;
-  /** A source's responses for the pieces of the area it covers */
   inPieces<T>(what: string, fetchPiece: (box: GeoBox) => Promise<{ cached: boolean } & T>, covers?: GeoBox): Promise<{ cached: boolean; pieces: T[] }>;
-  /** The points within the part of the map being built */
+  /** Those within the part of the map being built */
   near<T extends GeoPoint>(points: T[]): T[];
   toMeters(latitude: number, longitude: number): Point;
   toGeo(point: Point): GeoPoint;
-  /** The register entries of the pieces as from one request */
   uniques<T>(pieces: T[][]): T[];
 }
 
-/** The features parsed, the buildings opened for the ways through them, and the ways simplified */
 export type OsmWorld = ReturnType<typeof parseOsm> & ThroughBuildings;
 
 export function osmWorld(elements: OsmElement[], origin: GeoPoint, logger: Logger): OsmWorld {
@@ -103,7 +93,7 @@ export function osmWorld(elements: OsmElement[], origin: GeoPoint, logger: Logge
   const { features } = world;
   logger.log(`${dropStepsInParts(features.roads, features.buildings)} ways of steps inside steps mapped as building parts left out`);
   logger.log(`${widenForParked(features.roads)} streets widened for the cars parked on their carriageway`);
-  // simplify lines but keep the points other ways join at (tunnel networks are found by shared points)
+  // the points other ways join at are kept: tunnel networks are found by shared points
   const ways = [...features.roads, ...features.rails];
   const uses = new Map<string, number>();
   for (const way of ways) {
@@ -121,22 +111,21 @@ export function osmWorld(elements: OsmElement[], origin: GeoPoint, logger: Logge
   return world;
 }
 
-/** The bare ground under the bridges, where the elevation model has none (the ground's bare layer) */
+/** The elevation model has no bare ground under the bridges */
 export function bareStage(world: OsmWorld, ground: Ground, logger: Logger): void {
   const ways = [...world.features.roads, ...world.features.rails];
   ground.lay("bare", (below) => bareUnderBridges(ways, world.bridgeOutlines, below));
   logger.log(`${ways.filter(isBridge).length} bridge ways with the ground spanned across under them`);
 }
 
-/** The ground stepped at the retaining walls and at the edges flights of steps climb (its walls and flights layers) */
 export interface SteppedGround {
   steps: GroundStep[];
   flights: FlightStep[];
   ground: Ground;
 }
 
-/** The model smooths retaining walls into slopes, and the edges flights of steps climb: the ground steps at them again */
-export function steppedGround(world: OsmWorld, ground: Ground, logger: Logger): SteppedGround {
+/** The elevation model smooths retaining walls, and the edges flights of steps climb, into slopes */
+export function groundStepStage(world: OsmWorld, ground: Ground, logger: Logger): SteppedGround {
   const { features } = world;
   let steps: GroundStep[] = [];
   ground.lay("walls", (below) => {
@@ -154,12 +143,10 @@ export function steppedGround(world: OsmWorld, ground: Ground, logger: Logger): 
   return { steps, flights, ground };
 }
 
-/** The tunnels with their floors, and the ground raised over their ends to their portals' walls (its portals layer) */
 export interface Tunnelled {
   ground: Ground;
 }
 
-/** The tunnels' rooms, those in cuts with lids (the ways over them bridges), and those at the ground under buildings */
 export interface Covered {
   ground: Ground;
 }
@@ -185,17 +172,14 @@ export interface Spanned {
 }
 
 /**
- * The bridges' decks, from end to end before the ways are cut into tiles, and the approaches raised to them: after
- * the lids (the ways over them are bridges) and before the tunnels' floors, which go under the decks, on the ground
- * before the portals' walls raise it, as the bare ground under the bridges has no hump to lift a tunnel's end into a
- * deck
+ * After the lids, as the ways over them are bridges, and before the tunnels' floors, which go under the decks. On the
+ * ground before the portals' walls raise it: with no hump under the bridges to lift a tunnel's end into a deck
  */
 export function spanStage(world: OsmWorld, covered: Covered, logger: Logger): Spanned {
   const { features, indoors, throughBuildings, bridgeOutlines } = world;
   const { ground } = covered;
   const heightAt = ground.at("underpasses");
   const ramps = (lines: Way[]) => lines.filter((l) => l.deck && !isBridge(l)).length;
-  // the room OSM tells under the decks: they rise for it at their ways' grade
   const least = leastDecks([...features.roads, ...features.rails], heightAt);
   const raised = new Set<Way>();
   const users = new Map<string, Set<string>>();
@@ -231,7 +215,7 @@ export function tunnelStage(world: OsmWorld, spanned: Spanned, knownFloors: Know
   for (const { way, bound, at, by } of solved.conflicts) {
     logger.warn(`tunnel floor misses its ${bound} at (${at[0].toFixed(1)}, ${at[1].toFixed(1)}): ${way} by up to ${by.toFixed(1)} m`);
   }
-  const ramps = rampsOut(features.roads, network) + rampsOut(features.rails, network);
+  const ramps = splitRampsOut(features.roads, network) + splitRampsOut(features.rails, network);
   logger.log(`${solved.floors} tunnel ways under hills and lakes get floors, ${ramps} ways out of their portals ramps, ${network.walls.length} stretches of ground raised over portals`);
   if (knownFloors.length > 0) {
     logger.log(`${solved.known} of ${knownFloors.length} known tunnel floors on a tunnel`);
@@ -244,21 +228,16 @@ export function tunnelStage(world: OsmWorld, spanned: Spanned, knownFloors: Know
   return { ground };
 }
 
-/** The bridges with their decks set */
 export interface Decked {
   bridges: Way[];
 }
 
-/**
- * Over the bridges' decks (spanStage): the outlines' decks and the ramps to them, the lids fitted to the decks over them, the ways carried through buildings on spans, the staircases' decks, and the
- * ways under decks too low over them lowered into cuts
- */
 export function deckStage(world: OsmWorld, tunnelled: Tunnelled, logger: Logger): Decked {
   const { features, bridgeOutlines, throughBuildings } = world;
   const heightAt = tunnelled.ground.at("portals");
-  // the ways leading on from a bridge's outline ramp to its deck at their users' grade
   const decked = [...features.roads, ...features.rails];
   const outlined = setOutlineDecks(bridgeOutlines, decked, heightAt, (w) => GRADE[userOf(w)]);
+  // setOutlineDecks pushes the ramps it splits off the ways onto `decked`
   for (const piece of decked.slice(features.roads.length + features.rails.length)) {
     if (isRoad(piece)) {
       features.roads.push(piece);
@@ -273,7 +252,6 @@ export function deckStage(world: OsmWorld, tunnelled: Tunnelled, logger: Logger)
   const carried = features.roads.filter((r) => r.deck && !isBridge(r) && throughBuildings(r));
   raisePassages(features.buildings, carried);
   logger.log(`${carried.length} ways through buildings carried on bridges' spans`);
-  // a staircase may end on a deck
   logger.log(`${setStaircaseDecks(features.roads, heightAt)} staircases with landings out of line with the ground get decks, one riser all the way`);
   // the decks stay straight: a way under one with too little room goes down into a cut
   const bridges = [...features.roads, ...features.rails].filter((w) => isBridge(w) && w.deck);
@@ -287,10 +265,6 @@ export function deckStage(world: OsmWorld, tunnelled: Tunnelled, logger: Logger)
   return { bridges };
 }
 
-/**
- * The railways' beds, ending at their bridges' and approaches' heights, tramways' staying under the decks over them
- * by a tram's room; the platforms' tops on them, and the level pitches and paved areas
- */
 export function bedStage(world: OsmWorld, tunnelled: Tunnelled, decked: Decked, logger: Logger): void {
   const { features, bridgeOutlines } = world;
   const heightAt = tunnelled.ground.at("portals");
@@ -311,7 +285,6 @@ export function pitchStage(world: OsmWorld, logger: Logger): void {
   logger.log(`${features.pitches.length} of ${pitches.length} pitches outdoors mapped as rectangles, ${features.pitches.filter((p) => p.floodlit).length} floodlit`);
 }
 
-/** The buildings with the register's heights, materials and years, and the parts with their outlines' */
 export interface Registered {
   attributions: string[];
 }
@@ -342,14 +315,13 @@ export async function registerStage(world: OsmWorld, sources: Sources, logger: L
   return { attributions };
 }
 
-/** The buildings' outlines in TM35FIN, and the options, of a request to the National Land Survey's sources */
 function mmlRequest(buildings: Building[], apiKey: string, sources: Sources, logger: Logger): [Polygon[], { apiKey: string; cache: SourceCache; refresh: boolean; log: (message: string) => void }] {
   const toTm = (ring: Point[]) => ring.map((p) => toTm35fin(sources.toGeo(p)));
   const outlines = buildings.map((b) => ({ outer: toTm(b.polygon.outer), holes: b.polygon.holes.map(toTm) }));
   return [outlines, { apiKey, cache: sources.cache, refresh: sources.refresh, log: (message) => logger.log(message) }];
 }
 
-/** Roof colours from the orthophoto where OSM has none, after the parts take their outlines' (registerStage) */
+/** After registerStage, where the parts take their outlines' roof colours, for those still without one */
 export async function roofColourStage(world: OsmWorld, sources: Sources, after: Registered, logger: Logger): Promise<string[]> {
   const { mmlApiKey } = sources;
   if (!mmlApiKey) {
@@ -370,7 +342,6 @@ export async function roofColourStage(world: OsmWorld, sources: Sources, after: 
   }
 }
 
-/** What the ground outside the areas is in each of the tiles (of size m), by the orthophoto; `toTm`: a map point in TM35FIN */
 export async function openGroundStage(
   world: OsmWorld,
   sources: Sources,
@@ -388,9 +359,9 @@ export async function openGroundStage(
     return bounds([toTm(minX, minY), toTm(minX, maxY), toTm(maxX, minY), toTm(maxX, maxY)]);
   });
   try {
-    const { telling, cached, fetched } = await fetchGround(boxes, { apiKey, cache, refresh, log: (message) => logger.log(message) });
+    const { kindAt, cached, fetched } = await fetchGround(boxes, { apiKey, cache, refresh, log: (message) => logger.log(message) });
     logger.log(`the ground outside the areas told by the orthophoto (${cached} squares cached, ${fetched} fetched)`);
-    return openGrounds(world.features, size, (e, n) => telling(...toTm(e, n)));
+    return openGrounds(world.features, size, (e, n) => kindAt(...toTm(e, n)));
   } catch (err) {
     logger.warn(`warning: the orthophoto tells no ground: ${messageOf(err)}`);
     return undefined;
@@ -401,7 +372,6 @@ export interface Windowed {
   windowed: number;
 }
 
-/** The buildings' ages and windows, from the register's years and uses */
 export function buildingLookStage(world: OsmWorld, after: Registered, logger: Logger): Windowed {
   const { buildings } = world.features;
   // TODO: measure guessed heights and roof shapes from the MML laser scanning point cloud too, not only bring
@@ -416,11 +386,7 @@ export function buildingLookStage(world: OsmWorld, after: Registered, logger: Lo
   return { windowed };
 }
 
-/**
- * The details of other Overpass queries: the entrances (and doors guessed for buildings with windows but none), the
- * businesses showing at them, playground equipment, landmarks, bicycle parkings, and street furniture with guard rails;
- * and the fairways, of the landmarks' query, for the water routes
- */
+/** After the windows, as doors are guessed for the buildings that have them */
 export async function detailStage(world: OsmWorld, sources: Sources, after: Windowed, logger: Logger): Promise<Fairway[]> {
   const { features, playgrounds } = world;
   const { origin } = sources;
@@ -498,22 +464,20 @@ export async function detailStage(world: OsmWorld, sources: Sources, after: Wind
   return fairways;
 }
 
-/** The ways on piers that tell their height, after the landmarks, which the piers are */
+/** After detailStage, which finds the piers */
 export function pierStage(world: OsmWorld, tunnelled: Tunnelled, logger: Logger): void {
   const { roads, piers = [] } = world.features;
   logger.log(`${setPierDecks(roads, piers, tunnelled.ground.at("portals"))} ways on piers that tell their height, and their gangways, lie on their decks`);
 }
 
-/** The ground cut at buildings' walls (its buildings layer) */
 export interface BuildingGround {
   steps: GroundStep[];
   ground: Ground;
 }
 
 /**
- * The ground cut at buildings' walls, out of the heaps against them, over the ground raised over the portals: the
- * buildings stand where they did, their walls reaching down to it, and from them on it is the ground. After the dams,
- * which are landmarks.
+ * Cuts the ground at buildings' walls out of the heaps the elevation model has against them. After detailStage, which
+ * finds the dams.
  */
 export function buildingGroundStage(world: OsmWorld, tunnelled: Tunnelled, logger: Logger): BuildingGround {
   const { features } = world;
@@ -532,11 +496,7 @@ export function buildingGroundStage(world: OsmWorld, tunnelled: Tunnelled, logge
   return { steps: walls, ground };
 }
 
-/**
- * Where each building stands (its bases, on the ground under its walls), the stair halls opened where covered ways
- * come in at their doors, and the measured tops: the laser scanning's roofs and shapes, the 3D parts' tops, which
- * are above sea level, so after the bases. Returns the attributions of the sources used.
- */
+/** The measured tops are above sea level, so they come after the bases; returns the attributions of the sources used */
 export async function buildingHeightStage(
   world: OsmWorld,
   sources: Sources,
@@ -555,13 +515,12 @@ export async function buildingHeightStage(
   const ways = [...features.roads, ...features.rails].filter((w) => !inTunnel(w) && !isBridge(w));
   const based = setBuildingBases(features.buildings, heightAt, lids, raised, platforms, ways, buildingGround.ground.at("buildings"));
   logger.log(`${based} buildings stand at their OSM entrance or highest ground (at most ${MAX_PLINTH_M} m above their lowest)`);
-  // buildings raised to a door up a slope are stair halls: open them where covered ways come in
+  // buildings raised to a door up a slope are stair halls
   const openings = openDoorways(raised, covered, heightAt);
   logger.log(`${raised.length} buildings raised over a door up a slope, ${openings} openings where covered ways come in at their doors`);
-  logger.log(`${passagesUpSlopes(features.buildings, heightAt)} passage openings and rooms count from the ground up a slope`);
+  logger.log(`${raisePassagesUpSlopes(features.buildings, heightAt)} passage openings and rooms count from the ground up a slope`);
   const notRaised = features.buildings.filter((b) => !raised.includes(b));
-  // the laser scanning's roofs, which a measured top over a chimney or a lantern comes down to, and their shapes:
-  // wherever the National Land Survey's key is, measured tops or not
+  // a measured top may be a chimney's or a lantern's: it comes down to the laser scanning's roof
   let laserRoof: ((b: Building) => number | undefined) | undefined;
   let laserShape: ((b: Building) => LaserRoofShape | undefined) | undefined;
   if (mmlApiKey) {
@@ -586,7 +545,6 @@ export async function buildingHeightStage(
       const ring = (points: GeoPoint[]) => points.map((p) => sources.toMeters(p.latitude, p.longitude));
       const nearParts = parts.filter((p) => sources.near(p.outer).length > 0);
       const measuredParts = nearParts.map((p) => ({ polygon: { outer: ring(p.outer), holes: p.holes.map(ring) }, top: p.top }));
-      // outlines holding parts of clearly different heights become outlines with those parts first
       const split = splitByMeasuredParts(notRaised, measuredParts, features.roads);
       for (const part of split.parts) {
         features.buildings.push(part);
@@ -607,7 +565,7 @@ export async function buildingHeightStage(
       logger.warn(`warning: no data from the ${source.title}: ${messageOf(err)}`);
     }
   }
-  // the shapes after the heights: a roof's rise at most half of its building's
+  // after the heights: a roof rises at most half of its building's
   const shaped = laserShape ? applyLaserShapes(notRaised, laserShape) : { pitched: 0, flattened: 0, gambrel: 0 };
   if (laserShape) {
     logger.log(`laser scanning: ${shaped.pitched} roofs given the pitched shape their points tell (${shaped.gambrel} gambrel), ${shaped.flattened} guessed ones told flat`);
@@ -618,16 +576,15 @@ export async function buildingHeightStage(
   return attributions;
 }
 
-/** The roofs tagged gambrel and round, once the buildings' heights are known */
+/** Once the buildings' heights are known, which the roofs' faces are drawn by */
 export function gambrelStage(world: OsmWorld, logger: Logger): void {
-  const gambrels = taggedGambrels(world.features.buildings);
-  const rounds = taggedRounds(world.features.buildings);
+  const gambrels = drawTaggedGambrels(world.features.buildings);
+  const rounds = drawTaggedRounds(world.features.buildings);
   if (gambrels + rounds > 0) {
     logger.log(`${gambrels} roofs tagged gambrel and ${rounds} tagged round drawn so`);
   }
 }
 
-/** People walking and cycling along the ways, drawn by the businesses and doors */
 export function footfallStage(world: OsmWorld, logger: Logger): void {
   const { features } = world;
   const footfall = estimateFootfall(features.roads, features.buildings);
@@ -636,15 +593,15 @@ export function footfallStage(world: OsmWorld, logger: Logger): void {
   logger.log(`cycling on ${cycling.ways} ways`);
 }
 
-/** The register trees' heights and crowns from the laser scanning, where it tells them, `osm` the trees OSM has among them. Whether any was measured. */
-async function measureTrees(trees: RegisterTree[], osm: Tree[], buildings: Building[], apiKey: string, sources: Sources, logger: Logger): Promise<boolean> {
+/** Sets the register trees' heights and crowns; returns whether any was measured */
+async function measureTrees(trees: RegisterTree[], osmTrees: Tree[], buildings: Building[], apiKey: string, sources: Sources, logger: Logger): Promise<boolean> {
   const upright = trees.filter(({ kind }) => kind !== "shrub");
   const known = upright.map((tree) => ({ at: toTm35fin(tree), ...(!tree.heightGuessed && { height: tree.height }) }));
   // an OSM tree at a register tree is the same one
-  const others = mergeTrees(trees.map((tree) => ({ ...tree, point: sources.toMeters(tree.latitude, tree.longitude) })), osm)
+  const others = mergeTrees(trees.map((tree) => ({ ...tree, point: sources.toMeters(tree.latitude, tree.longitude) })), osmTrees)
     .slice(trees.length)
     .filter(({ kind }) => kind !== "shrub")
-    .map(({ point }) => ({ at: toTm35fin(sources.toGeo(point)), other: true }));
+    .map(({ point }) => ({ at: toTm35fin(sources.toGeo(point)), neighbourOnly: true }));
   const [outlines, options] = mmlRequest(buildings, apiKey, sources, logger);
   const { trees: measured, cached, fetched, failed } = await fetchLaserTrees([...known, ...others], outlines.map((outline, k) => ({ outline, height: buildings[k].height })), options);
   let crowns = 0;
@@ -662,7 +619,6 @@ async function measureTrees(trees: RegisterTree[], osm: Tree[], buildings: Build
   return measured.size > 0;
 }
 
-/** The register trees, measured, which replace OSM's where they overlap, and the trees on ways moved beside them. Returns the attributions. */
 export async function treeStage(world: OsmWorld, sources: Sources, treeSources: TreeRegisterSource[], logger: Logger): Promise<string[]> {
   const { features } = world;
   const attributions: string[] = [];
@@ -703,11 +659,6 @@ export async function treeStage(world: OsmWorld, sources: Sources, treeSources: 
   return attributions;
 }
 
-/**
- * What stands along the ways, after the decks where there is ground: the street lamps, the crossings, signals
- * and gates on their ways and the street furniture's barriers on theirs, the barriers opened for the ways and the gates and left out on decks and lids, the woods'
- * trees planted within `within`, what stands on the outlines' decks, and the landmarks off the ways
- */
 export function streetStage(world: OsmWorld, heightAt: HeightAt | undefined, after: Decked | undefined, within: Rect, logger: Logger): void {
   const { features, streetNodes } = world;
   const water = features.areas.filter((area) => area.kind === "water").map((area) => area.polygon);
@@ -739,10 +690,9 @@ export function streetStage(world: OsmWorld, heightAt: HeightAt | undefined, aft
       `${onDecks.parkings} bicycle parkings, ${onDecks.landmarks} landmarks on bridge decks, ${onDecks.aside} landmarks with no room there clear of their ways left out`,
   );
   const offWays = moveLandmarksOffWays(features.landmarks ?? [], features.roads, features.rails);
-  logger.log(`${offWays.moved} landmarks on roads for vehicles and railways moved off them, ${offWays.aside} with no room beside them left out`);
+  logger.log(`${offWays.moved} landmarks on roads for vehicles and railways moved off them, ${offWays.leftOut} with no room beside them left out`);
 }
 
-/** Routes for boats over the map's water, along the fairways, to the harbours (waterRoutes.ts) */
 export function waterRouteStage(world: OsmWorld, fairways: Fairway[], tiles: TileKey[], size: number, logger: Logger): WaterRoutes {
   const { features } = world;
   const names = new Set(tiles.map(tileName));
@@ -753,7 +703,7 @@ export function waterRouteStage(world: OsmWorld, fairways: Fairway[], tiles: Til
   return routes;
 }
 
-/** The water's surface level where the elevation model has it uneven, and the waterways through it */
+/** The elevation model has the water's surface uneven */
 export async function waterStage(world: OsmWorld, sources: Sources, after: BuildingGround, logger: Logger): Promise<WaterLevels | undefined> {
   try {
     const { response, cached } = await sources.overpass("OSM waterways", waterwayQuery);

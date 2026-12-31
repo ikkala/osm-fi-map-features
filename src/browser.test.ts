@@ -1,22 +1,17 @@
-// The modules whose values a page reads (osm-world-viewer bakes tiles in the browser with them) import, themselves and
-// through each other, nothing of Node's nor of other packages but what BROWSER_IMPORTS allows: a page has a stand-in
-// for those alone (its server/browserModules.ts NODE_STAND_INS), and one import more keeps every tile from being
-// baked there. Put what needs Node in a module these do not import (openGround.ts and cells.ts).
+// A web page that loads these modules has a stand-in for the imports allowed here alone, and none of them loads there
+// with one more. Put what needs Node in a module these do not import (as openGround.ts, apart from cells.ts).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-/** The modules a page reads (its PACKAGE_MODULES) */
 const BROWSER_MODULES = ["tiles", "far", "startDates", "geometry", "projection", "edits", "ground", "cells"];
-/** What they may import from outside src/: the module, and what of it */
 const BROWSER_IMPORTS = new Set(["earcut default", "node:crypto createHash", "node:zlib inflateSync", "node:zlib zstdDecompressSync"]);
 
-/** An import, or an export of another module's things: what of it, and the module; one of types alone does not load it */
+/** An import, or an export of another module's things; one of types alone does not load the module */
 const IMPORTING = /^(?:import|export)\s+(?:(?!type\b)(\*(?:\s+as\s+\w+)?|\w+|(?:\w+\s*,\s*)?\{[^}]*\})\s+from\s+)?"([^"]+)"/gm;
 
-/** What a module's code loads: each module, and the values taken of it (none where only its types are) */
-function loads(code: string): { from: string; names: string[] }[] {
+function loadedModules(code: string): { from: string; names: string[] }[] {
   return [...code.matchAll(IMPORTING)].map(([, what = "*", from]) => {
     const named = (/\{([^}]*)\}/.exec(what)?.[1] ?? "").split(",").map((name) => name.trim().split(/\s+/)[0]);
     const whole = what.replace(/,?\s*\{[^}]*\}/, "");
@@ -24,12 +19,11 @@ function loads(code: string): { from: string; names: string[] }[] {
   });
 }
 
-/** What the modules load from outside, each with the modules it comes by; `read` gives a module's code */
-function outsideImports(modules: readonly string[], read: (file: string) => string): string[] {
+function outsideImports(modules: readonly string[], readCode: (file: string) => string): string[] {
   const chains = new Map(modules.map((name) => [`${name}.ts`, `${name}.ts`]));
   const found: string[] = [];
   for (const [file, chain] of chains) {
-    for (const { from, names } of loads(read(file))) {
+    for (const { from, names } of loadedModules(readCode(file))) {
       if (from.startsWith("./")) {
         const next = from.slice(2);
         chains.set(next, chains.get(next) ?? `${chain} -> ${next}`);

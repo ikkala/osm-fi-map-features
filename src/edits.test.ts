@@ -59,15 +59,13 @@ test("parseOsmEdits takes the changed and new elements, and the ways whose nodes
   assert.equal(office.type, "way");
   assert.deepEqual(office.tags, { building: "office", "building:levels": "2", name: "A & B" });
   assert.equal(office.type === "way" ? office.geometry?.length : undefined, 4);
-  // nodes not in the file: the way keeps the geometry it has
-  const partial = edits[5].element;
-  assert.equal(partial.type === "way" ? partial.geometry : "not a way", undefined);
+  const withoutItsNodes = edits[5].element;
+  assert.equal(withoutItsNodes.type === "way" ? withoutItsNodes.geometry : "not a way", undefined);
 });
 
 test("parseOsmEdits rejects new relations and new ways without their nodes", () => {
   assert.throws(() => parseOsmEdits(`<osm><relation id='-1'><tag k='type' v='multipolygon'/></relation></osm>`), /relations/);
   assert.throws(() => parseOsmEdits(`<osm><way id='-1'><nd ref='-7'/><nd ref='-8'/></way></osm>`), /lacks/);
-  // unchanged relations are fine
   assert.deepEqual(parseOsmEdits(`<osm><relation id='5' version='1'><tag k='type' v='route'/></relation></osm>`), []);
 });
 
@@ -113,16 +111,14 @@ test("applyOsmEdits changes, leaves out and adds elements", () => {
   const office = elements[0];
   assert.deepEqual(office.tags, { building: "office", "building:levels": "2", name: "A & B" });
   assert.equal(office.type === "way" ? office.geometry?.[1].lon : undefined, 23.701);
-  // no nodes for it in the file: its geometry stays
-  const house = elements[1];
-  assert.deepEqual(house.type === "way" ? house.geometry : undefined, [{ lat: 2, lon: 2 }, { lat: 3, lon: 3 }]);
+  const withoutItsNodes = elements[1];
+  assert.deepEqual(withoutItsNodes.type === "way" ? withoutItsNodes.geometry : undefined, [{ lat: 2, lon: 2 }, { lat: 3, lon: 3 }]);
   assert.deepEqual(elements[2], { type: "node", id: 4, tags: { entrance: "main" }, lat: 61.502, lon: 23.702 });
-  // without addNew, only the changes
-  assert.deepEqual(applyOsmEdits(fetched, edits, false).elements.map((e) => e.id), [10, 14, 4, 5]);
+  const changesOnly = applyOsmEdits(fetched, edits, false);
+  assert.deepEqual(changesOnly.elements.map((e) => e.id), [10, 14, 4, 5]);
 });
 
 test("applyOsmEdits adds, with the new elements, the nodes the edits tag that the data lacks", () => {
-  // a vertex untagged before: not in the fetched data
   const fetched: OsmElement[] = [{ type: "way", id: 10, tags: { building: "office" }, geometry: [{ lat: 0, lon: 0 }, { lat: 1, lon: 0 }] }];
   const edits = parseOsmEdits(`<osm>
     <node id='4' action='modify' lat='61.502' lon='23.702'><tag k='barrier' v='gate' /><tag k='locked' v='yes' /></node>

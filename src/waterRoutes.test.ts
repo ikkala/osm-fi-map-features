@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { distanceToSegment, pointInPolygon, type Point, type Polygon, type Rect } from "./geometry.ts";
 import type { Pier } from "./landmarks.ts";
 import { LocalProjection } from "./projection.ts";
-import { parseFairways, speedOf, waterRoutes, type WaterRoutes } from "./waterRoutes.ts";
+import { parseFairways, speedKmh, waterRoutes, type WaterRoutes } from "./waterRoutes.ts";
 
 const square = (x0: number, y0: number, x1: number, y1: number): Point[] => [
   [x0, y0],
@@ -14,19 +14,16 @@ const square = (x0: number, y0: number, x1: number, y1: number): Point[] => [
 const over: Rect = { minX: -250, minY: -250, maxX: 6000, maxY: 2250 };
 const inMap = ([x, y]: Point) => x >= over.minX && x <= over.maxX && y >= over.minY && y <= over.maxY;
 
-// a lake of 2 x 2 km with an island in its middle, a pond too small to cruise, and a lake with no harbour
 const island = square(800, 800, 1200, 1200).reverse();
 const lake: Polygon = { outer: square(0, 0, 2000, 2000), holes: [island] };
-const pond: Polygon = { outer: square(5000, 0, 5300, 300), holes: [] };
-const lonely: Polygon = { outer: square(3000, 0, 4000, 1000), holes: [] };
-// a pier from the south shore in a harbour, one to moor at from the west shore, one for neither, one on the pond
+const pondTooSmall: Polygon = { outer: square(5000, 0, 5300, 300), holes: [] };
+const lakeWithoutHarbour: Polygon = { outer: square(3000, 0, 4000, 1000), holes: [] };
 const piers: Pier[] = [
   { osm: "w1", line: [[1000, 0], [1000, 40]], width: 2, harbour: { osm: "n1", name: "Harbour" } },
   { osm: "w2", name: "Jetty", line: [[0, 1600], [40, 1600]], width: 2, mooring: "yes" },
   { osm: "w3", line: [[2000, 500], [1960, 500]], width: 2 },
   { osm: "w4", line: [[5150, 0], [5150, 30]], width: 2, harbour: { osm: "n4" } },
 ];
-// a fairway north of the island
 const fairway = { osm: "w9", line: [[100, 1400], [1900, 1400]] as Point[], maxSpeed: 10 };
 
 function connected(routes: WaterRoutes, a: number, b: number): boolean {
@@ -45,16 +42,13 @@ function connected(routes: WaterRoutes, a: number, b: number): boolean {
 }
 
 test("water routes cruise the lake clear of its shores, its island and its piers, to the harbours", () => {
-  const routes = waterRoutes([lake, pond, lonely], [fairway], { piers }, inMap, over);
-  // the harbour of the piers and the pier to moor at; not the pond's, too small to cruise
+  const routes = waterRoutes([lake, pondTooSmall, lakeWithoutHarbour], [fairway], { piers }, inMap, over);
   assert.deepEqual(Object.keys(routes.harbours), ["n1", "w2"]);
   assert.equal(routes.harbours.w2.name, "Jetty");
   assert.equal(routes.harbours.n1.name, "Harbour");
-  // each entry beside its pier, and the two joined
   const entry = routes.nodes[routes.harbours.n1.node];
   assert.ok(distanceToSegment(entry, [1000, 0], [1000, 40]) < 30, `entry ${entry}`);
   assert.ok(connected(routes, routes.harbours.n1.node, routes.harbours.w2.node));
-  // none on the lake no harbour reaches
   assert.ok(routes.nodes.every(([x]) => x < 3000));
   for (const edge of routes.edges) {
     const [a, b] = [routes.nodes[edge.a], routes.nodes[edge.b]];
@@ -68,11 +62,9 @@ test("water routes cruise the lake clear of its shores, its island and its piers
       assert.ok(near > 3, `edge ${a} - ${b} passes ${near} m from a shore or a pier at ${p}`);
     }
   }
-  // the fairway's edges along it, with its speed limit
-  const along = routes.edges.filter((edge) => edge.maxSpeed === 10);
-  assert.ok(along.length >= 7);
-  assert.ok(along.every((edge) => routes.nodes[edge.a][1] === 1400 && routes.nodes[edge.b][1] === 1400));
-  // the grid's edges over open water
+  const alongFairway = routes.edges.filter((edge) => edge.maxSpeed === 10);
+  assert.ok(alongFairway.length >= 7);
+  assert.ok(alongFairway.every((edge) => routes.nodes[edge.a][1] === 1400 && routes.nodes[edge.b][1] === 1400));
   assert.ok(routes.edges.some((edge) => edge.length === 250 && edge.maxSpeed === undefined));
 });
 
@@ -92,7 +84,6 @@ test("water areas side by side are one water, and a dam between them parts it", 
 });
 
 test("an edge's clearance tells how far the water is clear to either side of it, where less than open water's", () => {
-  // two lakes joined by a strait 30 m wide and 600 m long
   const west = square(0, 0, 1000, 1000);
   const strait = [[1000, 485], [1600, 485], [1600, 515], [1000, 515]] as Point[];
   const east = square(1600, 0, 2600, 1000);
@@ -109,10 +100,9 @@ test("an edge's clearance tells how far the water is clear to either side of it,
   for (const edge of routes.edges) {
     const [a, b] = [routes.nodes[edge.a], routes.nodes[edge.b]];
     const crosses = Math.min(a[0], b[0]) < 1590 && Math.max(a[0], b[0]) > 1010;
-    // through the strait none clearer than its half width, and open water's edges none given
-    assert.ok(!crosses || (edge.clearance !== undefined && edge.clearance <= 15), `edge ${a} - ${b}: ${edge.clearance}`);
+    const straitHalfWidth = 15;
+    assert.ok(!crosses || (edge.clearance !== undefined && edge.clearance <= straitHalfWidth), `edge ${a} - ${b}: ${edge.clearance}`);
     assert.ok(edge.clearance === undefined || edge.clearance < 25);
-    // all within its clearance to either side of it is water
     const reach = edge.clearance ?? 25;
     const [ux, uy] = [(b[0] - a[0]) / edge.length, (b[1] - a[1]) / edge.length];
     for (let k = 0; k <= 50; k++) {
@@ -158,8 +148,8 @@ test("fairways are the open ways of fairways and recommended tracks, with their 
     ],
   );
   assert.ok(Math.abs(fairways[0].line[1][0] - 100) < 0.01);
-  assert.equal(speedOf("12 mph"), 19.3);
-  assert.equal(speedOf("7,5"), 7.5);
-  assert.equal(speedOf("slow"), undefined);
-  assert.equal(speedOf(undefined), undefined);
+  assert.equal(speedKmh("12 mph"), 19.3);
+  assert.equal(speedKmh("7,5"), 7.5);
+  assert.equal(speedKmh("slow"), undefined);
+  assert.equal(speedKmh(undefined), undefined);
 });

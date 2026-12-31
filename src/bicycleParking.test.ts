@@ -20,9 +20,7 @@ const round = (p: Point) => p.map((v) => Math.round(v * 10) / 10);
 const elements: OverpassResponse["elements"] = [
   { type: "node", id: 1, ...latLon([10, 20]), tags: { amenity: "bicycle_parking", bicycle_parking: "Stands", capacity: "12", covered: "yes" } },
   { type: "node", id: 2, ...latLon([150, 20]), tags: { amenity: "bicycle_parking", capacity: "many", access: "customers", level: "-1", layer: "1" } },
-  // an area 4 m east-west and 2 m north-south, drawn clockwise; a shed is covered
   { type: "way", id: 3, tags: { amenity: "bicycle_parking", bicycle_parking: "shed", access: "yes" }, geometry: [latLon([20, 10]), latLon([20, 12]), latLon([24, 12]), latLon([24, 10]), latLon([20, 10])] },
-  // a row of stands drawn as a line
   { type: "way", id: 4, tags: { amenity: "bicycle_parking" }, geometry: [latLon([0, 0]), latLon([6, 0])] },
   { type: "node", id: 5, ...latLon([0, 0]), tags: { amenity: "parking" } },
 ];

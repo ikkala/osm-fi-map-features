@@ -1,16 +1,11 @@
-// Passages through buildings on bridges: a way carried through a building on its deck (setBridgeDecks) opens the
-// walls and has its room from the deck up, the wall staying whole under it. A room whose deck or ground slopes along
-// it has a ground for each section, a few metres apart, and its ceiling follows them.
 import { nearestOnLine, pointInRing, type Point } from "./geometry.ts";
 import { DeckIndex } from "./deckIndex.ts";
 import type { Building, PassageRoom, Road } from "./osm.ts";
 import { NEAR_ROOMS_M } from "./passages.ts";
 
-/** An opening or a room's section is the way's when its middle is within this of the way's side (m) */
 const SIDE_M = 0.5;
-/** A room's ground slopes along it when its sections' differ by more than this (m) */
 const SLOPED_M = 0.25;
-/** A sloping room's sections are at most this far apart (m), so that its ceiling follows the ground */
+/** Short enough for a sloping room's ceiling to follow the ground */
 const SLOPE_STEP_M = 3;
 
 function middleOf([l, r]: [Point, Point]): Point {
@@ -21,7 +16,6 @@ function lerp(a: Point, b: Point, t: number): Point {
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 }
 
-/** The sections, with more between those farther apart than SLOPE_STEP_M */
 function finer(sections: [Point, Point][]): [Point, Point][] {
   const out = sections.slice(0, 1);
   for (let i = 1; i < sections.length; i++) {
@@ -36,11 +30,6 @@ function finer(sections: [Point, Point][]): [Point, Point][] {
   return out;
 }
 
-/**
- * Sets a room's ground to the highest at its sections' middles when that is over `over`, and where they differ along
- * it by more than SLOPED_M (all of them known), each section's, the sections no farther apart than SLOPE_STEP_M.
- * Whether it set one.
- */
 function setRoomGround(room: PassageRoom, at: (p: Point) => number | undefined, over = -Infinity): boolean {
   const sections = finer(room.sections);
   const heights = sections.map((s) => at(middleOf(s)));
@@ -56,16 +45,10 @@ function setRoomGround(room: PassageRoom, at: (p: Point) => number | undefined, 
   return true;
 }
 
-/**
- * Sets the ground of the openings and rooms (see openPassages) of the ways on decks through the buildings to the
- * deck's height there; a room's to the highest of its sections' (see setRoomGround), so its ceiling clears the deck
- * all through.
- */
 export function raisePassages(buildings: Building[], ways: Road[]): void {
   if (!ways.some((w) => w.deck !== undefined && w.line.length >= 2)) {
     return;
   }
-  // the deck's height at p of the way p is on, if any
   const decks = new DeckIndex(ways);
   const deckAtPoint = (p: Point): number | undefined => decks.on(p, SIDE_M)?.deck;
   for (const b of buildings) {
@@ -83,21 +66,11 @@ export function raisePassages(buildings: Building[], ways: Road[]): void {
   }
 }
 
-/** The ground at a passage is up its slope when it is this much (m) over the building's base */
 const UP_SLOPE_M = 0.2;
-/** An opening is down the building's slope, a door out to steps say, when the ground there is this much (m) under its base */
 const DOWN_SLOPE_M = 1.5;
 
-/**
- * Sets the ground of the openings and rooms of the passages through buildings that are higher than the building's
- * base (a building on a slope stands at most MAX_PLINTH_M over its lowest ground): an opening's to the ground at
- * its middle, a room's to the highest at the middles of its sections (see setRoomGround), so the way has its room
- * over it all through.
- * An opening far under the base (DOWN_SLOPE_M) counts from its own ground too, but not one without a height, which
- * opens the wall under the base alone (over a tunnel).
- * Those already with a ground (on a deck, at a door up a slope) keep it. Returns how many openings and rooms.
- */
-export function passagesUpSlopes(buildings: Building[], heightAt: (e: number, n: number) => number | undefined): number {
+/** An opening without a height is over a tunnel, only in the wall under the building's base */
+export function raisePassagesUpSlopes(buildings: Building[], heightAt: (e: number, n: number) => number | undefined): number {
   let count = 0;
   const middle = ([l, r]: [Point, Point]) => heightAt((l[0] + r[0]) / 2, (l[1] + r[1]) / 2);
   for (const b of buildings) {
@@ -122,37 +95,28 @@ export function passagesUpSlopes(buildings: Building[], heightAt: (e: number, n:
   return count;
 }
 
-/** A room's end section is at an opening when their ends are this close (m) */
 const AT_OPENING_M = 0.2;
-/** A ceiling at most this much (m) over an opening has it reach up to it; over one farther down there is a wall */
-const STRIP_M = 2;
+/** Over an opening farther down there is a wall, as over a door that steps go down to */
+const MAX_STRIP_M = 2;
 
-/**
- * Where rooms of passages are one space, near each other in a building (NEAR_ROOMS_M) or ending at an opening (a
- * building's door, or a wall between two parts with a room on each side), they take the higher ceiling where they
- * meet, a room with a sloping ground there only and one without all through, and the opening reaches up to it from
- * its own ground (unless far under it, STRIP_M: a wall over the door steps go down to): no strip of wall or step of ceiling over the way where the ground under it slopes from one room to
- * the next.
- */
+/** Leaves no strip of wall or step of ceiling over a way whose ground slopes from one room to the next */
 export function matchOpeningsToRooms(buildings: Building[]): void {
   // a ceiling raised at an opening raises those of the rooms near it, and theirs at their openings
   for (let pass = 0; pass < MAX_PASSES; pass++) {
-    const near = matchNearRooms(buildings);
-    if (!matchAtOpenings(buildings) && !near) {
+    const nearRose = matchNearRooms(buildings);
+    if (!matchAtOpenings(buildings) && !nearRose) {
       break;
     }
   }
 }
 
-/** Rounds of matching at most */
 const MAX_PASSES = 10;
 
-/** A room's ceiling at its section k (m above sea level) */
 function ceilingAt(room: PassageRoom, base: number, k: number): number {
   return (room.grounds?.[k] ?? room.ground ?? base) + room.height;
 }
 
-/** Raises a room's ceiling to `ceiling` at its section k, a room without a sloping ground all through; whether it rose */
+/** At section k only where the room's ground slopes, else all through; returns whether it rose */
 function raiseAt(room: PassageRoom, base: number, k: number, ceiling: number): boolean {
   if (ceilingAt(room, base, k) >= ceiling - 1e-9) {
     return false;
@@ -165,7 +129,6 @@ function raiseAt(room: PassageRoom, base: number, k: number, ceiling: number): b
   return true;
 }
 
-/** A room's quadrilaterals (between consecutive sections) */
 function quadsOf(room: PassageRoom): Point[][] {
   return room.sections.slice(1).map(([left, right], i) => [room.sections[i][0], room.sections[i][1], right, left]);
 }
@@ -174,7 +137,6 @@ function closeTo(p: Point, quads: Point[][]): boolean {
   return quads.some((quad) => pointInRing(p, quad) || nearestOnLine([...quad, quad[0]], p).distance <= NEAR_ROOMS_M);
 }
 
-/** The sections of room a where room b is in it or nearer than NEAR_ROOMS_M: none where they are apart */
 function sectionsNear(a: PassageRoom, b: PassageRoom): number[] {
   const [qa, qb] = [quadsOf(a), quadsOf(b)];
   const near = new Set<number>();
@@ -191,7 +153,6 @@ function sectionsNear(a: PassageRoom, b: PassageRoom): number[] {
   return [...near];
 }
 
-/** The section of a room whose middle is nearest p */
 function nearestSection(room: PassageRoom, p: Point): number {
   let best = 0;
   for (const [k, s] of room.sections.entries()) {
@@ -203,7 +164,6 @@ function nearestSection(room: PassageRoom, p: Point): number {
   return best;
 }
 
-/** A building's rooms that are one space take the higher ceiling where they meet; whether one rose */
 function matchNearRooms(buildings: Building[]): boolean {
   let rose = false;
   for (const b of buildings) {
@@ -233,7 +193,6 @@ function matchNearRooms(buildings: Building[]): boolean {
   return rose;
 }
 
-/** Rooms ending at an opening take the highest ceiling of them there, and the opening reaches it; whether one rose */
 function matchAtOpenings(buildings: Building[]): boolean {
   const ends: { room: PassageRoom; base: number; k: number }[] = [];
   for (const b of buildings) {
@@ -263,7 +222,7 @@ function matchAtOpenings(buildings: Building[]): boolean {
         rose = raiseAt(room, base, k, ceiling) || rose;
       }
       const reach = ceiling - (o.ground ?? b.base);
-      if (reach <= o.height + STRIP_M) {
+      if (reach <= o.height + MAX_STRIP_M) {
         o.height = Math.max(o.height, reach);
       }
     }

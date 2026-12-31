@@ -1,6 +1,3 @@
-// The README says nothing that goes stale as the code changes (CLAUDE.md, "Docs"): no count of the code's own things
-// ("the five modules"), no constant's value beside its name, and no constant or setting named that the code does not
-// have (one renamed or gone). It names the constant, or says it in words that stay true when it is tuned.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
@@ -8,24 +5,21 @@ import { test } from "node:test";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 
-/** Findings let pass: "<doc>: <what was found>", and why */
+/** "<doc>: <what was found>", and why it is let pass */
 const ALLOWED = new Map<string, string>([]);
 
-/** The code the docs may name: what the repository has but its docs and what is made */
 const CODE_DIRS = ["src", "scripts"];
 const CODE_FILES = ["package.json"];
 const SKIP = new Set(["node_modules", "dist", "coverage", ".cache"]);
 const CODE_EXTENSIONS = /\.(ts|js|mjs|sh|yml|yaml|json|example)$/;
 
 const NUMBER_WORDS = "two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|a dozen";
-/** The code's own things, a count of which goes stale */
 const CODE_THINGS =
   "rules|specs|tests|modules|scripts|images|remotes|endpoints|options|layers|styles|constants|settings|checks|workers|commands|tables|fields|kinds|classes|menus|containers|services|modes";
 const COUNT = new RegExp(`\\b(?:\\d+|${NUMBER_WORDS})\\s+(?:[a-z'-]+\\s+){0,2}?(?:${CODE_THINGS})\\b`, "gi");
 const SO_FAR = /\b(?:\d+|two|three|four|five|six|seven|eight|nine|ten)\b[^.]{0,30}\bso far\b/gi;
-/** A constant's or a setting's name: capitals with an underscore */
-const UPPER = /\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g;
-/** A constant given a number: NAME = 12, Table.Name = 1.5, { Name = 3, ... } */
+const UPPER_SNAKE_CASE = /\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g;
+/** NAME = 12, Table.Name = 1.5, { Name = 3, ... } */
 const ASSIGNED = /(?:^|[\s{,.(])([A-Za-z_]\w*)\s*(?::\s*[\w.<>]+\s*)?=\s*(-?\d+(?:\.\d+)?)\s*(?=[,;)}\n]|--|\/\/)/gm;
 
 function walk(dir: string, out: string[]): void {
@@ -48,8 +42,7 @@ function docs(): string[] {
   return readdirSync(ROOT).filter((name) => name.endsWith(".md")).sort();
 }
 
-/** The doc's prose, a line at a time: without code blocks and `code` */
-function prose(text: string): string[] {
+function proseLines(text: string): string[] {
   let fenced = false;
   return text.split("\n").map((line) => {
     if (line.trimStart().startsWith("```")) {
@@ -60,10 +53,9 @@ function prose(text: string): string[] {
   });
 }
 
-/** Counts of the code's own things in a doc's prose */
 export function counts(text: string): string[] {
   const found: string[] = [];
-  for (const line of prose(text)) {
+  for (const line of proseLines(text)) {
     const body = line.replace(/^\s*(?:\d+\.|[-*])\s+/, "");
     for (const match of body.matchAll(COUNT)) found.push(match[0]);
     for (const match of body.matchAll(SO_FAR)) found.push(match[0]);
@@ -71,19 +63,18 @@ export function counts(text: string): string[] {
   return found;
 }
 
-/** Constants' and settings' names in a doc's `code` that the code does not have */
-export function unknownNames(text: string, words: ReadonlySet<string>): string[] {
+export function unknownNames(text: string, codeWords: ReadonlySet<string>): string[] {
   const found: string[] = [];
   for (const span of text.matchAll(/`([^`\n]+)`/g)) {
-    for (const match of (span[1] ?? "").matchAll(UPPER)) {
+    for (const match of (span[1] ?? "").matchAll(UPPER_SNAKE_CASE)) {
       const after = (span[1] ?? "").slice((match.index ?? 0) + match[0].length);
-      if (!words.has(match[0]) && !after.startsWith("<") && !after.startsWith("_<")) found.push(match[0]);
+      if (!codeWords.has(match[0]) && !after.startsWith("<") && !after.startsWith("_<")) found.push(match[0]);
     }
   }
   return found;
 }
 
-/** Constants named in a doc's `code` with their value beside them, in the same line (0 and 1 are too common to tell) */
+/** 0 and 1 are let pass: too common to tell */
 export function valuesBeside(text: string, values: ReadonlyMap<string, ReadonlySet<string>>): string[] {
   const found: string[] = [];
   for (const line of text.split("\n")) {

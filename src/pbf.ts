@@ -1,6 +1,4 @@
-// OpenStreetMap's PBF format (.osm.pbf, as the planet's and regional extracts come) read into tables held in memory:
-// the nodes' coordinates in typed arrays, the ways' nodes as indices into them, and the tags of the elements that have
-// any. Blocks stored raw, with zlib or with zstd are read; history files are not.
+// The field numbers are those of OpenStreetMap's PBF format: https://wiki.openstreetmap.org/wiki/PBF_Format
 import { inflateSync, zstdDecompressSync } from "node:zlib";
 
 type Tags = Record<string, string>;
@@ -38,14 +36,12 @@ export interface OsmData {
 const SUPPORTED_FEATURES = new Set(["OsmSchema-V0.6", "DenseNodes"]);
 const MEMBER_TYPES: readonly MemberType[] = ["node", "way", "relation"];
 
-/** A protocol buffer's message, read field by field */
-class Message {
+class ProtobufMessage {
   readonly #bytes: Uint8Array;
   #at: number;
   readonly #end: number;
-  /** The field's number and wire type last read */
   field = 0;
-  wire = 0;
+  wireType = 0;
 
   constructor(bytes: Uint8Array, start = 0, end = bytes.length) {
     this.#bytes = bytes;
@@ -59,11 +55,11 @@ class Message {
     }
     const key = this.varint();
     this.field = Math.floor(key / 8);
-    this.wire = key % 8;
+    this.wireType = key % 8;
     return true;
   }
 
-  /** An unsigned varint, exact up to 2^53 */
+  /** Multiplies rather than shifts, which would cut it to 32 bits: exact up to 2^53 */
   varint(): number {
     let value = 0;
     let scale = 1;
@@ -89,16 +85,16 @@ class Message {
     return this.#bytes.subarray(start, this.#at);
   }
 
-  message(): Message {
+  message(): ProtobufMessage {
     const length = this.varint();
     const start = this.#at;
     this.#at += length;
-    return new Message(this.#bytes, start, this.#at);
+    return new ProtobufMessage(this.#bytes, start, this.#at);
   }
 
-  /** A repeated number field's values, packed or one at a time, pushed to `into` */
-  numbers(into: number[], read: (m: Message) => number): void {
-    if (this.wire !== 2) {
+  /** A repeated field's numbers may come packed or one at a time */
+  numbers(into: number[], read: (m: ProtobufMessage) => number): void {
+    if (this.wireType !== 2) {
       into.push(read(this));
       return;
     }
@@ -109,26 +105,25 @@ class Message {
   }
 
   skip(): void {
-    if (this.wire === 0) {
+    if (this.wireType === 0) {
       this.varint();
-    } else if (this.wire === 1) {
+    } else if (this.wireType === 1) {
       this.#at += 8;
-    } else if (this.wire === 2) {
+    } else if (this.wireType === 2) {
       const length = this.varint();
       this.#at += length;
-    } else if (this.wire === 5) {
+    } else if (this.wireType === 5) {
       this.#at += 4;
     } else {
-      throw new Error(`PBF: unknown wire type ${this.wire}`);
+      throw new Error(`PBF: unknown wire type ${this.wireType}`);
     }
   }
 }
 
-const unsigned = (m: Message) => m.varint();
-const signed = (m: Message) => m.signed();
+const unsigned = (m: ProtobufMessage) => m.varint();
+const signed = (m: ProtobufMessage) => m.signed();
 
-/** A growing array of numbers */
-class Column {
+class GrowingColumn {
   #values = new Float64Array(1024);
   length = 0;
 
@@ -146,13 +141,12 @@ class Column {
   }
 }
 
-/** The file's blocks: their type and their data, uncompressed */
 function* blocks(file: Uint8Array): Generator<{ type: string; data: Uint8Array }> {
   let at = 0;
   const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
   while (at < file.length) {
     const headerLength = view.getUint32(at);
-    const header = new Message(file, at + 4, at + 4 + headerLength);
+    const header = new ProtobufMessage(file, at + 4, at + 4 + headerLength);
     let type = "";
     let size = 0;
     while (header.next()) {
@@ -165,12 +159,12 @@ function* blocks(file: Uint8Array): Generator<{ type: string; data: Uint8Array }
       }
     }
     at += 4 + headerLength;
-    yield { type, data: blobData(new Message(file, at, at + size)) };
+    yield { type, data: blobData(new ProtobufMessage(file, at, at + size)) };
     at += size;
   }
 }
 
-function blobData(blob: Message): Uint8Array {
+function blobData(blob: ProtobufMessage): Uint8Array {
   while (blob.next()) {
     if (blob.field === 1) {
       return blob.bytes();
@@ -185,7 +179,7 @@ function blobData(blob: Message): Uint8Array {
 }
 
 function readHeader(data: Uint8Array): string | undefined {
-  const header = new Message(data);
+  const header = new ProtobufMessage(data);
   let timestamp: string | undefined;
   while (header.next()) {
     if (header.field === 4) {
@@ -203,13 +197,13 @@ function readHeader(data: Uint8Array): string | undefined {
 }
 
 export function readOsmPbf(file: Uint8Array): OsmData {
-  const nodeIds = new Column();
-  const lat = new Column();
-  const lon = new Column();
+  const nodeIds = new GrowingColumn();
+  const lat = new GrowingColumn();
+  const lon = new GrowingColumn();
   const nodeTags = new Map<number, Tags>();
-  const wayIds = new Column();
-  const wayStart = new Column();
-  const wayRefs = new Column();
+  const wayIds = new GrowingColumn();
+  const wayStart = new GrowingColumn();
+  const wayRefs = new GrowingColumn();
   const wayTags: (Tags | undefined)[] = [];
   const relationIds: number[] = [];
   const relationMembers: { type: MemberType; ref: number; role: string }[][] = [];
@@ -236,9 +230,9 @@ export function readOsmPbf(file: Uint8Array): OsmData {
     if (type !== "OSMData") {
       continue;
     }
-    const block = new Message(data);
+    const block = new ProtobufMessage(data);
     const strings: string[] = [];
-    const groups: Message[] = [];
+    const groups: ProtobufMessage[] = [];
     let granularity = 100;
     let latOffset = 0;
     let lonOffset = 0;
@@ -392,7 +386,7 @@ export function readOsmPbf(file: Uint8Array): OsmData {
   };
 }
 
-/** The index of `id` in ascending `ids`, or -1 */
+/** `ids` are ascending; -1 when `id` is not among them */
 export function indexOf(ids: Float64Array, id: number): number {
   let low = 0;
   let high = ids.length - 1;
@@ -420,8 +414,8 @@ function ascending(ids: Float64Array): boolean {
   return true;
 }
 
-/** The order that sorts ids ascending, where they are not (files are usually sorted by type and id) */
-function order(ids: Float64Array): Uint32Array | undefined {
+/** Undefined where they are ascending already, as in most files */
+function ascendingOrder(ids: Float64Array): Uint32Array | undefined {
   if (ascending(ids)) {
     return undefined;
   }
@@ -429,7 +423,7 @@ function order(ids: Float64Array): Uint32Array | undefined {
 }
 
 function sortedById(nodes: OsmData["nodes"]): OsmData["nodes"] {
-  const by = order(nodes.ids);
+  const by = ascendingOrder(nodes.ids);
   if (!by) {
     return nodes;
   }
@@ -444,7 +438,7 @@ function sortedById(nodes: OsmData["nodes"]): OsmData["nodes"] {
 }
 
 function sortedWays(ways: OsmData["ways"]): OsmData["ways"] {
-  const by = order(ways.ids);
+  const by = ascendingOrder(ways.ids);
   if (!by) {
     return ways;
   }
@@ -460,7 +454,7 @@ function sortedWays(ways: OsmData["ways"]): OsmData["ways"] {
 }
 
 function sortedRelations(relations: OsmData["relations"]): OsmData["relations"] {
-  const by = order(relations.ids);
+  const by = ascendingOrder(relations.ids);
   if (!by) {
     return relations;
   }

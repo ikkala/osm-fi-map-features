@@ -1,11 +1,10 @@
-// Linear programs, solved with HiGHS (highs.dev, MIT) compiled to WebAssembly: deterministic, one thread.
 import { createRequire } from "node:module";
 import type { Highs } from "highs";
 
 // its CommonJS build: the types read the package as CommonJS
 const loadHighs: () => Promise<Highs> = createRequire(import.meta.url)("highs");
 
-/** Minimise the sum of cost·x, each x within its bounds, each row's sum of its terms (column → coefficient) within its */
+/** Minimises the sum of cost·x; a row's terms are column → coefficient */
 export interface LinearProgram {
   cost: number[];
   lower: number[];
@@ -13,12 +12,11 @@ export interface LinearProgram {
   rows: { terms: Map<number, number>; lower: number; upper: number }[];
 }
 
-/** The columns' values at the optimum, or undefined where there is none (infeasible, unbounded) */
+/** The columns' values at the optimum, undefined where there is none (infeasible, unbounded) */
 export type SolveLp = (program: LinearProgram) => Float64Array | undefined;
 
 let loading: Promise<SolveLp> | undefined;
 
-/** The solver, its WebAssembly loaded once */
 export function loadLp(): Promise<SolveLp> {
   loading ??= loadHighs().then((highs) => ({ cost, lower, upper, rows }) => {
     const starts = [0];

@@ -23,7 +23,6 @@ test("a crossing and a traffic signal go on the street, not on the footway acros
     [
       { kind: "crossing", point: [50, 0], signals: true },
       { kind: "signal", point: [60, 0.4], direction: "forward" },
-      // on the footway only
       { kind: "crossing", point: [50, 15] },
     ],
     map,
@@ -85,7 +84,6 @@ test("fences open where ways cross them and at their gates, but not for bridges 
   );
   map.gates.push({ point: [70, 0.5], across: 0, width: 3 });
   assert.equal(openBarriers(map), 2);
-  // the footway's 2 m and a 0.4 m margin, and the gate's 3 m
   assert.deepEqual(
     map.barriers.map((b) => b.line.map(([e]) => Math.round(e * 10) / 10)),
     [[0, 8.8], [11.2, 68.5], [71.5, 100]],
@@ -94,8 +92,6 @@ test("fences open where ways cross them and at their gates, but not for bridges 
 });
 
 test("a gate opens a fence it spans along only, from post to post: not a wall it stands across from, nor a fence going on from its post", () => {
-  // a wall along n = 0; a gate 0.9 m north of it spanning north from it, 1.4 m from post to post; a fence going on
-  // north from its far post
   const map = features([], [fence("w1", [[0, 0], [20, 0]]), fence("w2", [[10, 1.6], [10, 2.4]])]);
   map.gates.push({ point: [10, 0.9], across: 90, width: 1.4 });
   assert.equal(openBarriers(map), 0);
@@ -118,7 +114,6 @@ test("a bridge's parapet stays whole over a path passing under the deck, opening
 });
 
 test("a wall opens at a tunnel's portal in it, as wide as the tunnel's room, not where a tunnel passes deep under it", () => {
-  // a tunnel ending 1 m south of the wall (its portal), another passing under it, joined to a third tunnel
   const map = features(
     [
       road("w1", "footway", [[10, 1], [10, 30]], { width: 2.5, tunnel: true }),
@@ -128,7 +123,7 @@ test("a wall opens at a tunnel's portal in it, as wide as the tunnel's room, not
     [{ osm: "w4", kind: "retaining_wall", height: 1, line: [[0, 0], [100, 0]] }],
   );
   assert.equal(openBarriers(map), 1);
-  // the footway's 2.5 m, its room 1 m wider on both sides, and a 0.4 m margin: 10 -+ 2.45
+  // the footway's 2.5 m, its room 1 m wider on both sides, and a 0.4 m margin
   assert.deepEqual(
     map.barriers.map((b) => b.line.map(([e]) => Math.round(e * 10) / 10)),
     [[0, 7.6], [12.5, 100]],
@@ -136,14 +131,13 @@ test("a wall opens at a tunnel's portal in it, as wide as the tunnel's room, not
 });
 
 test("leaveOutOnDecks leaves out a barrier's stretch on a bridge's deck or a tunnel's lid, over the ground", () => {
-  // a railing along a bridge 4 m over the ground between e = 20 and 40, and on along the ground beyond
   const bridge = road("w1", "primary", [[20, 0], [40, 0]], { bridge: true, deck: [104, 104] });
   const lidded = road("w2", "cycleway", [[60, -20], [60, 20]], { width: 2.5, tunnel: true, lid: [104, 104] });
   const railing = fence("w3", [[0, 4.5], [80, 4.5]]);
   const map: MapFeatures = { roads: [bridge, lidded], rails: [], buildings: [], areas: [], trees: [], lamps: [], crossings: [], signals: [], gates: [], barriers: [railing], playEquipment: [], bridgeDecks: [] };
   assert.equal(leaveOutOnDecks(map, () => 100), 2);
-  // the deck reaches 4 m and its edge 0.5 m out, the lid 1.25 m and its edges 2 m: 1.5 m more on both, round its
-  // ends too (sampled every meter)
+  // the deck reaches 4 m and its edge 0.5 m out, the lid 1.25 m and its edges 2 m: 1.5 m more on both, round the ends
+  // too (sampled every meter)
   assert.deepEqual(
     map.barriers.map((b) => b.line.map(([e]) => Math.round(e))),
     [[0, 17], [44, 56], [65, 80]],
@@ -182,14 +176,13 @@ test("leaveOutOnDecks takes a railing on a layer along a deck as on it, however 
 });
 
 test("leaveOutOnDecks takes a railing on a layer a little past a deck's edge as on it, and leaves it out off the decks", () => {
-  // a bridge's deck reaching 4.5 m out of its line, and a railing on a layer far from it
   const bridge = road("w1", "motorway", [[20, 0], [60, 0]], { bridge: true, deck: [108, 108] });
   const railing = (osm: string, line: Point[]): Barrier => ({ ...fence(osm, line), material: "railing", layer: 1 });
   // 2 m past the deck's edge, more than other barriers reach
   const beside = railing("w2", [[20, 6.5], [60, 6.5]]);
-  const farther = fence("w3", [[20, 6.5], [60, 6.5]]);
+  const fenceBeside = fence("w3", [[20, 6.5], [60, 6.5]]);
   const away = railing("w4", [[80, -20], [80, 20]]);
-  const map = features([bridge], [beside, farther, away]);
+  const map = features([bridge], [beside, fenceBeside, away]);
   assert.equal(leaveOutOnDecks(map, () => 100), 2);
   assert.deepEqual(
     map.barriers.map((b) => [b.osm, b.onDeck]),
@@ -199,7 +192,6 @@ test("leaveOutOnDecks takes a railing on a layer a little past a deck's edge as 
 });
 
 test("leaveOutOnDecks keeps a barrier passing under a bridge high over it", () => {
-  // a bridge 8 m over the ground, a fence crossing under it and one along its side
   const bridge = road("w1", "primary", [[20, 0], [60, 0]], { width: 8, bridge: true, deck: [108, 108] });
   const under = fence("w2", [[40, -20], [40, 20]]);
   const along = fence("w3", [[20, 4.5], [60, 4.5]]);
@@ -212,12 +204,10 @@ test("leaveOutOnDecks keeps a barrier passing under a bridge high over it", () =
   assert.deepEqual(map.barriers[0].line, [[40, -20], [40, 20]]);
 });
 
-test("leaveOutOnDecks leaves out a barrier across a bridge's way where it lands, and keeps a retaining wall under it", () => {
-  // a footbridge landing at e = 20, rising to 4 m over the ground at e = 40
+test("leaveOutOnDecks leaves out a barrier across a bridge's way where it lands, and keeps a retaining wall under it and a parapet on it", () => {
   const bridge = road("w1", "footway", [[20, 0], [40, 0]], { width: 2.5, bridge: true, deck: [100.2, 104] });
   const railing = fence("w2", [[21, -10], [21, 10]]);
   const wall: Barrier = { osm: "w3", kind: "retaining_wall", height: 3, line: [[30, -10], [30, 10]] };
-  // a parapet along its edge stands on the deck
   const parapet: Barrier = { osm: "w4", kind: "wall", height: 1.1, parapet: true, line: [[20, 1], [40, 1]] };
   const map: MapFeatures = { roads: [bridge], rails: [], buildings: [], areas: [], trees: [], lamps: [], crossings: [], signals: [], gates: [], barriers: [railing, wall, parapet], playEquipment: [], bridgeDecks: [] };
   assert.equal(leaveOutOnDecks(map, () => 100), 1);

@@ -9,11 +9,10 @@ import { landmarkQuery, parseLandmarks } from "./landmarks.ts";
 
 type Tags = Record<string, string>;
 
-/** Data of nodes [id, lat, lon, tags?] in degrees, ways [id, node ids, tags] and relations, ids ascending */
 function osmData(
-  nodes: [number, number, number, Tags?][],
-  ways: [number, number[], Tags?][] = [],
-  relations: [number, { type: "node" | "way" | "relation"; ref: number; role: string }[], Tags?][] = [],
+  nodes: [id: number, lat: number, lon: number, tags?: Tags][],
+  ways: [id: number, nodeIds: number[], tags?: Tags][] = [],
+  relations: [id: number, members: { type: "node" | "way" | "relation"; ref: number; role: string }[], tags?: Tags][] = [],
 ): OsmData {
   const ids = nodes.map(([id]) => id);
   const nodeIndex = ways.flatMap(([, refs]) => refs.map((ref) => ids.indexOf(ref)));
@@ -96,7 +95,6 @@ test("takes nodes in the box, ways with a stretch in it and relations with a mem
     [
       [1, 61.505, 23.71, { shop: "bakery" }],
       [2, 61.52, 23.71, { shop: "kiosk" }],
-      // a way's ends on both sides of the box, none in it
       [3, 61.505, 23.69],
       [4, 61.505, 23.73],
       [5, 61.52, 23.69],
@@ -124,7 +122,7 @@ test("gives the whole geometry, out of the box too, or the centre", () => {
       [1, 61.505, 23.71],
       [2, 61.6, 23.71],
       [3, 61.6, 23.8],
-      // a way's corners that Overpass puts its centre between: the latitude rounded down, the longitude up
+      // corners whose centre Overpass gives with the latitude rounded down and the longitude up
       [4, 61.5098261, 23.7884496],
       [5, 61.510323, 23.7893903],
     ],

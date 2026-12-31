@@ -1,9 +1,6 @@
-// Routes for boats on the map's waters, worked out for the whole map at once: points on the water and straight edges
-// between them, each edge sampled along its length to keep clear of the shores, the islands, the dams, piers and
-// moorings and the map's edge. Boats follow the fairways OSM maps (their speed limits on their edges) and cruise a grid
-// over open water elsewhere; each harbour gets an entry in the water by its piers. Narrow water the grid misses (a bay,
-// a strait between islands) is crossed by a path found on a fine lattice and straightened. Waters too small to cruise
-// and the parts of the graph no harbour reaches are left out.
+// Boats follow the fairways OSM maps and cruise a grid over open water elsewhere. Narrow water the grid misses (a bay, a
+// strait between islands) is crossed by a path found on a fine lattice and straightened. The parts of the graph no
+// harbour reaches are left out.
 import {
   densify,
   distanceToSegment,
@@ -39,15 +36,15 @@ export interface WaterRouteEdge {
   /** The nodes it joins, by their index */
   a: number;
   b: number;
-  /** m */
+  /** Meters */
   length: number;
   /** km/h, along a fairway with a speed limit */
   maxSpeed?: number;
-  /** m, how far the water is clear to either side of it all along, where less than over open water */
+  /** Meters the water is clear to either side of it all along; missing where as clear as open water */
   clearance?: number;
 }
 
-/** A fairway or a recommended track as OSM draws it */
+/** Or a recommended track */
 export interface Fairway {
   osm: string;
   line: Point[];
@@ -62,43 +59,29 @@ export interface WaterObstacles {
   moorings?: Mooring[];
 }
 
-/** Edges over open water keep this far (m) from the shores and from what stands in the water */
 const OPEN_CLEARANCE_M = 25;
-/** Edges along a fairway, which leads through narrower water, this far (m) */
+/** A fairway leads through narrower water */
 const FAIRWAY_CLEARANCE_M = 5;
-/** Paths to a harbour's entry and through narrow water this far (m) */
 const NARROW_CLEARANCE_M = 4;
-/** The grid over open water (m) */
 const GRID_M = 250;
-/** Water areas smaller than this (m²) are not cruised */
 const MIN_WATER_AREA_M2 = 200_000;
-/** Fairways are simplified to this many meters, and get a node at least this often (m) */
 const FAIRWAY_TOLERANCE_M = 5;
 const FAIRWAY_STEP_M = GRID_M;
-/** A harbour's entry is the nearest place in the water to the middle of its piers within this far (m), on rings this far apart */
 const ENTRY_REACH_M = 200;
 const ENTRY_STEP_M = 2;
-/** Narrow water is crossed on a lattice this fine (m), along paths at most this long (m) */
 const LATTICE_M = 10;
-const LINK_REACH_M = 1500;
-/** A path on the lattice ends at a node this near (m) */
+const MAX_LINK_M = 1500;
 const LINK_END_M = 2 * LATTICE_M;
-/** A shore's side is looked at this far (m) off it: an edge between two water areas is no shore */
 const SIDE_M = 0.5;
-/** An edge's clearance is looked at this often along it (m) */
 const ROOM_STEP_M = 2;
-/** Nodes and lengths are rounded to this (m) */
 const ROUNDING_M = 0.1;
-/** The obstacles' segments and the water areas are found in cells this wide (m) */
 const SEGMENT_CELL_M = 50;
 const AREA_CELL_M = 500;
-/** Speeds in OSM's units, in km/h */
-const SPEED_UNITS: Record<string, number> = { "": 1, "km/h": 1, kmh: 1, knots: 1.852, kn: 1.852, mph: 1.609344 };
+const KMH_BY_UNIT: Record<string, number> = { "": 1, "km/h": 1, kmh: 1, knots: 1.852, kn: 1.852, mph: 1.609344 };
 
-/** The fairways (waterway=fairway) and recommended tracks (seamark:type=*) a landmark query asks for */
 export const FAIRWAY_SELECTORS = ["way[waterway=fairway]", 'way["seamark:type"~"^(fairway|recommended_track)$"]'];
 
-/** The fairways of an Overpass response ("out geom") in meters around origin: open ways, not closed to boats */
+/** In meters around origin, without those closed to boats */
 export function parseFairways(elements: OverpassResponse["elements"], origin: GeoPoint): Fairway[] {
   const toPoint = latLonMeters(origin);
   const result: Fairway[] = [];
@@ -112,23 +95,19 @@ export function parseFairways(elements: OverpassResponse["elements"], origin: Ge
     if ((first.lat === last.lat && first.lon === last.lon) || tags.boat === "no" || tags.motorboat === "no" || tags.intermittent === "yes") {
       continue;
     }
-    const maxSpeed = speedOf(tags["maxspeed:navigation"]) ?? speedOf(tags.maxspeed);
+    const maxSpeed = speedKmh(tags["maxspeed:navigation"]) ?? speedKmh(tags.maxspeed);
     result.push({ osm: `w${element.id}`, line: element.geometry.map(toPoint), ...(maxSpeed !== undefined && { maxSpeed }) });
   }
   return result;
 }
 
-/** A speed limit (maxspeed=*: a number, km/h unless a unit follows) in km/h */
-export function speedOf(value: string | undefined): number | undefined {
+export function speedKmh(value: string | undefined): number | undefined {
   const match = /^\s*(\d+(?:[.,]\d+)?)\s*([a-z/]*)\s*$/i.exec(value ?? "");
-  const unit = match ? SPEED_UNITS[match[2].toLowerCase()] : undefined;
+  const unit = match ? KMH_BY_UNIT[match[2].toLowerCase()] : undefined;
   return match && unit !== undefined ? Math.round(Number(match[1].replace(",", ".")) * unit * 10) / 10 : undefined;
 }
 
-/**
- * The routes over the water areas' polygons (their holes the islands) within the map (inMap, over the rectangle
- * `over`), along the fairways, to the harbours of the piers
- */
+/** For the whole map at once: `over` is the rectangle around it, and the harbours are the piers' */
 export function waterRoutes(
   water: Polygon[],
   fairways: Fairway[],
@@ -147,18 +126,17 @@ export function waterRoutes(
   return { ...routes, edges: routes.edges.map((edge) => withClearance(edge, routes.nodes, waters)) };
 }
 
-/** The edge with its clearance where some of it is less clear than open water: the least room along it, less how far a point on it may be from where it was looked at */
+/** The least room along the edge, less how far a point on it may be from where it was looked at */
 function withClearance(edge: WaterRouteEdge, nodes: Point[], waters: Waters): WaterRouteEdge {
   const [a, b] = [nodes[edge.a], nodes[edge.b]];
   const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / ROOM_STEP_M));
   let least = OPEN_CLEARANCE_M;
   for (let k = 0; k <= steps; k++) {
-    least = Math.min(least, waters.room([a[0] + ((b[0] - a[0]) * k) / steps, a[1] + ((b[1] - a[1]) * k) / steps]));
+    least = Math.min(least, waters.roomM([a[0] + ((b[0] - a[0]) * k) / steps, a[1] + ((b[1] - a[1]) * k) / steps]));
   }
   return least < OPEN_CLEARANCE_M ? { ...edge, clearance: Math.max(0, Math.floor((least - ROOM_STEP_M / 2) / ROUNDING_M) / (1 / ROUNDING_M)) } : edge;
 }
 
-/** The dams', piers' and moorings' lines, and their outlines and holes closed */
 function obstacleLines({ dams = [], piers = [], moorings = [] }: WaterObstacles): Point[][] {
   const closed = (ring: Point[]) => [...ring, ring[0]];
   return [...dams, ...piers, ...moorings].flatMap((o) => [
@@ -168,7 +146,6 @@ function obstacleLines({ dams = [], piers = [], moorings = [] }: WaterObstacles)
   ]);
 }
 
-/** The water: where a point is in it, and how clear of its shores and obstacles */
 class Waters {
   readonly #areas = new RectGrid<{ box: Rect; inside: (point: Point) => boolean }>(AREA_CELL_M);
   readonly #segments: RectGrid<{ a: Point; b: Point }>;
@@ -181,7 +158,7 @@ class Waters {
       const box = bounds(polygon.outer);
       this.#areas.add(box, { box, inside: insideTest(polygon) });
     }
-    // the rings' edges with land on a side: not those between two water areas
+    // an edge between two water areas is no shore
     const shores: Point[][] = [];
     for (const ring of polygons.flatMap((polygon) => [polygon.outer, ...polygon.holes])) {
       for (let i = 0; i < ring.length; i++) {
@@ -208,7 +185,7 @@ class Waters {
     return this.#inWater([mx + nx, my + ny]) && this.#inWater([mx - nx, my - ny]);
   }
 
-  /** In the water within the map, at least `margin` (m, at most OPEN_CLEARANCE_M) from its shores, obstacles and the map's edge */
+  /** `margin` is at most OPEN_CLEARANCE_M: no segments are found farther off */
   clear(p: Point, margin: number): boolean {
     const [x, y] = p;
     const inMap = this.#inMap;
@@ -223,8 +200,8 @@ class Waters {
     );
   }
 
-  /** How far p is clear of the shores, obstacles and the map's edge (m, at most OPEN_CLEARANCE_M): 0 out of the water */
-  room(p: Point): number {
+  /** How far p is clear all round, at most OPEN_CLEARANCE_M; 0 out of the water */
+  roomM(p: Point): number {
     if (!this.#inWater(p) || !this.#inMap(p)) {
       return 0;
     }
@@ -232,7 +209,7 @@ class Waters {
     for (const { a, b } of this.#segments.at(p)) {
       room = Math.min(room, distanceToSegment(p, a, b));
     }
-    // the map's edge, looked at as clear does, the most room found by halving
+    // the map's edge as clear() looks at it
     const [x, y] = p;
     const inMap = this.#inMap;
     const fits = (m: number) => inMap([x - m, y]) && inMap([x + m, y]) && inMap([x, y - m]) && inMap([x, y + m]);
@@ -247,7 +224,6 @@ class Waters {
     return low;
   }
 
-  /** The straight way from a to b clear by `margin`, looked at every `margin` along it */
   clearLine(a: Point, b: Point, margin: number): boolean {
     const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / margin));
     for (let k = 0; k <= steps; k++) {
@@ -259,12 +235,11 @@ class Waters {
   }
 }
 
-/** The routes as they are found: nodes, edges, and the parts the edges join (a union-find) */
+/** A part is the nodes that edges join, directly or through others (a union-find) */
 class Graph {
   readonly nodes: Point[] = [];
   readonly #edges = new Map<string, WaterRouteEdge>();
   readonly #parent: number[] = [];
-  /** The nodes by where they are, to find those near a point */
   readonly #near = new RectGrid<number>(GRID_M);
 
   add(p: Point): number {
@@ -285,7 +260,7 @@ class Graph {
     this.#parent[this.part(a)] = this.part(b);
   }
 
-  /** The part a node is in, by one of its nodes */
+  /** Known by one of its nodes, until the next join */
   part(node: number): number {
     let root = node;
     while (this.#parent[root] !== root) {
@@ -297,7 +272,7 @@ class Graph {
     return root;
   }
 
-  /** The nodes within `reach` of p, nearest first */
+  /** Nearest first */
   near(p: Point, reach: number): number[] {
     return this.#near
       .within(grownRect({ minX: p[0], minY: p[1], maxX: p[0], maxY: p[1] }, reach))
@@ -307,7 +282,7 @@ class Graph {
       .map(({ node }) => node);
   }
 
-  /** The parts by one of their nodes, with their nodes, smallest first */
+  /** Each part's nodes, the smallest part first */
   parts(): number[][] {
     const byPart = new Map<number, number[]>();
     this.nodes.forEach((_, node) => {
@@ -316,7 +291,6 @@ class Graph {
     return [...byPart.values()].sort((a, b) => a.length - b.length || a[0] - b[0]);
   }
 
-  /** The nodes and edges of the parts that have a harbour, numbered again in the order they were found */
   routes(entries: Map<string, { node: number; name?: string }>): WaterRoutes {
     const harboured = new Set([...entries.values()].map(({ node }) => this.part(node)));
     const index = new Map<number, number>();
@@ -341,10 +315,6 @@ class Graph {
   }
 }
 
-/**
- * The grid's points on open water in the polygons (those large enough to cruise), joined to their neighbours, the
- * diagonal ones too, where the way between is clear
- */
 function gridNodes(graph: Graph, waters: Waters, polygons: Polygon[], over: Rect): void {
   const at = new Map<string, number>();
   for (const polygon of polygons) {
@@ -370,12 +340,8 @@ function gridNodes(graph: Graph, waters: Waters, polygons: Polygon[], over: Rect
   }
 }
 
-/**
- * The fairways' points where they are clear, a point where fairways meet once, joined along them where the way
- * between is clear, and each to the nearest grid point it reaches
- */
 function fairwayNodes(graph: Graph, waters: Waters, fairways: Fairway[]): void {
-  const grid = graph.nodes.length;
+  const gridNodeCount = graph.nodes.length;
   const at = new Map<string, number>();
   const nodeAt = (p: Point) => {
     const key = pointKey(p);
@@ -383,7 +349,7 @@ function fairwayNodes(graph: Graph, waters: Waters, fairways: Fairway[]): void {
     if (node === undefined && waters.clear(p, FAIRWAY_CLEARANCE_M)) {
       node = graph.add(p);
       at.set(key, node);
-      const nearest = graph.near(p, GRID_M * Math.SQRT2).find((n) => n < grid && waters.clearLine(p, graph.nodes[n], FAIRWAY_CLEARANCE_M));
+      const nearest = graph.near(p, GRID_M * Math.SQRT2).find((n) => n < gridNodeCount && waters.clearLine(p, graph.nodes[n], FAIRWAY_CLEARANCE_M));
       if (nearest !== undefined) {
         graph.join(node, nearest);
       }
@@ -401,11 +367,10 @@ function fairwayNodes(graph: Graph, waters: Waters, fairways: Fairway[]): void {
   }
 }
 
-/** Each part of the graph, smallest first, joined to another part that a path through narrow water reaches */
 function joinParts(graph: Graph, waters: Waters): void {
   for (const nodes of graph.parts()) {
     const part = graph.part(nodes[0]);
-    const box = grownRect(bounds(nodes.map((n) => graph.nodes[n])), LINK_REACH_M);
+    const box = grownRect(bounds(nodes.map((n) => graph.nodes[n])), MAX_LINK_M);
     const others = graph.nodes.some((p, n) => inRect(p, box) && graph.part(n) !== part);
     if (others) {
       linkPath(graph, waters, nodes.map((n) => ({ p: graph.nodes[n], node: n })), (n) => graph.part(n) !== part);
@@ -413,10 +378,7 @@ function joinParts(graph: Graph, waters: Waters): void {
   }
 }
 
-/**
- * The entries of the harbours (the piers' harbour, else a pier to moor at), each the nearest place in the water to the
- * middle of its piers, joined to the graph through narrow water; those that reach none are left out
- */
+/** A pier to moor at that is in no harbour is one of its own */
 function harbourEntries(graph: Graph, waters: Waters, piers: Pier[]): Map<string, { node: number; name?: string }> {
   const harbours = new Map<string, { name?: string; points: Point[] }>();
   for (const pier of piers) {
@@ -446,10 +408,7 @@ function harbourEntries(graph: Graph, waters: Waters, piers: Pier[]): Map<string
   return entries;
 }
 
-/**
- * The shortest path on the lattice through water clear by NARROW_CLEARANCE_M from the sources to a node `goal` takes,
- * at most LINK_REACH_M long, straightened and added to the graph; whether there was one
- */
+/** Adds the shortest path through narrow water from the sources to a node `goal` takes; whether there was one */
 function linkPath(graph: Graph, waters: Waters, sources: { p: Point; node: number }[], goal: (node: number) => boolean): boolean {
   const clear = new Map<number, boolean>();
   const isClear = (key: number) => {
@@ -488,7 +447,7 @@ function linkPath(graph: Graph, waters: Waters, sources: { p: Point; node: numbe
     for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
       const next = latticeKey(i + di, j + dj);
       const nd = d + LATTICE_M * Math.hypot(di, dj);
-      if (nd <= LINK_REACH_M && nd < (distance.get(next) ?? Infinity) && isClear(next)) {
+      if (nd <= MAX_LINK_M && nd < (distance.get(next) ?? Infinity) && isClear(next)) {
         distance.set(next, nd);
         from.set(next, key);
         heap.push(next, nd);
@@ -498,7 +457,7 @@ function linkPath(graph: Graph, waters: Waters, sources: { p: Point; node: numbe
   return false;
 }
 
-/** The points of the path on the lattice before `key`, from its source node's */
+/** Without `key` itself */
 function pathTo(key: number, from: Map<number, number | { node: number }>): Point[] {
   const points: Point[] = [];
   for (let at = from.get(key); typeof at === "number"; at = from.get(at)) {
@@ -515,7 +474,7 @@ function startOf(key: number, from: Map<number, number | { node: number }>): num
   return at?.node ?? -1;
 }
 
-/** A path from node `start` through the points to node `end`, straightened: from each turn on to the farthest point it sees */
+/** Straightened: from each turn on to the farthest point it sees */
 function addPath(graph: Graph, waters: Waters, points: Point[], start: number, end: number): void {
   const path = [graph.nodes[start], ...points, graph.nodes[end]];
   const last = path.length - 1;
@@ -547,7 +506,6 @@ function latticePoint(key: number): Point {
   return [i * LATTICE_M, j * LATTICE_M];
 }
 
-/** The lattice's points around p, two rings of them */
 function latticeAround(p: Point): number[] {
   const [i, j] = [Math.floor(p[0] / LATTICE_M), Math.floor(p[1] / LATTICE_M)];
   const keys: number[] = [];

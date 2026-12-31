@@ -1,7 +1,3 @@
-// The Overpass queries this package asks (unionQuery's: a box, a union of tag selectors, an `out`), answered from OSM
-// data read from a file (pbf.ts) as Overpass answers them: a node in the box, a way with a stretch in it, a relation
-// with a member node or way in it, each whole and with its whole geometry; sorted by type and id; a way's or a
-// relation's centre the middle of its box. Other queries are refused.
 import { parseOverpassResponse, type OverpassResponse } from "./osm.ts";
 import { indexOf, type OsmData } from "./pbf.ts";
 
@@ -9,7 +5,7 @@ type ElementType = "node" | "way" | "relation";
 
 interface Filter {
   key: string;
-  /** Absent: the key is there, with any value */
+  /** Unset: any value */
   value?: string | RegExp;
 }
 
@@ -30,7 +26,6 @@ const STRING = String.raw`"((?:[^"\\]|\\.)*)"|([\w:-]+)`;
 const FILTER = new RegExp(String.raw`\[(?:${STRING})(?:(=|~)(?:${STRING}))?\]`, "y");
 const OUTS: Record<string, LocalQuery["out"]> = { geom: "geom", "": "body", center: "center", "tags center": "center" };
 
-/** Reads a query of unionQuery's form; throws on anything else */
 export function parseLocalQuery(query: string): LocalQuery {
   const fail = (why: string): never => {
     throw new Error(`the OSM data read from a file cannot answer this query (${why}): ${query.slice(0, 200)}`);
@@ -88,9 +83,7 @@ function inBox(box: Box, lat: number, lon: number): boolean {
   return lat >= box[0] && lat <= box[2] && lon >= box[1] && lon <= box[3];
 }
 
-/** Whether the segment from a to b (lat, lon) crosses the box */
 function segmentMeets(box: Box, aLat: number, aLon: number, bLat: number, bLon: number): boolean {
-  // clipped to the box along the segment's parameter, from both ends
   let low = 0;
   let high = 1;
   const edges: [number, number][] = [
@@ -116,7 +109,7 @@ function segmentMeets(box: Box, aLat: number, aLon: number, bLat: number, bLon: 
   return low <= high;
 }
 
-/** The box of the nodes at these indices, those not in the data (-1) left out: an empty one where none is */
+/** An index is -1 for a node not in the data; with none there the box is empty, its south over its north */
 function nodesBox(nodes: OsmData["nodes"], indices: Iterable<number>): Box {
   let [south, west, north, east] = [2 ** 31 - 1, 2 ** 31 - 1, -(2 ** 31), -(2 ** 31)];
   for (const i of indices) {
@@ -132,7 +125,7 @@ function nodesBox(nodes: OsmData["nodes"], indices: Iterable<number>): Box {
 
 const boxesOf = new WeakMap<OsmData, Int32Array>();
 
-/** Each way's box: south, west, north, east (an empty one where none of its nodes is in the data) */
+/** Four numbers for each way: south, west, north, east */
 function wayBoxes(data: OsmData): Int32Array {
   const known = boxesOf.get(data);
   if (known) {
@@ -147,7 +140,10 @@ function wayBoxes(data: OsmData): Int32Array {
   return boxes;
 }
 
-/** Answers a query of unionQuery's form from the data as Overpass would, parsed as parseOverpassResponse parses its JSON. */
+/**
+ * Answers as Overpass would, but only queries of unionQuery's form: a way with a stretch in the box is there, and a
+ * relation with a member node or way in it, each whole
+ */
 export function answerLocally(data: OsmData, query: string): OverpassResponse {
   const { box, selectors, out } = parseLocalQuery(query);
   const { nodes, ways, relations } = data;

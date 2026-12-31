@@ -6,8 +6,8 @@ import type { Road } from "./osm.ts";
 import { setPierDecks } from "./pierDecks.ts";
 
 const way = (...line: Point[]): Road => ({ osm: "w1", kind: "footway", width: 2, layer: 0, bridge: false, tunnel: false, line });
-// water at 77 m, the bank at 79 m south of it
-const heightAt = (_: number, n: number) => (n < 0 ? 79 : 77);
+const [bankM, waterM] = [79, 77];
+const heightAt = (_: number, n: number) => (n < 0 ? bankM : waterM);
 const pier: Pier = { osm: "w9", outline: [[0, -1], [4, -1], [4, 50], [0, 50]], height: 1.5 };
 
 test("a way on a pier lies on its deck, and its gangway runs from it to the bank", () => {

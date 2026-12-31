@@ -12,7 +12,6 @@ function road(osm: string, kind: string, line: Point[], extra: Partial<Road> = {
   return { osm, kind, width: kind === "footway" ? 2.5 : 8, layer: 0, bridge: false, tunnel: false, line, ...extra };
 }
 
-/** A building at x with n shops in it and a door */
 function shops(x: number, y: number, n: number): Building {
   const outer: Point[] = [[x, y], [x + 10, y], [x + 10, y + 10], [x, y + 10]];
   return {
@@ -95,17 +94,14 @@ test("people cycle on cycleways and streets, not where bicycles may not go, and 
   estimateFootfall(roads, []);
   estimateCycling(roads, []);
   const at = (values: number[] | undefined) => values?.[0] ?? 0;
-  // walking: a shared cycleway as a footway, a cycleway for bicycles less, none where foot=no
   assert.equal(at(cycleway.footfall), at(footway.footfall));
   assert.ok(at(cycleOnly.footfall) < at(footway.footfall) / 2);
   assert.equal(noWalking.footfall, undefined);
-  // cycling: most on cycleways, some on shared footways, few on other footways, none on steps or bicycle=no
   assert.ok(at(cycleway.cycling) > at(shared.cycling) && at(shared.cycling) > 5 * at(footway.cycling));
   assert.ok(at(street.cycling) > at(footway.cycling));
   assert.equal(noBicycles.cycling, undefined);
   assert.equal(steps.cycling, undefined);
   assert.ok(at(noWalking.cycling) > 0);
-  // a main street with a cycleway beside it: a few still ride in its carriageway
   const sidepath = road("w9", "secondary", [[0, 400], [100, 400]], { bicycle: "use_sidepath" });
   const plain = road("w10", "secondary", [[0, 450], [100, 450]]);
   estimateCycling([sidepath, plain], []);

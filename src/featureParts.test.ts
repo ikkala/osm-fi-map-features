@@ -20,7 +20,7 @@ test("street names compare without letter case, the kind of dash or extra spaces
 const roads: PartRoad[] = [
   { name: "Testikatu", line: [[0, 0], [250, 0]] },
   { name: "Testikatu", line: [[250, 0], [600, 0]] },
-  // the other carriageway past a roundabout
+  // past a roundabout
   { name: "Testikatu", line: [[640, 10], [700, 10]] },
   { name: "Testikatu", line: [[0, 5000], [800, 5000]] },
   { name: "Sivukatu", line: [[300, -400], [300, 400]] },
@@ -45,7 +45,6 @@ test("no street when none of the name passes near, and no parts for a short one"
 
 const ring = (...points: Point[]) => ({ outer: points, holes: [] });
 const areas: PartArea[] = [
-  // one lake cut in two at e = 300
   { osm: "r10", kind: "water", polygon: ring([0, 100], [200, 0], [300, 20], [300, 280], [100, 250]) },
   { osm: "r10", kind: "water", polygon: ring([300, 20], [500, 50], [600, 200], [400, 300], [300, 280]) },
   { osm: "w2", kind: "water", polygon: ring([1000, 0], [1080, 0], [1080, 60], [1000, 60]) },

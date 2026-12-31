@@ -1,10 +1,9 @@
-// Amusement rides (attraction=*) and roller coasters' tracks (roller_coaster=track). OSM seldom tells how high a
-// track runs, only its layer, so a track runs at a height for its layer and ramps between pieces where they join.
+// OSM seldom tells how high a ride's track runs, only its layer, so the heights are made up from the layers
 import { distancesAlong, distanceToSegment, pointKey, pushTo, type Point, type Ring } from "./geometry.ts";
 import type { Area } from "./osm.ts";
 import { inTunnel } from "./profile.ts";
 
-/** attraction=* values that are rides; the rest (animal, maze, ...) are left out */
+/** Of the values of attraction=*, which also has animal, maze, ... */
 export const RIDE_KINDS = new Set([
   "alpine_coaster", "amusement_ride", "big_wheel", "bumper_car", "carousel", "dark_ride", "drop_tower", "kiddie_ride",
   "log_flume", "pirate_ship", "river_rafting", "roller_coaster", "summer_toboggan", "swing_carousel", "train",
@@ -13,18 +12,13 @@ export const RIDE_KINDS = new Set([
 /** Rides whose way is their course, also when closed (a train's loop) */
 export const COURSE_KINDS = new Set(["alpine_coaster", "log_flume", "river_rafting", "summer_toboggan", "track", "train", "water_slide"]);
 
-/** Meters over the ground a course runs for each layer over 0; on layer 0 or unset it runs this low */
-const LAYER_M = 6;
-const GROUND_M = 1;
-/** Meters from a course up to one crossing over it */
-const CLEARANCE_M = 4;
-/** Rounds of moving crossing courses apart: one can push another into a third */
-const CROSSING_PASSES = 8;
-/** Lines cross at a point of one when this close to it, a share of the segment */
-const AT_POINT = 1e-6;
-/** Rides whose course carries water */
+const HEIGHT_PER_LAYER_M = 6;
+const LOWEST_COURSE_M = 1;
+const CROSSING_CLEARANCE_M = 4;
+/** One course moved off another can be pushed into a third */
+const MAX_CROSSING_PASSES = 8;
+const AT_POINT_SHARE = 1e-6;
 const WATER_COURSES = new Set(["log_flume", "river_rafting", "water_slide"]);
-/** A water area within this of a water course's line all round is the course's water (m) */
 const CHANNEL_REACH_M = 3;
 
 export interface Ride {
@@ -36,36 +30,27 @@ export interface Ride {
   point: Point;
   /** A closed way's outline, counter-clockwise */
   outline?: Ring;
-  /** A course's line: a track, a flume, a train's loop */
   line?: Point[];
-  /** A course's height over the ground at each point of line, m (setCourseHeights) */
+  /** At each point of line, over the ground (m) */
   heights?: number[];
-  /** layer=*, when OSM tells */
   layer?: number;
-  /** In a tunnel (tunnel=yes): under the ground */
   tunnel?: boolean;
-  /** Meters, when OSM tells */
+  /** m */
   height?: number;
-  /** Drawn as a building too (building=*, as a roof over bumper cars) */
+  /** Mapped as a building too, as a roof over bumper cars */
   building?: boolean;
 }
 
-/**
- * Sets the heights of the courses over the ground: each end of a course at the mean of the heights for the layers of
- * the courses meeting there, so joined pieces meet, and its middle at its own layer's, straight between them. Where
- * courses cross without meeting, the one on the higher layer (or else the higher one there) runs CLEARANCE_M over the
- * other, each moved half the way (the lower one no lower than the ground's height), straight to the points before and
- * after. A course in a tunnel runs at the ground.
- */
+/** Also adds points to the courses' lines, halfway along and where they cross. Returns how many courses there are. */
 export function setCourseHeights(rides: Ride[]): number {
   const courses = rides.filter((r) => r.line && r.line.length >= 2);
-  const own = (r: Ride) => (inTunnel(r) ? 0 : r.layer !== undefined && r.layer > 0 ? r.layer * LAYER_M : GROUND_M);
+  const layerHeight = (r: Ride) => (inTunnel(r) ? 0 : r.layer !== undefined && r.layer > 0 ? r.layer * HEIGHT_PER_LAYER_M : LOWEST_COURSE_M);
   const atEnds = new Map<string, number[]>();
   for (const course of courses) {
     const line = course.line ?? [];
     for (const end of [line[0], line[line.length - 1]]) {
       const key = pointKey(end);
-      pushTo(atEnds, key, own(course));
+      pushTo(atEnds, key, layerHeight(course));
     }
   }
   const mean = (p: Point) => {
@@ -75,7 +60,6 @@ export function setCourseHeights(rides: Ride[]): number {
   const entries: Course[] = [];
   for (const ride of courses) {
     const line = [...(ride.line ?? [])];
-    // a point halfway along, where the course is at its own height
     let along = distancesAlong(line);
     const half = along[along.length - 1] / 2;
     const after = along.findIndex((d) => d >= half);
@@ -90,7 +74,7 @@ export function setCourseHeights(rides: Ride[]): number {
       ? new Map([[0, 0]])
       : new Map([
           [0, mean(line[0])],
-          [half, own(ride)],
+          [half, layerHeight(ride)],
           [along[along.length - 1], mean(line[line.length - 1])],
         ]);
     entries.push({ ride, anchors });
@@ -101,13 +85,13 @@ export function setCourseHeights(rides: Ride[]): number {
     const aOver = la !== lb ? la > lb : ha !== hb ? ha > hb : a.along > b.along;
     return aOver ? { upper: a, lower: b } : { upper: b, lower: a };
   });
-  for (let pass = 0; pass < CROSSING_PASSES; pass++) {
+  for (let pass = 0; pass < MAX_CROSSING_PASSES; pass++) {
     let moved = false;
     for (const { upper, lower } of crossings) {
       const [hu, hl] = [heightAt(upper.course, upper.along), heightAt(lower.course, lower.along)];
-      const need = hl + CLEARANCE_M - hu;
+      const need = hl + CROSSING_CLEARANCE_M - hu;
       if (need > 0.01) {
-        const lowered = Math.min(need / 2, Math.max(0, hl - GROUND_M));
+        const lowered = Math.min(need / 2, Math.max(0, hl - LOWEST_COURSE_M));
         lower.course.anchors.set(lower.along, hl - lowered);
         upper.course.anchors.set(upper.along, hu + need - lowered);
         moved = true;
@@ -123,15 +107,14 @@ export function setCourseHeights(rides: Ride[]): number {
   return courses.length;
 }
 
-/** A course and its heights at points along it (m along: m over the ground), straight between them */
 interface Course {
   ride: Ride;
+  /** Heights over the ground by distances along the line, straight between them */
   anchors: Map<number, number>;
 }
 
 interface OnCourse {
   course: Course;
-  /** Meters along the course's line */
   along: number;
 }
 
@@ -145,10 +128,7 @@ function heightAt(course: Course, along: number): number {
   return h0 + ((h1 - h0) * (along - d0)) / (d1 - d0);
 }
 
-/**
- * Where the courses' lines cross (not where they meet at a point of both, or one ends on the other), a course with
- * itself too. Each crossing becomes a point of both lines.
- */
+/** A course may cross itself too. Each crossing becomes a point of both lines. */
 function crossCourses(courses: Course[]): { a: OnCourse; b: OnCourse }[] {
   const found: { a: Course; b: Course; pa: Point; pb: Point }[] = [];
   const added = new Map<Course, { segment: number; t: number; point: Point }[]>();
@@ -168,11 +148,11 @@ function crossCourses(courses: Course[]): { a: OnCourse; b: OnCourse }[] {
         for (let j = x === y ? i + 2 : 0; j + 1 < lb.length; j++) {
           const cross = segmentsCross(la[i], la[i + 1], lb[j], lb[j + 1]);
           // at a point of both lines they meet; at a line's start, it ends there
-          if (!cross || (cross.t < AT_POINT && (cross.u < AT_POINT || i === 0)) || (cross.u < AT_POINT && j === 0)) {
+          if (!cross || (cross.t < AT_POINT_SHARE && (cross.u < AT_POINT_SHARE || i === 0)) || (cross.u < AT_POINT_SHARE && j === 0)) {
             continue;
           }
-          const pa = cross.t < AT_POINT ? la[i] : add(courses[x], i, cross.t, la[i], la[i + 1]);
-          const pb = cross.u < AT_POINT ? lb[j] : add(courses[y], j, cross.u, lb[j], lb[j + 1]);
+          const pa = cross.t < AT_POINT_SHARE ? la[i] : add(courses[x], i, cross.t, la[i], la[i + 1]);
+          const pb = cross.u < AT_POINT_SHARE ? lb[j] : add(courses[y], j, cross.u, lb[j], lb[j + 1]);
           found.push({ a: courses[x], b: courses[y], pa, pb });
         }
       }
@@ -190,7 +170,7 @@ function crossCourses(courses: Course[]): { a: OnCourse; b: OnCourse }[] {
   return found.map(({ a, b, pa, pb }) => ({ a: on(a, pa), b: on(b, pb) }));
 }
 
-/** Where segments ab and cd cross, from a or c on up to b or d: how far along each, or undefined */
+/** As the shares t of ab and u of cd; a crossing at b or d belongs to the next segment */
 function segmentsCross(a: Point, b: Point, c: Point, d: Point): { t: number; u: number } | undefined {
   const den = (b[0] - a[0]) * (d[1] - c[1]) - (b[1] - a[1]) * (d[0] - c[0]);
   if (Math.abs(den) < 1e-12) {
@@ -198,7 +178,7 @@ function segmentsCross(a: Point, b: Point, c: Point, d: Point): { t: number; u: 
   }
   const t = ((c[0] - a[0]) * (d[1] - c[1]) - (c[1] - a[1]) * (d[0] - c[0])) / den;
   const u = ((c[0] - a[0]) * (b[1] - a[1]) - (c[1] - a[1]) * (b[0] - a[0])) / den;
-  const inside = (v: number) => v > -AT_POINT && v < 1 - AT_POINT;
+  const inside = (v: number) => v > -AT_POINT_SHARE && v < 1 - AT_POINT_SHARE;
   return inside(t) && inside(u) ? { t, u } : undefined;
 }
 
@@ -214,10 +194,7 @@ function boxesMeet(a: Box, b: Box): boolean {
   return a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3];
 }
 
-/**
- * The water areas without those lying all along a water ride's course (a flume's water mapped as an area under its
- * raised channel): within CHANNEL_REACH_M of its line all round. The course carries that water.
- */
+/** A flume's water may be mapped as an area too, under its raised channel */
 export function withoutCourseWater(areas: Area[], rides: Ride[]): Area[] {
   const lines = rides.filter((r) => r.line && !inTunnel(r) && WATER_COURSES.has(r.kind)).map((r) => r.line ?? []);
   if (lines.length === 0) {

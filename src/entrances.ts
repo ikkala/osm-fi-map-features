@@ -1,29 +1,21 @@
-// Building entrances: OSM entrance nodes where mapped, else guessed. A slab block of flats gets
-// staircases along its side facing the nearest street, other buildings with windows one main door on
-// that side. Wider blocks of flats get none: their doors are as often in the yard.
 import { FINNISH_DEFAULTS_MEASURED_IN_TAMPERE } from "./measuredDefaults.ts";
 import { boxCentre, distanceToRing, nearestOnSegment, orientedBox, RectGrid, ringArea, ringCentroid, type Point, type Rect, type Ring } from "./geometry.ts";
 import { bounds, type Building, type Entrance, type GeoBox, type OverpassResponse, type Road } from "./osm.ts";
 import { LocalProjection, type GeoPoint } from "./projection.ts";
 import { inTunnel, isBridge } from "./profile.ts";
 
-/** A block of flats this narrow (m) and this rectangular (area / oriented box) is a slab */
 const MAX_SLAB_WIDTH_M = 20;
 const MIN_SLAB_FILL = 0.8;
-/** No door is guessed for buildings smaller than this (m²) */
 const MIN_GUESS_AREA_M2 = 20;
-/** An entrance node this close to an outline (m) is on it */
 const ON_OUTLINE_M = 0.5;
-/** The street a door faces is looked for this far from the building (m) */
 const MAX_STREET_M = 150;
-/** Streets that doors face: not motorways, service roads or paths */
+/** highway=* values that doors face */
 const STREETS = new Set(["primary", "secondary", "tertiary", "residential", "unclassified", "living_street", "pedestrian"]);
 
 export function entranceQuery(box: GeoBox): string {
   return `[out:json][timeout:60][bbox:${[box.south, box.west, box.north, box.east].join(",")}];\nnode[entrance];\nout;`;
 }
 
-/** The entrance nodes of an Overpass response in meters around origin (entrance=no left out) */
 export function parseEntrances(elements: OverpassResponse["elements"], origin: GeoPoint): Entrance[] {
   const projection = new LocalProjection(origin);
   const result: Entrance[] = [];
@@ -38,10 +30,7 @@ export function parseEntrances(elements: OverpassResponse["elements"], origin: G
   return result;
 }
 
-/**
- * Gives buildings (outlines and parts) the entrances on their outline, moved onto it. Returns how many
- * entrances are on some building.
- */
+/** Returns how many entrances are on some building; one on a shared wall is on both */
 export function assignEntrances(buildings: Building[], entrances: Entrance[]): number {
   const boxes = buildings.map((b) => ({ b, box: bounds(b.polygon.outer) }));
   let placed = 0;
@@ -65,10 +54,7 @@ export function assignEntrances(buildings: Building[], entrances: Entrance[]): n
   return placed;
 }
 
-/**
- * Guesses the doors of ordinary buildings (with windows, see windows.ts) that have no entrance in OSM.
- * Returns how many buildings got some.
- */
+/** Returns how many buildings got some; run after assignWindows, as only buildings with windows get any */
 export function guessEntrances(buildings: Building[], roads: Road[]): number {
   const streets = streetGrid(roads.filter((r) => STREETS.has(r.kind) && !inTunnel(r) && !isBridge(r)));
   let count = 0;
@@ -95,6 +81,7 @@ export function guessEntrances(buildings: Building[], roads: Road[]): number {
     if (b.windows === "apartments") {
       const slab = b.polygon.holes.length === 0 && box.width <= MAX_SLAB_WIDTH_M && area >= MIN_SLAB_FILL * box.length * box.width;
       if (!slab) {
+        // a wider block's doors are as often in the yard
         continue;
       }
       const side = dot(toStreet, across) < 0 ? -1 : 1;
@@ -108,7 +95,6 @@ export function guessEntrances(buildings: Building[], roads: Road[]): number {
         }
       }
     } else {
-      // the side of the box facing the street best
       const sides: Point[] = [along, across, [-along[0], -along[1]], [-across[0], -across[1]]];
       const facing = sides.reduce((best, s) => (dot(s, toStreet) > dot(best, toStreet) ? s : best));
       const at = farthestOnRing(ring, centre, facing);
@@ -124,7 +110,6 @@ export function guessEntrances(buildings: Building[], roads: Road[]): number {
   return count;
 }
 
-/** Where the line through from in direction dir last crosses the ring, going that way; undefined if it misses */
 function farthestOnRing(ring: Ring, from: Point, dir: Point): Point | undefined {
   let best: number | undefined;
   for (let i = 0; i < ring.length; i++) {
@@ -162,14 +147,12 @@ function nearestOnRings(rings: Ring[], p: Point): Point | undefined {
   return best;
 }
 
-/** A street's segment, and its place among all the streets' segments */
 interface Segment {
   a: Point;
   b: Point;
   order: number;
 }
 
-/** The streets' segments in cells of this size (m) */
 const STREET_CELL_M = 50;
 
 function streetGrid(streets: Road[]): RectGrid<Segment> {
@@ -193,10 +176,7 @@ function streetGrid(streets: Road[]): RectGrid<Segment> {
   return grid;
 }
 
-/**
- * The point on a street nearest to p, or undefined when there is none within reach (m). Of equally near
- * ones, the first of the streets' segments, as if they were all gone through in order.
- */
+/** Of equally near points the first segment's, so that the grid's own order does not show */
 function nearestStreetPoint(streets: RectGrid<Segment>, p: Point, reach: number): Point | undefined {
   let best: Point | undefined;
   let bestDistance = Infinity;

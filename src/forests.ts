@@ -1,12 +1,10 @@
-// Trees for the map: register and OSM trees merged, and woods and scrub areas planted sparsely and
-// deterministically (each plant's place comes from its grid cell alone, and what it is from the cell and the
-// area's leaf type).
+// A plant's place comes from its grid cell alone, and what it is from the cell and the area's leaf type, so that every
+// run plants the same.
 import { bounds, type Area, type MapFeatures, type Rail, type Road, type Tree } from "./osm.ts";
 import { distanceToRing, distanceToSegment, grownRect, pointInPolygon, polygonTest, pushTo, RectGrid, segmentGrid, type Point, type Rect } from "./geometry.ts";
 import { inTunnel, outOfTunnelsAndSpans } from "./profile.ts";
 import { RAIL_WIDTH_M } from "./ways.ts";
 
-/** An OSM tree this close (m) to a register tree is the same tree */
 const SAME_TREE_M = 4;
 
 interface Plant {
@@ -16,14 +14,12 @@ interface Plant {
   maxHeight: number;
 }
 
-/** A plant of a cell whose random number r (0 .. 1) is below its share and above the previous one's */
-type Mix = (Plant & { share: number })[];
+type Mix = (Plant & { cumulativeShare: number })[];
 
 interface Planting {
-  /** Meters between the cells of the planting grid; one plant per cell at most */
-  spacing: number;
-  /** Share of cells left empty, for glades and a less even look */
-  empty: number;
+  cellM: number;
+  /** For glades and a less even look */
+  emptyShare: number;
   mix: Mix;
 }
 
@@ -32,47 +28,42 @@ const PINE: Plant = { kind: "conifer", genus: "pinus", minHeight: 14, maxHeight:
 const BIRCH: Plant = { kind: "broadleaved", genus: "betula", minHeight: 10, maxHeight: 20 };
 
 const PLANTINGS: Record<NonNullable<Area["cover"]>, Planting> = {
-  // Finnish woods: mostly spruce and pine, some birch
   trees: {
-    spacing: 9,
-    empty: 0.15,
+    cellM: 9,
+    emptyShare: 0.15,
     mix: [
-      { share: 0.35, ...SPRUCE },
-      { share: 0.7, ...PINE },
-      { share: 1, ...BIRCH },
+      { cumulativeShare: 0.35, ...SPRUCE },
+      { cumulativeShare: 0.7, ...PINE },
+      { cumulativeShare: 1, ...BIRCH },
     ],
   },
   shrubs: {
-    spacing: 5,
-    empty: 0.3,
+    cellM: 5,
+    emptyShare: 0.3,
     mix: [
-      { share: 0.8, kind: "shrub", minHeight: 1, maxHeight: 3 },
-      { share: 1, kind: "broadleaved", genus: "betula", minHeight: 3, maxHeight: 8 },
+      { cumulativeShare: 0.8, kind: "shrub", minHeight: 1, maxHeight: 3 },
+      { cumulativeShare: 1, kind: "broadleaved", genus: "betula", minHeight: 3, maxHeight: 8 },
     ],
   },
 };
 
-/** The mix of woods of one leaf type, in place of the mixed woods' */
 const WOODS_MIXES: Record<NonNullable<Area["leafType"]>, Mix> = {
   needleleaved: [
-    { share: 0.5, ...SPRUCE },
-    { share: 1, ...PINE },
+    { cumulativeShare: 0.5, ...SPRUCE },
+    { cumulativeShare: 1, ...PINE },
   ],
-  // mostly birch, the rest aspen, alder, rowan and the like
+  // the rest aspen, alder, rowan and the like
   broadleaved: [
-    { share: 0.75, ...BIRCH },
-    { share: 1, kind: "broadleaved", minHeight: 8, maxHeight: 18 },
+    { cumulativeShare: 0.75, ...BIRCH },
+    { cumulativeShare: 1, kind: "broadleaved", minHeight: 8, maxHeight: 18 },
   ],
 };
 
-/** Plants keep this far (m) from other plants, and from the edges of roads and rails */
 const PLANT_GAP_M = 2.5;
 const ROAD_CLEARANCE_M = 1.5;
 const BUILDING_CLEARANCE_M = 2;
-/** Areas where nothing is planted even inside woods */
 const BARE_AREAS = new Set<Area["kind"]>(["water", "paved", "pitch"]);
 
-/** Points in square cells, to find the ones near a point quickly */
 class PointGrid {
   readonly #cell: number;
   readonly #cells = new Map<string, Point[]>();
@@ -90,7 +81,6 @@ class PointGrid {
     return this.at(point, distance) !== undefined;
   }
 
-  /** A point within distance of the point, if any */
   at(point: Point, distance: number): Point | undefined {
     const [x, y] = point;
     for (let i = Math.floor((x - distance) / this.#cell); i <= Math.floor((x + distance) / this.#cell); i++) {
@@ -106,7 +96,6 @@ class PointGrid {
   }
 }
 
-/** The register's trees, and OSM's trees except those at a register tree, which takes their denotation */
 export function mergeTrees(register: Tree[], osm: Tree[]): Tree[] {
   const grid = new PointGrid(SAME_TREE_M);
   const byPoint = new Map<Point, Tree>();
@@ -127,15 +116,12 @@ export function mergeTrees(register: Tree[], osm: Tree[]): Tree[] {
   ];
 }
 
-/** A tree on a way is moved this far (m) beyond the way's edge */
 const OFF_WAY_M = 0.5;
-/** A tree this close (m) beyond a way's edge stands on it too: its trunk reaches over the edge */
-const TRUNK_M = 0.3;
+const TRUNK_RADIUS_M = 0.3;
 
 /**
- * The trees, those standing on a way (within its width, or a trunk's half beyond its edge; not on a bridge or over a
- * tunnel) moved off it to beside its edge: OSM draws a path as a line, which may pass a tree that the path really
- * goes round. A tree with no room beside the way, on another way there too, is left out.
+ * OSM draws a path as a line, which may pass a tree that the path really goes round. A tree at a bridge or over a
+ * tunnel does not stand on that way.
  */
 export function moveTreesOffWays(trees: Tree[], roads: Road[], rails: Rail[]): Tree[] {
   const lines = [
@@ -147,13 +133,12 @@ export function moveTreesOffWays(trees: Tree[], roads: Road[], rails: Rail[]): T
   }
   const over = bounds(trees.map((t) => t.point));
   const reach = 20;
-  const grid = segmentGrid(lines, 25, grownRect(over, reach), TRUNK_M);
-  // the segment the point is on (within its half width), the nearest such
-  const on = (p: Point) => {
+  const grid = segmentGrid(lines, 25, grownRect(over, reach), TRUNK_RADIUS_M);
+  const segmentUnder = (p: Point) => {
     let best: { a: Point; b: Point; half: number; d: number } | undefined;
     for (const s of grid.at(p)) {
       const d = distanceToSegment(p, s.a, s.b);
-      if (d < s.half + TRUNK_M && (!best || d - s.half < best.d - best.half)) {
+      if (d < s.half + TRUNK_RADIUS_M && (!best || d - s.half < best.d - best.half)) {
         best = { ...s, d };
       }
     }
@@ -161,7 +146,7 @@ export function moveTreesOffWays(trees: Tree[], roads: Road[], rails: Rail[]): T
   };
   const kept: Tree[] = [];
   for (const tree of trees) {
-    const s = tree.base === undefined ? on(tree.point) : undefined;
+    const s = tree.base === undefined ? segmentUnder(tree.point) : undefined;
     if (!s) {
       kept.push(tree);
       continue;
@@ -170,19 +155,18 @@ export function moveTreesOffWays(trees: Tree[], roads: Road[], rails: Rail[]): T
     const length = Math.hypot(dx, dy) || 1;
     const t = Math.min(Math.max(((tree.point[0] - s.a[0]) * dx + (tree.point[1] - s.a[1]) * dy) / (length * length), 0), 1);
     const foot: Point = [s.a[0] + dx * t, s.a[1] + dy * t];
-    // away from the line, on the side the tree is on (left of it when on it)
     let [nx, ny] = [tree.point[0] - foot[0], tree.point[1] - foot[1]];
     const off = Math.hypot(nx, ny);
     [nx, ny] = off > 1e-6 ? [nx / off, ny / off] : [-dy / length, dx / length];
     const moved: Point = [foot[0] + nx * (s.half + OFF_WAY_M), foot[1] + ny * (s.half + OFF_WAY_M)];
-    if (!on(moved)) {
+    if (!segmentUnder(moved)) {
       kept.push({ ...tree, point: moved });
     }
   }
   return kept;
 }
 
-/** A random number 0 .. 1 from a grid cell and a salt, the same on every run */
+/** 0 .. 1, the same on every run */
 export function cellRandom(i: number, j: number, salt: number): number {
   let h = Math.imul(i, 0x27d4eb2d) ^ Math.imul(j, 0x165667b1) ^ Math.imul(salt, 0x9e3779b9);
   h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
@@ -190,17 +174,13 @@ export function cellRandom(i: number, j: number, salt: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 0x100000000;
 }
 
-/**
- * Plants woods and scrub inside `within` into features.trees, clear of buildings, roads, rails, water and
- * existing trees. Returns how many were planted.
- */
 export function plantForests(features: MapFeatures, within: Rect): number {
   const plants = new PointGrid(10);
   for (const tree of features.trees) {
     plants.add(tree.point);
   }
   // a plant lands anywhere in its cell, so up to a cell outside `within`
-  const widestCell = Math.max(...Object.values(PLANTINGS).map((planting) => planting.spacing));
+  const widestCell = Math.max(...Object.values(PLANTINGS).map((planting) => planting.cellM));
   const blockers = new RectGrid<(p: Point) => boolean>(25, {
     minX: within.minX - widestCell,
     minY: within.minY - widestCell,
@@ -234,7 +214,7 @@ export function plantForests(features: MapFeatures, within: Rect): number {
   covered.sort((a, b) => (a.cover === b.cover ? 0 : a.cover === "trees" ? -1 : 1));
   for (const area of covered) {
     const planting = PLANTINGS[area.cover ?? "trees"];
-    const { spacing } = planting;
+    const { cellM } = planting;
     const mix = area.leafType ? WOODS_MIXES[area.leafType] : planting.mix;
     const inArea = polygonTest(area.polygon);
     // woods reach far outside the map
@@ -243,13 +223,13 @@ export function plantForests(features: MapFeatures, within: Rect): number {
     const minY = Math.max(box.minY, within.minY);
     const maxX = Math.min(box.maxX, within.maxX);
     const maxY = Math.min(box.maxY, within.maxY);
-    for (let i = Math.floor(minX / spacing); i <= Math.floor(maxX / spacing); i++) {
-      for (let j = Math.floor(minY / spacing); j <= Math.floor(maxY / spacing); j++) {
-        if (cellRandom(i, j, 1) < planting.empty) {
+    for (let i = Math.floor(minX / cellM); i <= Math.floor(maxX / cellM); i++) {
+      for (let j = Math.floor(minY / cellM); j <= Math.floor(maxY / cellM); j++) {
+        if (cellRandom(i, j, 1) < planting.emptyShare) {
           continue;
         }
-        // somewhere in the cell, not too close to the neighbouring cells' plants
-        const point: Point = [(i + 0.15 + 0.7 * cellRandom(i, j, 2)) * spacing, (j + 0.15 + 0.7 * cellRandom(i, j, 3)) * spacing];
+        // off the cell's edges, not too close to the neighbouring cells' plants
+        const point: Point = [(i + 0.15 + 0.7 * cellRandom(i, j, 2)) * cellM, (j + 0.15 + 0.7 * cellRandom(i, j, 3)) * cellM];
         if (
           !inArea(point) ||
           plants.near(point, PLANT_GAP_M) ||
@@ -258,7 +238,7 @@ export function plantForests(features: MapFeatures, within: Rect): number {
           continue;
         }
         const r = cellRandom(i, j, 4);
-        const plant = mix.find((m) => r < m.share) ?? mix[mix.length - 1];
+        const plant = mix.find((m) => r < m.cumulativeShare) ?? mix[mix.length - 1];
         const height = plant.minHeight + (plant.maxHeight - plant.minHeight) * cellRandom(i, j, 5);
         features.trees.push({ point, kind: plant.kind, height, ...(plant.genus && { genus: plant.genus }) });
         plants.add(point);

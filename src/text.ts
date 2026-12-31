@@ -1,6 +1,3 @@
-// Text given whole or as a stream: a string, UTF-8 bytes, or what yields them (a Node.js Readable, a web
-// ReadableStream), so that a caller hands in a file, a request's body or a string alike.
-
 export type TextSource = string | Uint8Array | AsyncIterable<string | Uint8Array>;
 
 export async function readText(source: TextSource): Promise<string> {

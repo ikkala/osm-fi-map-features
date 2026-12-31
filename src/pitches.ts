@@ -1,8 +1,5 @@
-// Sports pitches (leisure=pitch), and level ground. A pitch, a parking lot or a square is level where it can be: one
-// whose ground the elevation model has level but for a little (a pitch or a paved area) gets one height, its top, the
-// ground's median inside its outline, as a railway platform does (platforms.ts); one on a slope (a ski jump's, a
-// sloping square) keeps the model's ground. A pitch outdoors mapped as a rectangle also goes to the tiles' pitches,
-// with its sports and the box it fills.
+// A pitch, a parking lot or a square is really level where the elevation model has it level but for a little: it gets
+// one height. One on a slope (a ski jump's, a sloping square) keeps the model's ground.
 import { bounds, type Area, type AreaKind, type Building } from "./osm.ts";
 import { boxCentre, distanceToRing, grownRect, inRect, orientedBox, pointInPolygon, RectGrid, ringArea, ringCentroid, type Point, type Polygon } from "./geometry.ts";
 import { groundInside } from "./platforms.ts";
@@ -11,46 +8,37 @@ export interface Pitch {
   osm: string;
   /** sport=* in lower case, its values in their order (soccer, tennis, basketball, ...); empty when not tagged */
   sports: string[];
-  /** surface=*, when OSM tells */
   surface?: string;
   /** The middle of the box it fills, meters east and north of the origin */
   point: Point;
   /** The direction of the box's long side, radians counter-clockwise from east, 0 .. pi */
   angle: number;
-  /** The box's length and width (m) */
+  /** The box's, in meters */
   length: number;
   width: number;
-  /** Its area's top, when it is level (m above sea level) */
+  /** Meters above sea level, when it is level */
   top?: number;
-  /** Floodlit, by its own tags or a floodlit outline's beside it (a stadium's stands) */
+  /** By its own tags, or beside a floodlit stadium's stands */
   floodlit?: true;
 }
 
-/** A pitch as parsed (osm.ts), before it gets its box */
 export interface PitchOutline {
   osm: string;
   sports: string[];
   surface?: string;
-  /** Tagged as indoors or covered */
+  /** Or covered */
   indoor: boolean;
-  /** Tagged floodlit (floodlit=* or floodlight=*) */
   floodlit?: true;
   polygon: Polygon;
 }
 
-/** Areas of these kinds are level when they can be */
 const LEVEL_KINDS = new Set<AreaKind>(["pitch", "paved"]);
-/** An area is level when all but the highest and lowest OUTLIER_SHARE of its ground's heights lie within this (m) */
 const LEVEL_WITHIN_M = 0.6;
 const OUTLIER_SHARE = 0.05;
-/** A pitch is a rectangle when its outline fills this share of its box */
 const RECTANGLE_SHARE = 0.85;
-/** A pitch shorter than this (m) is left out of the pitches */
 const MIN_LENGTH_M = 4;
-/** A floodlit outline (a stadium's stands) lights the pitches whose middle is this near it (m) */
 const FLOODLIT_REACH_M = 60;
 
-/** Sets `top` on the pitches and paved areas that are level. Returns how many got one. */
 export function setLevelTops(areas: Area[], heightAt: (e: number, n: number) => number | undefined): number {
   let count = 0;
   for (const area of areas) {
@@ -70,10 +58,7 @@ export function setLevelTops(areas: Area[], heightAt: (e: number, n: number) => 
   return count;
 }
 
-/**
- * The pitches of the outlines outdoors (not tagged so, nor with their middle in a building) that are rectangles, each
- * with its area's top (setLevelTops first).
- */
+/** Of the rectangles outdoors. Run after setLevelTops: a pitch takes its area's top */
 export function pitchBoxes(outlines: PitchOutline[], areas: Area[], buildings: Building[], floodlit: Polygon[] = []): Pitch[] {
   if (outlines.length === 0) {
     return [];

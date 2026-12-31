@@ -1,95 +1,53 @@
-// Bridge deck heights. The elevation model is bare ground, so a deck instead runs from the ground at
-// one end of a span (bridge ways joined end to end) to the other, through the heights steps up to it
-// tell, bending one way only. The model smooths the cut under a bridge into a wider hollow, so ends
-// are taken where the approach stops rising steeply. Over a way under it with the room OSM tells, a deck rises to
-// give it, raising its landings and approaches where its grade does not reach down to them. A boardwalk lies on the
-// ground instead: its deck follows it.
+// The elevation model is bare ground, so a deck runs from the ground at one end of a span (bridge ways joined end to
+// end) to the other, through the heights that steps up to it tell. The model smooths the cut under a bridge into a wider
+// hollow, so an end's height is taken where the approach to it stops rising steeply.
 import type { Point } from "./geometry.ts";
 import { inTunnel, isBridge } from "./profile.ts";
 
 export interface BridgeLine {
   bridge: boolean;
-  /** A boardwalk: planks laid on the ground, no span */
   boardwalk?: boolean;
+  /** `deck` and `floor` are heights at its points */
   line: Point[];
-  /** Deck height (meters above sea level) at every point of line; set by setBridgeDecks */
   deck?: number[];
-  /** Steps: how many, and whether they climb along line or go down it */
   stepCount?: number;
+  /** Along the line */
   incline?: "up" | "down";
-  /** OSM's layer: over 0, above the ground (a bridge, or a way on a structure that is not tagged one) */
+  /** Over 0 also for a way on a structure that is not tagged a bridge */
   layer?: number;
   tunnel?: boolean;
-  /** A tunnel's or a ramp's floor at every point of line, set before the decks */
   floor?: number[];
 }
 
-/**
- * What a deck clears: the least heights of its top over the ways under it (underbridges.ts' leastDecks), and the
- * grade its ways ramp at, whether a line meets a way of other users at a point (a level crossing, which an
- * embankment stops short of); told of each bridge line it raises
- */
 export interface DeckRoom<T> {
+  /** The heights its deck's top must at least have */
   least: (line: T) => { p: Point; h: number }[];
   grade: (line: T) => number;
+  /** Whether the line meets a way of other users at p: an embankment must not bury a level crossing */
   crosses?: (line: T, p: Point) => boolean;
   raised?: (line: T) => void;
-  /** The bridge outline a line is on: the spans on one share the lowest of their landings' caps, so they rise together */
+  /** The bridge outline a line is on: the spans on one rise together */
   outline?: (line: T) => string | undefined;
 }
-/** An embankment raised to a landing is walked this often (m) to where it meets the ground */
 const EMBANKMENT_STEP_M = 1;
-/** The approach is walked this often, and at most this far from the bridge's end (m) */
 const APPROACH_STEP_M = 2;
 const APPROACH_REACH_M = 24;
-/** The ground has stopped rising steeply where it rises less than this in a step (m) */
+/** In a step: where the ground rises less, it has stopped rising steeply */
 const APPROACH_RISE_M = 0.2;
-/** The hollow's bottom may reach on this far from the bridge's end before the ground starts rising (m) */
+/** The hollow's bottom may reach on this far from the bridge's end */
 const APPROACH_LEVEL_M = 6;
-/** A step's rise (m) */
 const RISER_M = 0.16;
-/** A deck's crest is rounded over a curve of this radius (m), with a point this often (m) */
 const CREST_RADIUS_M = 400;
 const CREST_STEP_M = 2;
-/** Steps up to a bridge line no longer than this (m) that ends on another's deck tell that deck's height as well */
-const LANDING_M = 20;
-/** Steps lift a way above the ground that is no bridge only where they tell it more than this over the ground (m) */
-const LIFT_M = 0.5;
-/** Maximum rounds of junction height averaging */
-const JUNCTION_ROUNDS = 1000;
-/** A boardwalk's deck is this far (m) over the ground, level over a dip narrower than BOARDWALK_SPAN_M */
+const MAX_LANDING_LENGTH_M = 20;
+const MIN_LIFT_M = 0.5;
+const MAX_JUNCTION_ROUNDS = 1000;
 const BOARDWALK_OVER_M = 0.3;
 const BOARDWALK_SPAN_M = 6;
-/** The ground under a boardwalk is looked at this often (m), and its deck gets a point where it bends more than BOARDWALK_STRAIGHT_M */
 const BOARDWALK_STEP_M = 2;
 const BOARDWALK_STRAIGHT_M = 0.05;
 
-/**
- * Sets `deck` on every bridge line: straight along each span between its ends, also over the model's hump under
- * it (the ground under a bridge is the gap spanned from the ground around). Steps with a count and a way they
- * climb, from the ground to a point of the span, tell its height there (RISER_M a step): the deck then runs
- * straight between the heights on the upper hull of them and its ends, rising and falling but never dipping, its
- * crests rounded (CREST_RADIUS_M, the lines getting points over them).
- * Steps up to a short span from a deck (a landing beside a bridge, LANDING_M) tell that deck's height where it leaves it,
- * and the landing lies level with the deck there.
- * Returns how many points of spans steps told the height of.
- * Approaches are split off the lines leading on and get decks too. heightAt takes meters east / north. An end that
- * no line leads on from but ways indoors do (indoors) goes into a building, at whatever floor: it takes no height
- * from the ground, so the deck runs level from the span's other end. A line through a building (through) from one
- * bridge's end to another's carries the span on through it, getting a deck as the bridges do. So does a line above the
- * ground that is no bridge (layer over 0: stairs on a structure, a landing) where steps up to an end of it tell a height
- * more than LIFT_M over the ground there, no line on the ground meets them, and its other end is a dead end or meets a
- * line on the ground no lower than that (stairs down from a street to where a spiral goes on down, a landing at a
- * door): a dead end takes no height from the ground, and the lines meeting such a line are not raised as approaches.
- * A boardwalk is no span: its deck follows the ground BOARDWALK_OVER_M over it, level over dips narrower than
- * BOARDWALK_SPAN_M, its line getting points where the deck bends. A span's end on a boardwalk, or on another bridge
- * line's inner point (a way leaving a bridge mid-span), takes that deck's height there, not the ground's.
- * Where a deck is lower than its least heights over the ways under it (room), it rises to them, running straight
- * from them to its landings as through the heights steps tell; where its ways' grade does not reach down to a
- * landing from them, the landing rises to where it does, and the lines leading on from it are raised as embankments
- * down at that grade to the ground. The spans on one bridge outline (room.outline: tracks side by side) rise together, a
- * landing no higher than the other spans' nearest it may rise.
- */
+/** Returns how many points of spans steps told the height of */
 export function setBridgeDecks<T extends BridgeLine>(
   lines: T[],
   heightAt: (e: number, n: number) => number | undefined,
@@ -98,7 +56,7 @@ export function setBridgeDecks<T extends BridgeLine>(
   room: DeckRoom<T> = { least: () => [], grade: () => 0 },
 ): number {
   const key = (p: Point) => `${p[0]},${p[1]}`;
-  // a boardwalk in a tunnel or ramping down to one goes as a bridge: its line keeps its points
+  // one in a tunnel or ramping down to one goes as a bridge, as its line must keep its points
   const boardwalk = (l: T) => isBridge(l) && l.boardwalk === true && !inTunnel(l) && l.floor === undefined;
   const boardwalks = lines.filter((l) => boardwalk(l) && l.line.length >= 2);
   for (const b of boardwalks) {
@@ -114,7 +72,6 @@ export function setBridgeDecks<T extends BridgeLine>(
   const carried = new Set(
     lines.filter((l) => !isBridge(l) && l.line.length >= 2 && through(l) && bridgeEnds.has(key(l.line[0])) && bridgeEnds.has(key(l.line[l.line.length - 1]))),
   );
-  // the heights steps up to a point tell: from the ground at their other end, a riser a step
   const stepped = new Map<string, { h: number; by: T }[]>();
   const telling = (l: T) => !isBridge(l) && l.stepCount !== undefined && l.stepCount > 0 && l.incline !== undefined && l.line.length >= 2;
   for (const l of lines.filter(telling)) {
@@ -131,7 +88,6 @@ export function setBridgeDecks<T extends BridgeLine>(
     const heights = (stepped.get(key(p)) ?? []).filter((t) => t.by !== except).map((t) => t.h);
     return heights.length > 0 ? Math.max(...heights) : undefined;
   };
-  // the lines above the ground that steps lift: only steps telling its height and lines above the ground at its end
   const atPoint = new Map<string, T[]>();
   for (const l of lines) {
     for (const p of l.line) {
@@ -140,26 +96,24 @@ export function setBridgeDecks<T extends BridgeLine>(
   }
   const others = (l: T, p: Point) => (atPoint.get(key(p)) ?? []).filter((o) => o !== l);
   const onGround = (o: T) => !isBridge(o) && !inTunnel(o) && (o.layer ?? 0) <= 0;
-  // whether steps up to p lift l there, its other end at r
-  const lifted = (l: T, p: Point, r: Point) => {
+  const liftedAt = (l: T, p: Point, otherEnd: Point) => {
     const told = toldAt(p, l);
     const ground = heightAt(...p);
-    if (told === undefined || ground === undefined || told <= ground + LIFT_M || !others(l, p).every((o) => !isBridge(o) && ((o.layer ?? 0) > 0 || telling(o)))) {
+    if (told === undefined || ground === undefined || told <= ground + MIN_LIFT_M || !others(l, p).every((o) => !isBridge(o) && ((o.layer ?? 0) > 0 || telling(o)))) {
       return false;
     }
-    const beyond = others(l, r);
-    const below = heightAt(...r);
-    return beyond.length === 0 || (beyond.some(onGround) && below !== undefined && told <= below + LIFT_M);
+    const beyond = others(l, otherEnd);
+    const below = heightAt(...otherEnd);
+    return beyond.length === 0 || (beyond.some(onGround) && below !== undefined && told <= below + MIN_LIFT_M);
   };
   const elevated = new Set(
     lines.filter((l) => {
       const [a, b] = [l.line[0], l.line[l.line.length - 1]];
-      return !isBridge(l) && !carried.has(l) && !inTunnel(l) && (l.layer ?? 0) > 0 && l.line.length >= 2 && (lifted(l, a, b) || lifted(l, b, a));
+      return !isBridge(l) && !carried.has(l) && !inTunnel(l) && (l.layer ?? 0) > 0 && l.line.length >= 2 && (liftedAt(l, a, b) || liftedAt(l, b, a));
     }),
   );
   const spanned = (l: T) => spanning(l) || carried.has(l) || elevated.has(l);
   const bridges = lines.filter((l) => spanned(l) && l.line.length >= 2);
-  // the lines leading on from bridges, by their ends
   const onward = new Map<string, T[]>();
   for (const l of lines) {
     if (!spanned(l) && l.line.length >= 2) {
@@ -176,9 +130,7 @@ export function setBridgeDecks<T extends BridgeLine>(
       byEnd.set(key(p), list);
     }
   }
-  // where two bridge lines meet a way on the ground (not steps up to them), they land on the ground there
   const landsOn = (p: Point) => (atPoint.get(key(p)) ?? []).some((o) => !spanned(o) && onGround(o) && !telling(o));
-  // the spans: walk both ways from each bridge line through ends shared by exactly two bridge lines
   const spans: { span: { bridge: T; reversed: boolean }[]; points: { p: Point; owner: T; index: number }[]; distances: number[] }[] = [];
   const done = new Set<BridgeLine>();
   for (const start of bridges) {
@@ -191,7 +143,6 @@ export function setBridgeDecks<T extends BridgeLine>(
       for (;;) {
         const edge = atEnd ? span[span.length - 1] : span[0];
         const line = edge.bridge.line;
-        // the free end of the edge line in the direction we walk
         const free = (edge.reversed !== atEnd ? line[line.length - 1] : line[0]);
         const next = (byEnd.get(key(free)) ?? []).filter((b) => b !== edge.bridge);
         if (next.length !== 1 || done.has(next[0]) || (byEnd.get(key(free)) ?? []).length !== 2 || landsOn(free)) {
@@ -199,7 +150,6 @@ export function setBridgeDecks<T extends BridgeLine>(
         }
         const nextLine = next[0].line;
         const startsHere = key(nextLine[0]) === key(free);
-        // walking forward, the next line should start at `free`; walking backward, end there
         const item = { bridge: next[0], reversed: atEnd ? !startsHere : startsHere };
         done.add(next[0]);
         if (atEnd) {
@@ -229,8 +179,7 @@ export function setBridgeDecks<T extends BridgeLine>(
     spans.push({ span, points, distances });
   }
 
-  // A junction (three or more bridge lines meet) has no ground of its own: its height is the average of
-  // the spans' other ends, weighted by nearness, like a stretched net
+  // a junction of bridge lines has no ground of its own: it hangs between the spans' other ends like a stretched net
   const junction = (k: string) => (byEnd.get(k) ?? []).length > 2;
   const ends = new Map<string, { height: number | undefined; approaches: Approach<T>[] }>();
   for (const { points } of spans) {
@@ -241,8 +190,8 @@ export function setBridgeDecks<T extends BridgeLine>(
       const leading = onward.get(key(end)) ?? [];
       const lifting = (byEnd.get(key(end)) ?? []).some((b) => elevated.has(b));
       const approaches = lifting ? [] : leading.filter((l) => l.deck === undefined).map((l) => approach(l, key(l.line[0]) === key(end), heightAt));
-      // no line on: into a building, or a lifted line's dead end
       const through = (atPoint.get(key(end)) ?? []).filter((o) => !spanned(o));
+      // an end going into a building is at whatever floor, not at the ground
       const free = (indoors(end) && leading.length === 0) || (lifting && through.length === 0);
       const heights = [free ? undefined : heightAt(...end), ...approaches.map((a) => a.top)].filter((h) => h !== undefined);
       ends.set(key(end), { height: heights.length > 0 ? Math.max(...heights) : undefined, approaches });
@@ -250,7 +199,7 @@ export function setBridgeDecks<T extends BridgeLine>(
   }
   const junctions = new Map<string, number>();
   const heightOf = (k: string) => (junction(k) ? junctions.get(k) : ends.get(k)?.height);
-  for (let round = 0; round < JUNCTION_ROUNDS; round++) {
+  for (let round = 0; round < MAX_JUNCTION_ROUNDS; round++) {
     let moved = 0;
     const sums = new Map<string, { sum: number; weight: number }>();
     for (const { points, distances } of spans) {
@@ -274,7 +223,7 @@ export function setBridgeDecks<T extends BridgeLine>(
     }
   }
 
-  // the decks a span may end on: the boardwalks' points and the other bridge lines' inner points
+  // the lines whose decks a span may end on
   const hostsAt = new Map<string, T[]>();
   const host = (p: Point, l: T) => hostsAt.set(key(p), [...(hostsAt.get(key(p)) ?? []), l]);
   for (const b of boardwalks) {
@@ -297,16 +246,14 @@ export function setBridgeDecks<T extends BridgeLine>(
     for (const [on, off] of [[a, b], [b, a]] as const) {
       const h = toldAt(off);
       const decks = hostsOf(on, own).filter((l) => l.boardwalk !== true);
-      if (h !== undefined && distances[distances.length - 1] <= LANDING_M && decks.length > 0 && hostsOf(off, own).length === 0) {
+      if (h !== undefined && distances[distances.length - 1] <= MAX_LANDING_LENGTH_M && decks.length > 0 && hostsOf(off, own).length === 0) {
         stepped.set(key(on), [...(stepped.get(key(on)) ?? []), { h, by: span[0].bridge }]);
         landings.set(s, on);
       }
     }
   }
   let told = 0;
-  // the landings the decks over the ways under them raise, and how high one may: as its embankments may, down at
-  // the grade to the ground by where they first cross a way of other users, or by their ends; a junction's, one on
-  // another deck and one with no line leading on to embank stay as they are
+  // a landing may rise as high as its embankments can still come down from before a level crossing or their ends
   const raised = new Map<string, number>();
   const landingCap = (p: Point, h: number | undefined, grade: number, own: Set<T>) => {
     const end = ends.get(key(p));
@@ -326,8 +273,7 @@ export function setBridgeDecks<T extends BridgeLine>(
     });
     return caps.length > 0 ? Math.max(h, Math.min(...caps)) : h;
   };
-  // the spans on one outline with each other, and how high a landing of one may rise: no higher than the other spans'
-  // landings nearest it may (those not at its own other end)
+  // the spans on one outline (tracks side by side) rise together: a landing no higher than the others' nearest it may
   const byOutline = new Map<string, Span[]>();
   const outlinesOf = (s: Span) => new Set(s.span.flatMap(({ bridge }) => room.outline?.(bridge) ?? []));
   for (const s of spans) {
@@ -356,27 +302,23 @@ export function setBridgeDecks<T extends BridgeLine>(
     const level = on && hostedAt(on, own);
     const first = level ?? hostedAt(points[0].p, own) ?? heightOf(key(points[0].p));
     const last = level ?? hostedAt(points[points.length - 1].p, own) ?? heightOf(key(points[points.length - 1].p));
-    // the known heights along the span: its ends, and where steps come up to it; an end without one is level
-    const known: { d: number; h: number }[] = points.flatMap(({ p, owner }, i) => {
+    const toldBySteps: { d: number; h: number }[] = points.flatMap(({ p, owner }, i) => {
       const h = level === undefined ? toldAt(p, owner) : undefined;
       return h === undefined ? [] : [{ d: distances[i], h }];
     });
-    told += known.length;
-    // each line's points by their distance along the span
-    const byOwner = new Map<T, Map<number, number>>();
-    points.forEach(({ owner, index }, i) => byOwner.set(owner, (byOwner.get(owner) ?? new Map<number, number>()).set(index, distances[i])));
-    // the deck's least heights over the ways under it, by distance along the span, and how high its grade leaves
-    // the deck from them on (lift): its free ends rise to that, and the deck runs on the hull of them all
+    told += toldBySteps.length;
+    const distancesByOwner = new Map<T, Map<number, number>>();
+    points.forEach(({ owner, index }, i) => distancesByOwner.set(owner, (distancesByOwner.get(owner) ?? new Map<number, number>()).set(index, distances[i])));
     const grade = room.grade(span[0].bridge);
-    const [a0, b0] = [first ?? known[0]?.h ?? last, last ?? known[known.length - 1]?.h ?? first];
-    // as high as each landing may rise (landingCap), with the other spans on its outline
+    const [a0, b0] = [first ?? toldBySteps[0]?.h ?? last, last ?? toldBySteps[toldBySteps.length - 1]?.h ?? first];
     const [capA, capB] = [sharedCap(s, points[0].p, a0, grade), sharedCap(s, points[points.length - 1].p, b0, grade)];
     const least = span.flatMap(({ bridge }) =>
       room.least(bridge).map(({ p, h }) => {
-        const d = alongLine(bridge.line, byOwner.get(bridge) ?? new Map<number, number>(), p);
+        const d = alongLine(bridge.line, distancesByOwner.get(bridge) ?? new Map<number, number>(), p);
         return { d, h: Math.min(h, capA + grade * d, capB + grade * (total - d)) };
       }),
     );
+    // how high the grade leaves the deck from its least heights on
     const lift = (d: number) => Math.max(-Infinity, ...least.map((k) => k.h - grade * Math.abs(d - k.d)));
     const landing = (h: number | undefined, d: number, p: Point) => {
       const up = lift(d);
@@ -386,16 +328,16 @@ export function setBridgeDecks<T extends BridgeLine>(
       raised.set(key(p), Math.max(up, raised.get(key(p)) ?? -Infinity));
       return up;
     };
-    const plain = a0 === undefined || b0 === undefined ? undefined : upperHull([{ d: 0, h: a0 }, ...known, { d: total, h: b0 }]);
+    const plain = a0 === undefined || b0 === undefined ? undefined : upperHull([{ d: 0, h: a0 }, ...toldBySteps, { d: total, h: b0 }]);
     if (plain && least.some((k) => k.h > along(plain, k.d) + 1e-9)) {
       span.forEach(({ bridge }) => room.raised?.(bridge));
     }
     const a = landing(a0, 0, points[0].p);
     const b = landing(b0, total, points[points.length - 1].p);
-    const profile = a === undefined || b === undefined ? undefined : upperHull([{ d: 0, h: a }, ...known, ...least, { d: total, h: b }]);
+    const profile = a === undefined || b === undefined ? undefined : upperHull([{ d: 0, h: a }, ...toldBySteps, ...least, { d: total, h: b }]);
     const curves = profile ? crests(profile) : [];
     const base = (d: number) => (profile ? rounded(profile, curves, d) : undefined);
-    // where the crests' curves would round the deck under its least heights, it keeps them, with points there
+    // the crests' curves may round the deck under its least heights
     const lifted: number[] = [];
     if (profile && least.length > 0) {
       for (let x = 0; x <= total; x += CREST_STEP_M) {
@@ -405,7 +347,7 @@ export function setBridgeDecks<T extends BridgeLine>(
       }
     }
     for (const { bridge } of span) {
-      const at = byOwner.get(bridge) ?? new Map<number, number>();
+      const at = distancesByOwner.get(bridge) ?? new Map<number, number>();
       const height = (d: number, p: Point) => Math.max(base(d) ?? heightAt(...p) ?? 0, lift(d));
       const line: Point[] = [];
       const deck: number[] = [];
@@ -427,7 +369,6 @@ export function setBridgeDecks<T extends BridgeLine>(
       bridge.deck = deck;
     }
   };
-  // a span ending on a deck waits for it; spans ending on each other take the heights they have
   const waits = ({ span, points }: (typeof spans)[number]) => {
     const own = new Set(span.map((s) => s.bridge));
     return [points[0].p, points[points.length - 1].p].some((p) => hostsOf(p, own).some((h) => h.deck === undefined && h.boardwalk !== true));
@@ -435,11 +376,12 @@ export function setBridgeDecks<T extends BridgeLine>(
   let pending = spans;
   while (pending.length > 0) {
     const ready = pending.filter((s) => !waits(s));
+    // a span ending on a deck waits for it, but spans ending on each other would wait for ever
     const now = new Set(ready.length > 0 ? ready : pending);
     now.forEach(deckSpan);
     pending = pending.filter((s) => !now.has(s));
   }
-  // the deck at an end, which steps up to it may have told higher than the ground there
+  // steps up to an end may have told its deck higher than the ground there
   const deckEnd = (k: string) => {
     const heights = (byEnd.get(k) ?? []).flatMap((b) => (b.deck ? [key(b.line[0]) === k ? b.deck[0] : b.deck[b.deck.length - 1]] : []));
     return heights.length > 0 ? Math.max(...heights) : undefined;
@@ -457,13 +399,8 @@ export function setBridgeDecks<T extends BridgeLine>(
   return told;
 }
 
-/**
- * A boardwalk's deck: BOARDWALK_OVER_M over the ground, which it follows but over dips narrower than
- * BOARDWALK_SPAN_M (the lowest of the highest grounds of the stretches that long around each point), its line
- * getting points where the deck bends. A boardwalk with no ground under it gets none.
- */
+/** Level over dips narrower than BOARDWALK_SPAN_M */
 function setBoardwalkDeck(boardwalk: BridgeLine, heightAt: (e: number, n: number) => number | undefined): void {
-  // the ground every step along the line, its points among them
   const samples: { p: Point; d: number; point: boolean }[] = [];
   let d = 0;
   boardwalk.line.forEach((p, i) => {
@@ -482,7 +419,6 @@ function setBoardwalkDeck(boardwalk: BridgeLine, heightAt: (e: number, n: number
   if (measured.every((h) => h === undefined)) {
     return;
   }
-  // where the model has no ground, the nearest sample's
   const ground = measured.map((h, i) => {
     if (h !== undefined) {
       return h;
@@ -490,14 +426,12 @@ function setBoardwalkDeck(boardwalk: BridgeLine, heightAt: (e: number, n: number
     const nearest = measured.flatMap((m, j) => (m === undefined ? [] : [{ m, far: Math.abs(samples[j].d - samples[i].d) }])).sort((a, b) => a.far - b.far)[0];
     return nearest.m;
   });
-  // the highest ground of the stretch from a sample on (or back) BOARDWALK_SPAN_M, within the boardwalk
   const highest = (from: number, to: number) => Math.max(...ground.filter((_, j) => samples[j].d >= from - 1e-9 && samples[j].d <= to + 1e-9));
   const deck = samples.map(({ d: at }) => {
     const starts = samples.filter((s) => s.d >= at - BOARDWALK_SPAN_M - 1e-9 && s.d <= at + 1e-9).map((s) => s.d);
     const ends = samples.filter((s) => s.d >= at - 1e-9 && s.d <= at + BOARDWALK_SPAN_M + 1e-9).map((s) => s.d);
     return Math.min(...starts.map((s) => highest(s, s + BOARDWALK_SPAN_M)), ...ends.map((e) => highest(e - BOARDWALK_SPAN_M, e))) + BOARDWALK_OVER_M;
   });
-  // the line's points, and between them the samples where the deck bends away from a straight line
   const kept = new Set(samples.flatMap((s, i) => (s.point ? [i] : [])));
   const keep = (a: number, b: number) => {
     let worst = -1;
@@ -524,7 +458,7 @@ function setBoardwalkDeck(boardwalk: BridgeLine, heightAt: (e: number, n: number
   boardwalk.deck = indices.map((i) => Math.round(deck[i] * 100) / 100);
 }
 
-/** The upper hull of heights by distance: the lowest line above them all that bends one way only */
+/** The lowest line above all the heights that bends one way only */
 export function upperHull(points: { d: number; h: number }[]): { d: number; h: number }[] {
   const sorted = [...points].sort((p, q) => p.d - q.d || q.h - p.h);
   const hull: { d: number; h: number }[] = [];
@@ -532,7 +466,6 @@ export function upperHull(points: { d: number; h: number }[]): { d: number; h: n
     if (hull.length > 0 && hull[hull.length - 1].d === p.d) {
       continue;
     }
-    // drop the last point while it lies on or under the line from the one before it to p
     while (hull.length >= 2) {
       const [o, q] = [hull[hull.length - 2], hull[hull.length - 1]];
       if ((q.d - o.d) * (p.h - o.h) - (q.h - o.h) * (p.d - o.d) < 0) {
@@ -546,40 +479,37 @@ export function upperHull(points: { d: number; h: number }[]): { d: number; h: n
 }
 
 export interface Crest {
-  /** Where the curve starts and its length along the span (m), the height and grade there, and the change of grade */
   from: number;
   length: number;
-  height: number;
-  grade: number;
-  change: number;
+  startHeight: number;
+  startGrade: number;
+  gradeChange: number;
 }
 
-/** The curves rounding a profile's crests: CREST_RADIUS_M, no longer than the stretches on either side */
 export function crests(profile: { d: number; h: number }[]): Crest[] {
   const curves: Crest[] = [];
   for (let i = 1; i + 1 < profile.length; i++) {
     const [p, q, r] = [profile[i - 1], profile[i], profile[i + 1]];
     const [before, after] = [(q.h - p.h) / (q.d - p.d), (r.h - q.h) / (r.d - q.d)];
-    const change = before - after;
-    const length = Math.min(CREST_RADIUS_M * change, q.d - p.d, r.d - q.d);
-    if (change > 0 && length > 0) {
-      curves.push({ from: q.d - length / 2, length, height: q.h - (before * length) / 2, grade: before, change });
+    const gradeChange = before - after;
+    const length = Math.min(CREST_RADIUS_M * gradeChange, q.d - p.d, r.d - q.d);
+    if (gradeChange > 0 && length > 0) {
+      curves.push({ from: q.d - length / 2, length, startHeight: q.h - (before * length) / 2, startGrade: before, gradeChange });
     }
   }
   return curves;
 }
 
-/** The height d along a profile, on its crests' curves where they are */
 export function rounded(profile: { d: number; h: number }[], curves: Crest[], d: number): number {
   const curve = curves.find((c) => d >= c.from && d <= c.from + c.length);
   if (!curve) {
     return along(profile, d);
   }
   const x = d - curve.from;
-  return curve.height + curve.grade * x - (curve.change * x * x) / (2 * curve.length);
+  return curve.startHeight + curve.startGrade * x - (curve.gradeChange * x * x) / (2 * curve.length);
 }
 
-/** The distances strictly between d0 and d1, from d0 on, every CREST_STEP_M over the curves, and those of `more`, each once */
+/** The distances strictly between d0 and d1, in the order from d0 on, where a deck needs a point */
 function over(curves: Crest[], d0: number, d1: number, more: number[] = []): number[] {
   const [low, high] = [Math.min(d0, d1), Math.max(d0, d1)];
   const found: number[] = more.filter((x) => x > low + 1e-6 && x < high - 1e-6);
@@ -594,7 +524,6 @@ function over(curves: Crest[], d0: number, d1: number, more: number[] = []): num
   return found.filter((x, i) => i === 0 || Math.abs(x - found[i - 1]) > 1e-6);
 }
 
-/** The height d along a profile of points by distance, straight between them and level past its ends */
 function along(profile: { d: number; h: number }[], d: number): number {
   if (d <= profile[0].d) {
     return profile[0].h;
@@ -610,15 +539,14 @@ function along(profile: { d: number; h: number }[], d: number): number {
 
 interface Approach<T> {
   line: T;
-  /** Whether the approach is at the line's start (else its end) */
   atStart: boolean;
-  /** Meters from the bridge's end to where the ground stops rising steeply (0: it does not rise) */
+  /** From the bridge's end to where the ground stops rising steeply */
   length: number;
   /** The ground there */
   top: number | undefined;
 }
 
-/** The distance along a line (its points' distances `at`, by index) of the nearest point on it to p */
+/** How far along a line its nearest point to p is, `at` the distances of the line's points by their index */
 function alongLine(line: Point[], at: Map<number, number>, p: Point): number {
   let best = { distance: Infinity, d: 0 };
   for (let i = 0; i + 1 < line.length; i++) {
@@ -634,7 +562,6 @@ function alongLine(line: Point[], at: Map<number, number>, p: Point): number {
   return best.d;
 }
 
-/** An approach raised to a landing at `height`: as far along its line as a ramp down at `grade` takes to meet the ground */
 function embankment<T extends BridgeLine>(a: Approach<T>, height: number, grade: number, heightAt: (e: number, n: number) => number | undefined): Approach<T> {
   const points = a.atStart ? a.line.line : [...a.line.line].reverse();
   let total = 0;
@@ -658,7 +585,6 @@ function embankment<T extends BridgeLine>(a: Approach<T>, height: number, grade:
   return { ...a, length: total };
 }
 
-/** Walks a line leading on from a bridge's end up to where the ground stops rising steeply. */
 function approach<T extends BridgeLine>(line: T, atStart: boolean, heightAt: (e: number, n: number) => number | undefined): Approach<T> {
   const points = atStart ? line.line : [...line.line].reverse();
   let length = 0;
@@ -681,10 +607,8 @@ function approach<T extends BridgeLine>(line: T, atStart: boolean, heightAt: (e:
   return { line, atStart, length, top };
 }
 
-/** Gives an approach deck heights down from the bridge's end, splitting it off its line unless it is all of it. */
 function raiseApproach<T extends BridgeLine>(lines: T[], a: Approach<T>, height: number, heightAt: (e: number, n: number) => number | undefined): void {
   const points = a.atStart ? a.line.line : [...a.line.line].reverse();
-  // the approach's points: the line's up to its length, and the point at its length
   const ramp: Point[] = [points[0]];
   let travelled = 0;
   let i = 1;
@@ -717,7 +641,7 @@ function raiseApproach<T extends BridgeLine>(lines: T[], a: Approach<T>, height:
   lines.push({ ...a.line, line: a.atStart ? ramp : [...ramp].reverse(), deck: a.atStart ? deck : [...deck].reverse() });
 }
 
-/** The point d meters along a line from its start, or undefined past its end */
+/** Undefined past the line's end */
 export function pointAlong(points: Point[], d: number): Point | undefined {
   let left = d;
   for (let i = 1; i < points.length; i++) {
@@ -732,7 +656,6 @@ export function pointAlong(points: Point[], d: number): Point | undefined {
   return undefined;
 }
 
-/** The deck height at a point on (or next to) a line with deck heights: from the nearest segment. */
 export function deckAt(line: Point[], deck: number[], p: Point): number {
   let best = Infinity;
   let height = deck[0];

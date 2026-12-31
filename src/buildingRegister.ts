@@ -1,6 +1,3 @@
-// Storeys, facade and frame materials, uses and completion years from SYKE's Ryhti building register (OGC API
-// Features, one point per building, CC BY 4.0), applied to the OSM outlines the points fall in, and the uses and
-// materials to generic outlines adjoining them without points of their own.
 import { requestKey, type CacheOptions } from "./cache.ts";
 import { partOutlines } from "./buildingParts.ts";
 import { bounds, LEVEL_HEIGHT_M, truthy, type Building, type BuildingUse, type GeoBox } from "./osm.ts";
@@ -13,13 +10,13 @@ import { GENERIC_KINDS } from "./windows.ts";
 export const BUILDING_REGISTER_ATTRIBUTION = "Building register © Finnish Environment Institute SYKE, Ryhti (CC BY 4.0)";
 
 const ITEMS_URL = "https://paikkatiedot.ymparisto.fi/geoserver/ryhti_building/ogc/features/v1/collections/avoimet_rakennukset/items";
-/** Features asked for a page; the server gives up to this many */
+/** The most the server gives */
 const PAGE_SIZE = 10000;
 const MAX_PAGES = 10;
 
 /**
- * julkisivumateriaali: facade materials. "Lasi" (glass) is left out as unreliable (later permits for glazed
- * parts seem to overwrite the material); "Muu" (other) says nothing.
+ * julkisivumateriaali. "Lasi" (glass) is left out as unreliable: later permits for glazed parts seem to overwrite the
+ * material. "Muu" (other) says nothing
  */
 const FACADES: Record<string, string> = {
   Betoni: "concrete",
@@ -29,7 +26,7 @@ const FACADES: Record<string, string> = {
   Puu: "wood",
 };
 
-/** kantavien_rakenteiden_rakennusaine: the load-bearing frame's material; "Muu" (other) says nothing */
+/** kantavien_rakenteiden_rakennusaine: the load-bearing frame's material */
 const FRAMES: Record<string, string> = {
   Betoni: "concrete",
   Tiili: "brick",
@@ -37,7 +34,6 @@ const FRAMES: Record<string, string> = {
   Puu: "wood",
 };
 
-/** paaasiallinen_kayttotarkoitus: the register's main use classes */
 const USES: Record<string, BuildingUse> = {
   Pientalo: "house",
   "Vapaa-ajan asuinrakennus": "holiday",
@@ -54,27 +50,22 @@ export interface RegisterBuilding {
   latitude: number;
   longitude: number;
   floors?: number;
-  /** kokonaisala: the floor area of all its storeys (m²) */
+  /** The floor area of all its storeys (m²) */
   area?: number;
-  /** brick | concrete | wood | metal | stone */
   facade?: string;
-  /** The load-bearing frame's material: brick | concrete | steel | wood */
   frame?: string;
   use?: BuildingUse;
-  /** The year of the completion date */
   year?: number;
 }
 
-/** Placeholder completion dates that stand for an unknown one */
+/** The register's placeholders for an unknown completion date */
 const UNKNOWN_DATES = new Set(["1904-02-29", "1900-01-01"]);
-/** Completion years before this are errors */
-const FIRST_YEAR = 1700;
+const FIRST_CREDIBLE_YEAR = 1700;
 
-/** Reads the standing buildings of a GeoJSON page of the register. */
 export function parseBuildingRegister(response: unknown): RegisterBuilding[] {
   const result: RegisterBuilding[] = [];
   for (const { properties, longitude, latitude } of pointFeatures(response)) {
-    // "Purettu ..." (demolished); some demolished ones have only the date
+    // some demolished ("Purettu ...") buildings have only the date
     const inUse = optionalString(field(properties, "kaytossaolo"));
     if (optionalString(field(properties, "purkamispaivamaara")) !== undefined || inUse?.startsWith("Purettu")) {
       continue;
@@ -97,17 +88,15 @@ export function parseBuildingRegister(response: unknown): RegisterBuilding[] {
   return result;
 }
 
-/** The year of a date such as "1965-05-01Z", unless the date stands for an unknown one */
 function completionYear(date: string | undefined): number | undefined {
   const match = date?.match(/^(\d{4})-\d\d-\d\d/);
   if (!match || UNKNOWN_DATES.has(match[0])) {
     return undefined;
   }
   const year = Number(match[1]);
-  return year >= FIRST_YEAR ? year : undefined;
+  return year >= FIRST_CREDIBLE_YEAR ? year : undefined;
 }
 
-/** Fetches the register's buildings in a box a page at a time, caching each page by its request. */
 export async function fetchBuildingRegister(box: GeoBox, options: CacheOptions): Promise<{ buildings: RegisterBuilding[]; cached: boolean }> {
   const query = new URLSearchParams({
     f: "application/geo+json",
@@ -148,60 +137,42 @@ function nextPage(page: unknown): string | undefined {
   return undefined;
 }
 
+/** Counts of OSM buildings, but unmatched of the register's */
 export interface RegisterMatch {
-  /** OSM buildings with register buildings inside */
   matched: number;
-  /** Buildings whose estimated height the register replaced */
   heights: number;
-  /** Buildings that got a wall material from the register */
   materials: number;
-  /** Buildings that got a frame material from the register */
   frames: number;
-  /** Buildings whose guessed pitched roof got the storeys the register's count leaves out (see UNCOUNTED_MAX_SHARE) */
+  /** Those with uncounted storeys in a guessed pitched roof */
   attics: number;
-  /** Buildings without a pitched roof that got them as storeys */
+  /** Those with uncounted storeys in the walls */
   uncounted: number;
-  /** Register buildings inside no OSM outline */
   unmatched: number;
-  /** OSM buildings whose register buildings are mostly elsewhere, their storeys not taken */
+  /** Those whose register building is mostly elsewhere */
   elsewhere: number;
-  /** OSM buildings whose register building is another wing's (see WING_YEAR_SLACK), its materials not taken */
+  /** Those whose register building is another wing's */
   wings: number;
-  /** Generic outlines without a register building that took after one they share a wall with (takeAfterAdjoining) */
   adjoined: number;
 }
 
 /**
- * A register building spanning the outlines adjoining its own, with more floor area than its own holds on its
- * storeys, and completed more than this many years outside those its outline's start_date allows, is another of
- * them, such as a later wing whose point fell in the old one: its facade and frame are not taken.
+ * A later wing's point may fall in the old one's outline: a register building completed further outside the years the
+ * outline's start_date allows, with more floor area than it holds, is an adjoining outline's
  */
 const WING_YEAR_SLACK = 5;
 
-/**
- * A register building with this many times the floor area its outline holds on its storeys (and the outlines
- * adjoining it without one of their own, which it may span) is mostly elsewhere: a car park under the ground
- * whose point is in its entrance's kiosk. Its storeys are not the outline's.
- */
+/** With more floor area on its storeys it is a car park under the ground, say, whose point is in its entrance's kiosk */
 const ELSEWHERE_SHARE = 8;
 
 /**
- * A register building with more floor area than its storeys hold on its outline has storeys its count leaves out,
- * above the ground as measured roof tops show (an attic, a storey and a half): from half a storey more, up to
- * UNCOUNTED_MAX_SHARE times what its storeys hold (beyond that the area is elsewhere and the count right). A
- * guessed pitched roof gets them in it, at most MAX_ATTIC_LEVELS; a building without one gets them as storeys.
+ * The register's count leaves out an attic or a half storey, which its floor area tells; but an area many times what
+ * the storeys hold is elsewhere, and the count right
  */
 const UNCOUNTED_MIN_LEVELS = 0.5;
 const UNCOUNTED_MAX_SHARE = 3;
 const MAX_ATTIC_LEVELS = 1;
 
-/**
- * Gives OSM buildings the storeys, facades, frames, uses and years of the register buildings inside them (most
- * storeys, most common facade, frame and use, earliest year); a part in an outline gets nothing, its outline does.
- * OSM values and heights guessed by type are kept, and storeys of register buildings mostly elsewhere (see
- * ELSEWHERE_SHARE) are not taken; generic outlines with none take after one adjoining them (takeAfterAdjoining).
- * toPoint maps a register building to map meters.
- */
+/** OSM's values stay, and so do heights guessed by type */
 export function applyRegister(buildings: Building[], register: RegisterBuilding[], toPoint: (r: RegisterBuilding) => Point): RegisterMatch {
   const inside = new Map<Building, RegisterBuilding[]>();
   let unmatched = 0;
@@ -307,10 +278,7 @@ function outlinesByPoint(outlines: Building[]): Map<string, Building[]> {
   return byPoint;
 }
 
-/**
- * The floor area of an outline and of those adjoining it (sharing a point), and so on, that have no register
- * building of their own (hasOwn): one register building may stand for several outlines, such as a row of houses.
- */
+/** One register building may stand for several adjoining outlines, such as a row of houses */
 function adjoiningArea(byPoint: Map<string, Building[]>, hasOwn: (b: Building) => boolean): (b: Building) => number {
   return (start) => {
     const group = new Set([start]);
@@ -329,15 +297,10 @@ function adjoiningArea(byPoint: Map<string, Building[]>, hasOwn: (b: Building) =
   };
 }
 
-/** An adjoining outline smaller than this (m²) is a porch, a shed or a bin store rather than rooms of the building */
+/** A smaller one is a porch, a shed or a bin store rather than rooms of the building */
 const MIN_ROOMS_M2 = 40;
 
-/**
- * An outline of a generic kind without a register building of its own (hasOwn) takes the use, facade and frame of
- * the one with a register building it shares the longest wall with, as one register building may stand for several
- * outlines (adjoiningArea), such as a stairwell between two wings; one smaller than MIN_ROOMS_M2 takes no use.
- * Special buildings and open structures take nothing. Returns how many took something.
- */
+/** For outlines without a register building of their own, such as a stairwell between two wings. Returns how many took something */
 function takeAfterAdjoining(outlines: Building[], byPoint: Map<string, Building[]>, hasOwn: (b: Building) => boolean): number {
   let count = 0;
   for (const b of outlines) {
@@ -369,7 +332,6 @@ function takeAfterAdjoining(outlines: Building[], byPoint: Map<string, Building[
   return count;
 }
 
-/** Of the outlines that may lend (lends), the one b shares the longest wall with: b's edges between points of both */
 function longestSharedWall(b: Building, byPoint: Map<string, Building[]>, lends: (other: Building) => boolean): Building | undefined {
   const ring = b.polygon.outer;
   const walls = new Map<Building, number>();
@@ -393,7 +355,6 @@ function longestSharedWall(b: Building, byPoint: Map<string, Building[]>, lends:
   return longest;
 }
 
-/** An outline's area without its holes */
 function floorArea(b: Building): number {
   return Math.abs(ringArea(b.polygon.outer)) - b.polygon.holes.reduce((sum, h) => sum + Math.abs(ringArea(h)), 0);
 }

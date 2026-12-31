@@ -1,6 +1,3 @@
-// Roof colours from the National Land Survey's colour orthophoto (WCS, uncompressed GeoTIFF in
-// ETRS-TM35FIN, CC BY 4.0): the median of the pixels inside each outline. Only colours are cached, a file per
-// square of the photo, so maps of different places keep theirs.
 import { createHash } from "node:crypto";
 import type { CacheOptions } from "./cache.ts";
 import { distanceToRing, pointInPolygon, pushTo, type Point, type Polygon } from "./geometry.ts";
@@ -12,35 +9,33 @@ export const ORTHO_ATTRIBUTION = "Orthophoto © Maanmittauslaitos (CC BY 4.0)";
 const WCS_URL = "https://avoin-karttakuva.maanmittauslaitos.fi/ortokuvat-ja-korkeusmallit/wcs/v2";
 const COVERAGE = "ortokuva_vari";
 const PIXEL_SIZE_M = 0.5;
-/** WCS limit: 4000 pixels a side */
+/** The WCS gives at most 4000 pixels a side */
 const MAX_SIDE_M = 4000 * PIXEL_SIZE_M;
-/** Roofs are fetched by the square their centre is in, with this margin for roofs crossing its edges */
+/** For roofs crossing the edges of the square their centre is in */
 const SQUARE_MARGIN_M = 100;
 const SQUARE_M = MAX_SIDE_M - 2 * SQUARE_MARGIN_M;
-/** Pixels this close to the outline are left out (eaves, leaning walls, misalignment) */
+/** Nearer pixels may be the eaves', a leaning wall's, or off a misaligned outline */
 const EDGE_MARGIN_M = 1;
-/** Fewer pixels than this is no colour */
 const MIN_PIXELS = 4;
-/** Followed by the square, "<e>_<n>.json" */
 const CACHE_PREFIX = "mml-roof-colours-";
-/** Every outline's colour in one file, as an earlier version kept them: read so they are not fetched again */
+/** An earlier version's file: read so that its colours are not fetched again */
 const LEGACY_CACHE_KEY = "mml-roof-colours.json";
-/** Bump when the colour computation changes, so cached colours are computed again */
+/** Bump when the colours' computation changes */
 const CACHE_VERSION = 1;
 
-/** An image in ETRS-TM35FIN: RGB bytes, rows from the north */
+/** In ETRS-TM35FIN */
 export interface Raster {
-  /** Easting of the west edge */
   west: number;
-  /** Northing of the north edge */
   north: number;
+  /** In meters, but the width and the height in pixels */
   pixelSize: number;
   width: number;
   height: number;
+  /** Rows from the north */
   rgb: Uint8Array;
 }
 
-/** Reads an uncompressed 8-bit RGB TIFF (as the WCS sends them): width, height and the pixels */
+/** Only the kind the WCS sends: uncompressed, 8 bits a channel */
 export function parseTiff(bytes: Uint8Array): { width: number; height: number; rgb: Uint8Array } {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const order = String.fromCharCode(bytes[0], bytes[1]);
@@ -50,14 +45,14 @@ export function parseTiff(bytes: Uint8Array): { width: number; height: number; r
   const le = order === "II";
   const u16 = (offset: number) => view.getUint16(offset, le);
   const u32 = (offset: number) => view.getUint32(offset, le);
-  // tag -> its values (SHORT or LONG)
   const tags = new Map<number, number[]>();
   const ifd = u32(4);
+  const [SHORT, LONG] = [3, 4];
   for (let i = 0; i < u16(ifd); i++) {
     const entry = ifd + 2 + i * 12;
     const type = u16(entry + 2);
     const count = u32(entry + 4);
-    const size = type === 3 ? 2 : type === 4 ? 4 : 0;
+    const size = type === SHORT ? 2 : type === LONG ? 4 : 0;
     if (size === 0) {
       continue;
     }
@@ -89,7 +84,7 @@ export function parseTiff(bytes: Uint8Array): { width: number; height: number; r
   return { width, height, rgb };
 }
 
-/** The haze in a raster: each channel's value at its darkest 0.1 %, which would be black without it. */
+/** The haze: each channel's darkest pixels, but for a few, would be black without it */
 export function darkPoint(raster: Raster): [number, number, number] {
   const pixels = raster.width * raster.height;
   const channelDark = (channel: number) => {
@@ -109,10 +104,7 @@ export function darkPoint(raster: Raster): [number, number, number] {
   return [channelDark(0), channelDark(1), channelDark(2)];
 }
 
-/**
- * The roof colour ("#rrggbb") over a TM35FIN outline, or undefined: the median of the pixels inside,
- * without the edges and the darkest third (shadows), with the haze taken out.
- */
+/** "#rrggbb", the haze (dark) taken out. The darkest third of the pixels is left out as shadows */
 export function roofColour(raster: Raster, outline: Polygon, dark: [number, number, number]): string | undefined {
   const xs = outline.outer.map(([e]) => (e - raster.west) / raster.pixelSize);
   const ys = outline.outer.map(([, n]) => (raster.north - n) / raster.pixelSize);
@@ -153,7 +145,7 @@ export function roofColour(raster: Raster, outline: Polygon, dark: [number, numb
   );
 }
 
-/** Fetches the orthophoto for a TM35FIN box (snapped out to whole pixels), each of its pixels the mean of `coarser` a side. */
+/** Each pixel is the mean of `coarser` of the photo's a side */
 export async function fetchOrtho(box: TmBox, apiKey: string, coarser = 1): Promise<Raster> {
   const minE = Math.floor(box.minE / PIXEL_SIZE_M) * PIXEL_SIZE_M;
   const minN = Math.floor(box.minN / PIXEL_SIZE_M) * PIXEL_SIZE_M;
@@ -180,15 +172,15 @@ export async function fetchOrtho(box: TmBox, apiKey: string, coarser = 1): Promi
 }
 
 export interface RoofColourResult {
-  /** Colour by the index of the outline; missing when the photo had none for it */
+  /** By the index of the outline; one the photo has no colour for is missing */
   colours: Map<number, string>;
-  /** Outlines whose colour came from the cache */
+  /** Of outlines */
   cached: number;
-  /** Orthophoto squares fetched */
+  /** Of squares */
   fetched: number;
 }
 
-/** Roof colours of TM35FIN outlines, cached by outline shape, else fetched a square at a time. */
+/** The outlines in TM35FIN */
 export async function fetchRoofColours(
   outlines: Polygon[],
   options: CacheOptions & { apiKey: string; log?: (message: string) => void },
@@ -240,7 +232,7 @@ export async function fetchRoofColours(
         result.colours.set(index, colour);
       }
     }
-    // after every square, so an interrupted import does not fetch it again; outlines of other maps are kept
+    // after every square, so that one is not fetched again if interrupted; other maps' outlines in it are kept
     if (changed) {
       await options.cache.put(cacheKey, JSON.stringify({ version: CACHE_VERSION, colours: Object.fromEntries(known) }));
     }
@@ -248,7 +240,6 @@ export async function fetchRoofColours(
   return result;
 }
 
-/** The colours cached under the key, by outline; none with `refresh` or of another version */
 async function readColours(key: string, options: CacheOptions): Promise<Map<string, string>> {
   const known = new Map<string, string>();
   const text = options.refresh ? undefined : await options.cache.get(key);
@@ -266,13 +257,12 @@ async function readColours(key: string, options: CacheOptions): Promise<Map<stri
   return known;
 }
 
-/** The cache's key of an outline: a hash of its shape */
+/** In the cache's files: a changed key loses what they hold */
 export function outlineKey(outline: Polygon): string {
   const text = [outline.outer, ...outline.holes].map((ring) => ring.map(([e, n]) => `${e.toFixed(1)} ${n.toFixed(1)}`).join(",")).join(";");
   return createHash("sha256").update(text).digest("hex").slice(0, 20);
 }
 
-/** A ring's box in the projection's meters */
 export function ringBox(ring: Point[]): TmBox {
   const es = ring.map(([e]) => e);
   const ns = ring.map(([, n]) => n);

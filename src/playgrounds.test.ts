@@ -25,7 +25,6 @@ test("nodes, lines and outlines of playground equipment, with their tags; playgr
     { type: "node", id: 1, ...latLon([10, 20]), tags: { playground: "Swing", capacity: "4", baby: "yes", material: "Metal", colour: " #3c3e40 " } },
     { type: "node", id: 2, ...latLon([0, 0]), tags: { playground: "no" } },
     { type: "way", id: 3, tags: { playground: "slide" }, geometry: [latLon([0, 0]), latLon([0, 3])] },
-    // a sandpit 4 m east-west and 2 m north-south, drawn clockwise
     { type: "way", id: 4, tags: { playground: "sandpit", "playground:theme": "Ship" }, geometry: [latLon([20, 10]), latLon([20, 12]), latLon([24, 12]), latLon([24, 10]), latLon([20, 10])] },
   ];
   const parsed = parsePlayEquipment(elements, ORIGIN);
@@ -41,13 +40,12 @@ test("nodes, lines and outlines of playground equipment, with their tags; playgr
   assert.equal(parsed[1].colour, undefined);
   const sandpit = parsed[2];
   assert.equal(sandpit.theme, "ship");
-  // counter-clockwise
-  assert.deepEqual(defined(sandpit.outline).map(([e, n]) => [round(e), round(n)]), [[24, 10], [24, 12], [20, 12], [20, 10]]);
+  const counterClockwise = [[24, 10], [24, 12], [20, 12], [20, 10]];
+  assert.deepEqual(defined(sandpit.outline).map(([e, n]) => [round(e), round(n)]), counterClockwise);
 });
 
 test("a swing lines up with the next swing in its row, other nodes with their playground's nearest long edge", () => {
-  // a playground 30 m east-west and 20 m north-south, with a short notch in its north-east corner
-  const playground: Polygon = { outer: [[0, 0], [30, 0], [30, 19], [29, 20], [0, 20]], holes: [] };
+  const withShortCornerEdge: Polygon = { outer: [[0, 0], [30, 0], [30, 19], [29, 20], [0, 20]], holes: [] };
   const equipment = [
     piece("swing", [5, 15]),
     piece("swing", [8, 11]),
@@ -57,10 +55,9 @@ test("a swing lines up with the next swing in its row, other nodes with their pl
     piece("sandpit", [50, 50]),
     piece("climbingframe", [10, 10], { along: 30, length: 4, width: 3 }),
   ];
-  const placed = placePlayEquipment(equipment, [playground]);
+  const placed = placePlayEquipment(equipment, [withShortCornerEdge]);
   assert.deepEqual([placed.merged, placed.rows, placed.edges], [0, 2, 3]);
-  // the first two swings 5 m apart make a row (to the south-east, 127 degrees); the third, alone, takes the south edge
-  // the slide by the east edge runs along it, the springy by the short corner edge takes the north edge
+  // the third swing, alone, takes the south edge, and the springy by the short corner edge the north one
   assert.deepEqual(
     placed.equipment.map((p) => [p.kind, round(p.along)]),
     [["climbingframe", 30], ["swing", 126.9], ["swing", 126.9], ["swing", 0], ["slide", 90], ["springy", 0], ["sandpit", undefined]],

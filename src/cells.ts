@@ -1,8 +1,7 @@
-// Fills shapes into square grids of cells, row by row: size × size cells, a cell a unit wide; and reads those of
-// a tile's ground outside its areas. Without openGround.ts, for a page that draws tiles.
+// Apart from openGround.ts, so that a web page can load it without the modules of Node that one needs. The grids are
+// size × size cells, row by row, a cell one unit wide.
 import { triangulate, type Point, type Polygon } from "./geometry.ts";
 
-/** Sets the cells whose centre is in the triangle. */
 function fillTriangle(cells: Uint8Array, size: number, value: number, a: Point, b: Point, c: Point): void {
   const area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
   if (Math.abs(area) < 1e-12) {
@@ -26,12 +25,11 @@ function fillTriangle(cells: Uint8Array, size: number, value: number, a: Point, 
   }
 }
 
-/** Sets the cells whose centre is within half of the segment. */
-export function fillSegment(cells: Uint8Array, size: number, value: number, a: Point, b: Point, half: number): void {
-  const x0 = Math.max(0, Math.floor(Math.min(a[0], b[0]) - half));
-  const x1 = Math.min(size - 1, Math.ceil(Math.max(a[0], b[0]) + half));
-  const y0 = Math.max(0, Math.floor(Math.min(a[1], b[1]) - half));
-  const y1 = Math.min(size - 1, Math.ceil(Math.max(a[1], b[1]) + half));
+export function fillSegment(cells: Uint8Array, size: number, value: number, a: Point, b: Point, halfWidth: number): void {
+  const x0 = Math.max(0, Math.floor(Math.min(a[0], b[0]) - halfWidth));
+  const x1 = Math.min(size - 1, Math.ceil(Math.max(a[0], b[0]) + halfWidth));
+  const y0 = Math.max(0, Math.floor(Math.min(a[1], b[1]) - halfWidth));
+  const y1 = Math.min(size - 1, Math.ceil(Math.max(a[1], b[1]) + halfWidth));
   const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
   const lengthSq = dx * dx + dy * dy;
   for (let y = y0; y <= y1; y++) {
@@ -40,14 +38,13 @@ export function fillSegment(cells: Uint8Array, size: number, value: number, a: P
       const px = x + 0.5;
       const t = lengthSq > 0 ? Math.min(1, Math.max(0, ((px - a[0]) * dx + (py - a[1]) * dy) / lengthSq)) : 0;
       const [ex, ey] = [a[0] + dx * t - px, a[1] + dy * t - py];
-      if (ex * ex + ey * ey <= half * half) {
+      if (ex * ex + ey * ey <= halfWidth * halfWidth) {
         cells[y * size + x] = value;
       }
     }
   }
 }
 
-/** Sets the cells whose centre is in the polygon, its points turned to cells by toCell. */
 export function fillPolygon(cells: Uint8Array, size: number, value: number, polygon: Polygon, toCell: (p: Point) => Point): void {
   const points = [polygon.outer, ...polygon.holes].flat().map(toCell);
   const triangles = triangulate(polygon);
@@ -56,7 +53,7 @@ export function fillPolygon(cells: Uint8Array, size: number, value: number, poly
   }
 }
 
-/** The ground outside the tile's areas; what it says of the ground inside them and under buildings and ways is nothing */
+/** Tells of the ground outside the tile's areas: what it has inside them and under buildings and ways means nothing */
 export interface OpenGround {
   /** Cells along each side of the tile */
   size: number;
@@ -67,7 +64,7 @@ export interface OpenGround {
   runs: number[];
 }
 
-/** Whether each cell is growing (1) or hard (0), in the runs' order */
+/** 1 for growing, 0 for hard, in the runs' order */
 export function growingCells({ size, runs }: OpenGround): Uint8Array {
   const cells = new Uint8Array(size * size);
   let at = 0;

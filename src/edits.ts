@@ -1,6 +1,5 @@
-// Local edits of OpenStreetMap's data not uploaded (yet), in OSM XML as an editor such as JOSM saves them: the
-// elements changed have action="modify" or action="delete", new ones a negative id. Applied to the data fetched from
-// Overpass before anything is built from it, they show in the map before they are in OpenStreetMap.
+// OSM XML as an editor such as JOSM saves edits not uploaded: changed elements have action="modify" or "delete", new
+// ones a negative id.
 import type { OsmElement, RelationMember } from "./osm.ts";
 import { readText, type TextSource } from "./text.ts";
 
@@ -74,9 +73,8 @@ function actionOf(element: XmlElement, id: number): EditAction | undefined {
 }
 
 /**
- * The edits in an OSM XML file: its elements with an action and its new ones (negative ids), but untagged nodes,
- * which are vertices of ways: a way whose node was moved is edited, as its geometry changes, in the relations it is a
- * member of too. A relation's edit changes its tags or leaves it out; a new relation is an error, and so is a new way without all its nodes.
+ * An untagged node is a vertex, whose ways are edited in its place. A relation's edit changes only its tags, or deletes
+ * it; a new relation throws, and so does a new way without all its nodes.
  */
 export function parseOsmEdits(xml: string): OsmEdit[] {
   const edits: OsmEdit[] = [];
@@ -97,7 +95,6 @@ export function parseOsmEdits(xml: string): OsmEdit[] {
     if (action !== undefined && action !== "delete") {
       moved.add(String(id));
     }
-    // an untagged node is a way's vertex, whose ways carry its change
     if (action !== undefined && (action === "delete" || Object.keys(node.tags).length > 0)) {
       edits.push({ action, element: { type: "node", id, tags: node.tags, ...(placed && { lat, lon }) } });
     }
@@ -124,7 +121,6 @@ export function parseOsmEdits(xml: string): OsmEdit[] {
     if (action === "create") {
       throw new Error(`relation ${id}: new relations are not supported`);
     }
-    // a relation's members are kept: only its tags change
     if (action !== undefined) {
       edits.push({ action, element: { type: "relation", id, tags: relation.tags } });
     }
@@ -139,10 +135,8 @@ function centre(geometry: { lat: number; lon: number }[]): { lat: number; lon: n
 }
 
 /**
- * The elements with the edits applied: a modified element takes the edit's tags (and its position or geometry,
- * when the edit has one), a deleted one is left out, and with `addNew` the new ones are added, and so are the nodes the
- * edits tag that the data lacks (a way's vertex, untagged before, is in no response of tagged nodes). A response of
- * centres keeps them, moved with the geometry.
+ * `addNew` adds the new elements, and the nodes the edits tag that the data lacks: a way's vertex, untagged before, is
+ * in no response of tagged nodes. A response of centres keeps them, moved with the geometry.
  */
 export function applyOsmEdits(elements: OsmElement[], edits: OsmEdit[], addNew: boolean): AppliedEdits {
   const key = (e: OsmElement) => `${e.type}/${e.id}`;
@@ -185,7 +179,6 @@ export function applyOsmEdits(elements: OsmElement[], edits: OsmEdit[], addNew: 
   return { elements: result, missing: changes.size - found.size };
 }
 
-/** A relation's members, the ways among them that the edits move with their geometries */
 function movedMembers(members: RelationMember[], changes: Map<string, OsmEdit>): RelationMember[] {
   return members.map((member) => {
     const edit = member.type === "way" && member.ref !== undefined ? changes.get(`way/${member.ref}`) : undefined;
@@ -194,25 +187,22 @@ function movedMembers(members: RelationMember[], changes: Map<string, OsmEdit>):
   });
 }
 
-/** Each file numbers its new elements from -1: in readOsmEdits, the files' are kept apart by this much */
+/** Each file numbers its new elements from -1: this keeps several files' apart */
 export const EDIT_FILE_ID_SPAN = 1_000_000;
 
-/** A file's edits with its new elements (negative ids) numbered as the file at `index` among several */
-export function numberEdits(edits: OsmEdit[], index: number): OsmEdit[] {
-  return edits.map((edit) => (edit.element.id < 0 ? { ...edit, element: { ...edit.element, id: edit.element.id - index * EDIT_FILE_ID_SPAN } } : edit));
+export function numberEdits(edits: OsmEdit[], fileIndex: number): OsmEdit[] {
+  return edits.map((edit) => (edit.element.id < 0 ? { ...edit, element: { ...edit.element, id: edit.element.id - fileIndex * EDIT_FILE_ID_SPAN } } : edit));
 }
 
-/** Whether a new element's id, as numberEdits numbers them, is of the file at `index` */
-export function isEditOfFile(id: number, index: number): boolean {
-  return id < -index * EDIT_FILE_ID_SPAN && id >= -(index + 1) * EDIT_FILE_ID_SPAN;
+export function isEditOfFile(id: number, fileIndex: number): boolean {
+  return id < -fileIndex * EDIT_FILE_ID_SPAN && id >= -(fileIndex + 1) * EDIT_FILE_ID_SPAN;
 }
 
-/** The edits of several OSM XML files, texts or streams, in their order, each one's new elements apart */
 export async function readOsmEdits(sources: Iterable<TextSource> | AsyncIterable<TextSource>): Promise<OsmEdit[]> {
   const edits: OsmEdit[] = [];
-  let index = 0;
+  let fileIndex = 0;
   for await (const source of sources) {
-    edits.push(...numberEdits(parseOsmEdits(await readText(source)), index++));
+    edits.push(...numberEdits(parseOsmEdits(await readText(source)), fileIndex++));
   }
   return edits;
 }

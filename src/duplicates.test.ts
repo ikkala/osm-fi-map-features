@@ -1,6 +1,3 @@
-// The code's repeated stretches stay under the threshold of .jscpd.json (jscpd, a copy-paste detector; the tests left
-// out), so that a change adds no copies of what is there already. Lower the threshold when a change takes copies out;
-// raise it only on purpose. To see the copies: npx jscpd --reporters console.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";

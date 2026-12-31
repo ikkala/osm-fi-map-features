@@ -4,7 +4,6 @@ import { elevationAt, mergeGrids, parseAsciiGrid, sampleElevation, toTm35fin } f
 import { LocalProjection } from "./projection.ts";
 import { latticeProjection, tileHeights } from "./tiles.ts";
 
-// 3 x 2 cells of 2 m: rows from the north
 const GRID = `ncols        3
 nrows        2
 xllcorner    1000.0
@@ -22,23 +21,19 @@ test("parseAsciiGrid reads the header and the rows", () => {
   assert.throws(() => parseAsciiGrid("<ExceptionReport/>"), /not an ASCII grid/);
 });
 
-test("sampleElevation interpolates between cell centres", () => {
+test("sampleElevation interpolates between cell centres, the edge cells' in the outer half cell, none off the grid or by a missing cell", () => {
   const grid = parseAsciiGrid(GRID);
-  // centre of the north-west cell, and halfway to its east and south neighbours
   assert.equal(sampleElevation(grid, 1001, 5003), 10);
   assert.equal(sampleElevation(grid, 1002, 5003), 11);
   assert.equal(sampleElevation(grid, 1001, 5002), 15);
   assert.equal(sampleElevation(grid, 1002, 5002), 16);
-  // the outer half cell uses the edge cells
   assert.equal(sampleElevation(grid, 1000.2, 5003.8), 10);
-  // off the grid, or next to a no-data cell
   assert.equal(sampleElevation(grid, 999, 5003), undefined);
   assert.equal(sampleElevation(grid, 1005, 5001), undefined);
 });
 
 test("toTm35fin puts the central meridian at 500 000 m and Tampere where it belongs", () => {
   assert.ok(Math.abs(toTm35fin({ latitude: 62, longitude: 27 })[0] - 500_000) < 1e-6);
-  // Tampere's central square is at about E 327 500, N 6 822 500
   const [e, n] = toTm35fin({ latitude: 61.4978, longitude: 23.761 });
   assert.ok(Math.abs(e - 327_500) < 1000, `E ${e}`);
   assert.ok(Math.abs(n - 6_822_500) < 1000, `N ${n}`);
@@ -48,8 +43,8 @@ test("tileHeights samples the tile grid from the south-west and fills gaps with 
   const { heights, missing } = tileHeights({ x: 1, y: -1 }, 10, 5, (e, n) => (e === 20 && n === 0 ? undefined : e + n / 10));
   assert.equal(heights.count, 3);
   assert.equal(missing, 1);
-  // first row: n = -10, e = 10, 15, 20 -> 9, 14, 19 m -> decimeters
-  assert.deepEqual(heights.values.slice(0, 3), [90, 140, 190]);
+  const southRowDm = [90, 140, 190];
+  assert.deepEqual(heights.values.slice(0, 3), southRowDm);
   const average = (9 + 14 + 19 + 9.5 + 14.5 + 19.5 + 10 + 15) / 8;
   assert.equal(heights.values[8], Math.round(average * 10));
 });
@@ -81,7 +76,6 @@ test("latticeProjection keeps to TM35FIN within a millimetre over a tile in Tamp
 });
 
 test("mergeGrids puts the pieces of a large area where their corners say, leaving gaps empty", () => {
-  // two 2 x 1 pieces side by side, and the box one row taller than they are
   const west = parseAsciiGrid("ncols 2\nnrows 1\nxllcorner 1000\nyllcorner 5002\ncellsize 2\nNODATA_value -9999\n1 -9999\n");
   const east = parseAsciiGrid("ncols 2\nnrows 1\nxllcorner 1004\nyllcorner 5002\ncellsize 2\n3 4\n");
   const grid = mergeGrids({ minE: 1000, minN: 5000, maxE: 1008, maxN: 5004 }, 2, [west, east]);
@@ -92,17 +86,15 @@ test("mergeGrids puts the pieces of a large area where their corners say, leavin
 });
 
 test("elevationAt takes a point between two pieces' grids from the one with cells all around it", () => {
-  // the height is the easting of the cell's centre; the grids overlap by two cells
   const west = parseAsciiGrid("ncols 4\nnrows 2\nxllcorner 1000\nyllcorner 5000\ncellsize 2\n1001 1003 1005 1007\n1001 1003 1005 1007\n");
   const east = parseAsciiGrid("ncols 4\nnrows 2\nxllcorner 1004\nyllcorner 5000\ncellsize 2\n1005 1007 1009 1011\n1005 1007 1009 1011\n");
   const at = elevationAt([west, east]);
   assert.equal(at(1002, 5002), 1002);
-  // in the west grid's outer half cell, where its edge cells would give 1007
+  // the west grid's edge cells would give 1007
   assert.equal(at(1007.5, 5002), 1007.5);
   assert.equal(at(1010, 5002), 1010);
-  // after a point in the east grid, a point in the west one's outer half cell still comes from the east one
+  // again, now that the grid of the last point is the east one
   assert.equal(at(1007.5, 5002), 1007.5);
-  // only in the east grid's outer half cell, and off both
   assert.equal(at(1011.8, 5002), 1011);
   assert.equal(at(1013, 5002), undefined);
   assert.equal(elevationAt([west])(1007.5, 5002), 1007);

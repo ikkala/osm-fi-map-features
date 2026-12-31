@@ -1,6 +1,4 @@
-// People walking and cycling per average day at each point of a way, estimated as
-// kind × (base + scale × draw), where draw is the nearby businesses and doors weighed by distance.
-// Counts, where a user has them, can pull the estimate towards them (flows.ts).
+// People walking and cycling per average day at each point of a way
 import { FINNISH_DEFAULTS_MEASURED_IN_TAMPERE } from "./measuredDefaults.ts";
 import { distanceToSegment, nearestOnSegment, pushTo, type Point } from "./geometry.ts";
 import { type Building, type Road } from "./osm.ts";
@@ -9,7 +7,7 @@ import { inTunnel } from "./profile.ts";
 
 export type Mode = "walking" | "cycling";
 
-/** How many walk on a way of a kind compared with a footway in the same surroundings; other kinds: none */
+/** Compared with a footway in the same surroundings */
 const WALKING_FACTORS: Record<string, number> = {
   pedestrian: 1.6,
   living_street: 1.0,
@@ -28,9 +26,9 @@ const WALKING_FACTORS: Record<string, number> = {
   unclassified: 0.6,
   service: 0.3,
 };
-/** A cycleway without foot=designated, yes or permissive is mostly for bicycles: this many walk on it */
+/** A cycleway that no foot=* opens to walkers */
 const CYCLEWAY_ONLY_WALKING = 0.3;
-/** How many cycle on a way of a kind compared with a cycleway in the same surroundings; other kinds: none */
+/** Compared with a cycleway in the same surroundings */
 const CYCLING_FACTORS: Record<string, number> = {
   cycleway: 1.0,
   // in Finland only children may cycle on an unshared footway
@@ -47,48 +45,37 @@ const CYCLING_FACTORS: Record<string, number> = {
   primary: 0.5,
   service: 0.3,
 };
-/** A footway or a pedestrian street shared with bicycles (bicycle=yes or designated) */
-const SHARED_CYCLING = 0.7;
+const SHARED_FOOTWAY_CYCLING = 0.7;
 /** A street with its sidewalks drawn apart often has a cycleway beside it too, which takes most of its cyclists */
-const SEPARATE_CYCLING = 0.3;
-/** Roads that have no sidewalks unless OSM says so */
+const SEPARATE_SIDEWALK_CYCLING = 0.3;
 const WITHOUT_SIDEWALKS = new Set(["motorway", "motorway_link", "trunk", "trunk_link", "primary_link", "secondary_link", "tertiary_link"]);
-/** Roads no one walks along unless OSM tells of a sidewalk; cyclists still ride on a main street */
 const UNWALKED_UNLESS_TAGGED = new Set([...WITHOUT_SIDEWALKS, "primary"]);
-/** A road with a sidewalk tagged on it has this factor when its kind has none */
 const TAGGED_SIDEWALK_FACTOR = 0.7;
-/** foot=* and bicycle=* values that keep people walking or cycling off a way */
 const NOT_ALLOWED = new Set(["no", "use_sidepath", "private"]);
-/** The share of cyclists still in the carriageway of a bicycle=use_sidepath street */
+/** Some still ride in the carriageway of a bicycle=use_sidepath street */
 const SIDEPATH_CYCLING = 0.15;
 const ALLOWED = new Set(["yes", "designated", "permissive"]);
 
-/** Businesses draw people from this far (m), and homes' doors send them this far */
 const BUSINESS_REACH_M = 200;
 const DOOR_REACH_M = 120;
-/** How much a business draws by its category */
 const BUSINESS_WEIGHTS: Record<string, number> = { shop: 1, amenity: 1.5, office: 0.5 };
-/** A door draws this much of a business */
 const DOOR_WEIGHT = 0.15;
 
-/** A street has its sidewalks drawn as ways of their own when footway=sidewalk runs this close beside it */
 const SEPARATE_SIDEWALK_M = 8;
-/** ... for this share of its length */
 const SEPARATE_SIDEWALK_SHARE = 0.5;
 
 export interface FootfallResult {
-  /** Ways with footfall (or cycling) */
   ways: number;
-  /** Streets whose sidewalks were found drawn as ways of their own without a sidewalk tag */
+  /** Streets with sidewalks drawn as ways of their own beside them, but no sidewalk tag telling so */
   separate: number;
 }
 
-/** Sets the roads' footfall from the buildings' businesses and doors (run after those are placed) */
+/** Run after the buildings' businesses and doors are placed */
 export function estimateFootfall(roads: Road[], buildings: Building[]): FootfallResult {
   return estimate(roads, buildings, "walking");
 }
 
-/** Sets the roads' cycling, as estimateFootfall */
+/** Run after the buildings' businesses and doors are placed */
 export function estimateCycling(roads: Road[], buildings: Building[]): FootfallResult {
   return estimate(roads, buildings, "cycling");
 }
@@ -110,13 +97,11 @@ function estimate(roads: Road[], buildings: Building[], mode: Mode): FootfallRes
   return { ways: used.length, separate };
 }
 
-/** 1 at the point, falling smoothly to 0 at reach */
 export function falloff(distance: number, reach: number): number {
   const t = 1 - (distance / reach) ** 2;
   return t > 0 ? t * t : 0;
 }
 
-/** Each road's kind factor for the mode; 0 where not allowed, in vehicle tunnels, or (walking) where sidewalks are separate or missing */
 function kindFactors(roads: Road[], mode: Mode): { factors: Map<Road, number>; separate: number } {
   const sidewalkWays = new SegmentGrid(SEPARATE_SIDEWALK_M * 2);
   for (const road of roads) {
@@ -138,7 +123,7 @@ function kindFactors(roads: Road[], mode: Mode): { factors: Map<Road, number>; s
     } else if (mode === "walking" && road.kind === "cycleway" && !(access !== undefined && ALLOWED.has(access))) {
       factor = CYCLEWAY_ONLY_WALKING;
     } else if (mode === "cycling" && (road.kind === "footway" || road.kind === "pedestrian") && access !== undefined && ALLOWED.has(access)) {
-      factor = SHARED_CYCLING;
+      factor = SHARED_FOOTWAY_CYCLING;
     }
     if (!walkway && factor > 0) {
       const beside = () => {
@@ -152,7 +137,7 @@ function kindFactors(roads: Road[], mode: Mode): { factors: Map<Road, number>; s
         factor = 0;
       } else if (mode === "cycling") {
         if (!sidepath && (road.sidewalks === "separate" || beside())) {
-          factor *= SEPARATE_CYCLING;
+          factor *= SEPARATE_SIDEWALK_CYCLING;
         }
       } else if (road.sidewalks === "none" || road.sidewalks === "separate") {
         factor = 0;
@@ -162,7 +147,6 @@ function kindFactors(roads: Road[], mode: Mode): { factors: Map<Road, number>; s
         factor = 0;
       }
     } else if (!walkway && mode === "walking" && road.sidewalks !== undefined && road.sidewalks !== "none" && road.sidewalks !== "separate" && !inTunnel(road)) {
-      // a road without sidewalks by its kind, with one tagged
       factor = TAGGED_SIDEWALK_FACTOR * (road.sidewalks === "both" ? 1 : 0.5);
     }
     factors.set(road, factor);
@@ -170,7 +154,6 @@ function kindFactors(roads: Road[], mode: Mode): { factors: Map<Road, number>; s
   return { factors, separate };
 }
 
-/** Whether footway=sidewalk ways run beside the road for most of its length */
 function besideSidewalks(road: Road, sidewalks: SegmentGrid): boolean {
   const reach = road.width / 2 + SEPARATE_SIDEWALK_M;
   let samples = 0;
@@ -225,7 +208,6 @@ function drawField(buildings: Building[]): (p: Point) => number {
   };
 }
 
-/** Road segments in square cells, to find the nearest one to a point */
 class SegmentGrid {
   readonly #cell: number;
   readonly #cells = new Map<string, { road: Road; a: Point; b: Point }[]>();
@@ -250,7 +232,6 @@ class SegmentGrid {
     }
   }
 
-  /** The nearest road within reach of the point, the nearest point on it and its segment there */
   nearest(p: Point, reach: number): { road: Road; at: Point; a: Point; b: Point } | undefined {
     let best: { road: Road; at: Point; a: Point; b: Point } | undefined;
     let bestDistance = reach;

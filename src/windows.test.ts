@@ -14,7 +14,6 @@ test("assignWindows goes by kind, and for building=yes by the register's use", (
   const church = square(20, 10, { kind: "church", use: "apartments" });
   const registered = square(40, 10, { use: "house" });
   const unknown = square(60, 10);
-  // offices and factories alike: offices when tall, a house when low, of wood and of a house's size
   const hall = square(80, 10, { use: "work", levels: 2 });
   const offices = square(140, 10, { use: "work", levels: 5 });
   const wooden = square(160, 10, { use: "work", levels: 2, frameMaterial: "wood" });
@@ -27,7 +26,6 @@ test("assignWindows goes by kind, and for building=yes by the register's use", (
   assert.equal(offices.windows, "office");
   assert.deepEqual([wooden.windows, panelled.windows, clad.windows, woodenHall.windows], ["house", "house", undefined, undefined]);
   assert.equal(flats.windows, "apartments");
-  // the OSM kind wins over the register
   assert.equal(church.windows, undefined);
   assert.equal(registered.windows, "house");
   assert.deepEqual([unknown, hall, glass, shelter].map((b) => b.windows), [undefined, undefined, undefined, undefined]);
@@ -66,20 +64,18 @@ test("assignWindows gives parts of unknown kind the windows of their outline", (
   assert.equal(outside.windows, undefined);
 });
 
-test("assignWindows leaves out special buildings, the parts in them and slender ones", () => {
-  // an observation tower with a restaurant in the register, drawn by its parts
+test("assignWindows leaves out special buildings, the parts in them and slender ones, but not an ordinary one's slender parts", () => {
   const tower = square(0, 20, { hasParts: true, special: true, use: "public" });
   const shaft = square(5, 10, { part: true, height: 130, use: "public" });
   const pod = square(2, 16, { part: true, height: 128, minHeight: 120 });
   const chimney = square(40, 4, { kind: "apartments", height: 30 });
   const block = square(60, 12, { kind: "apartments", height: 45 });
-  // an ordinary building's parts may be slender: a bay or a stairwell
   const flats = square(100, 30, { kind: "apartments", hasParts: true });
-  const bay = square(102, 3, { part: true, height: 24 });
-  assert.equal(assignWindows([tower, shaft, pod, chimney, block, flats, bay]), 2);
+  const slenderBay = square(102, 3, { part: true, height: 24 });
+  assert.equal(assignWindows([tower, shaft, pod, chimney, block, flats, slenderBay]), 2);
   assert.deepEqual([shaft.windows, pod.windows, chimney.windows], [undefined, undefined, undefined]);
   assert.equal(block.windows, "apartments");
-  assert.equal(bay.windows, "apartments");
+  assert.equal(slenderBay.windows, "apartments");
 });
 
 test("assignWindows windows a place of worship the register has as homes, as its use", () => {

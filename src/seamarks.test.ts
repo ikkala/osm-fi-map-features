@@ -92,7 +92,7 @@ test("buoys and beacons with their colours, pattern, shape and topmark; other se
   assert.equal(parseSeamark({ man_made: "mast" }, "n6", [0, 0]), undefined);
 });
 
-test("rhythms from the character, group and period", () => {
+test("rhythms from the character, group and period, the character's usual one without a period", () => {
   assert.deepEqual(lightPhases("F"), []);
   assert.deepEqual(lightPhases(undefined), []);
   assert.deepEqual(lightPhases("Fl", undefined, 5), [0.5, 4.5]);
@@ -107,14 +107,12 @@ test("rhythms from the character, group and period", () => {
   assert.deepEqual(lightPhases("Oc", undefined, 5), [4, 1]);
   assert.deepEqual(lightPhases("Oc(2)", undefined, 6), [3, 1, 1, 1]);
   assert.deepEqual(lightPhases("Al.Fl", undefined, 4), [0.5, 3.5]);
-  // without a period, the character's usual one
   assert.deepEqual(lightPhases("Fl"), [0.5, 4.5]);
 });
 
-test("a sequence starting dark goes round to start lit; a period longer than it lengthens the last dark", () => {
+test("a sequence starting dark goes round to start lit; a period longer than it lengthens the last dark; one that cannot be read gives way to the character", () => {
   assert.deepEqual(lightPhases("Fl", undefined, undefined, "(2)+1"), [1, 2]);
   assert.deepEqual(lightPhases("Fl", undefined, 5, "1+(2)"), [1, 4]);
   assert.deepEqual(lightPhases("Fl", undefined, 5, "(1)+1+(1)+1"), [1, 1, 1, 2]);
-  // what cannot be read falls back on the character
   assert.deepEqual(lightPhases("Fl", undefined, 5, "about a second"), [0.5, 4.5]);
 });

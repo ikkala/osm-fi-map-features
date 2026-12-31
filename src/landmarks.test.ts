@@ -38,7 +38,7 @@ test("the query asks for each kind of landmark in the box", () => {
   }
 });
 
-test("seamarks, and masts, flagpoles, stones, fountains, artworks, memorials and power supports as landmarks", () => {
+test("seamarks, and masts, flagpoles, stones, fountains, artworks, memorials and power supports as landmarks, but none indoors or drawn as a building", () => {
   const elements: OverpassResponse["elements"] = [
     node(1, [10, 20], { man_made: "lighthouse", "seamark:type": "light_major", "seamark:light:colour": "yellow", "seamark:light:character": "Fl", "seamark:light:period": "5" }),
     node(2, [0, 0], { man_made: "mast", "tower:type": "Communication", "tower:construction": "lattice", height: "36" }),
@@ -50,7 +50,6 @@ test("seamarks, and masts, flagpoles, stones, fountains, artworks, memorials and
     node(8, [5, 5], { historic: "monument" }),
     node(9, [6, 6], { power: "tower" }),
     node(10, [7, 7], { power: "pole" }),
-    // inside, or drawn as a building already
     node(11, [8, 8], { tourism: "artwork", indoor: "yes" }),
     way(12, square(50, 50, 6), { tourism: "artwork", building: "yes" }),
     node(13, [9, 9], { man_made: "tower", "tower:type": "bell_tower" }),
@@ -99,7 +98,6 @@ test("a landmark faces its direction, and tells when it is on a wall", () => {
       [undefined, undefined, undefined],
     ],
   );
-  // degrees clockwise from north, or a point of the compass, to counter-clockwise from east
   assert.deepEqual(["0", "90", "135", "270.5", "nnw", "W", "", undefined].map(degreesOf), [90, 0, 315, 179.5, 112.5, 180, undefined, undefined]);
 });
 
@@ -132,11 +130,10 @@ test("piers and dams as lines with a width or as outlines", () => {
   );
 });
 
-test("a pier mapped as a multipolygon: each outer ring an outline with the holes inside it", () => {
+test("a pier mapped as a multipolygon: each outer ring an outline with the holes inside it; no artwork is taken from one", () => {
   const found = parseLandmarks(
     [
       multipolygon(11, [["outer", square(0, 0, 20)], ["inner", square(5, 5, 5)], ["outer", square(40, 0, 10)]], { man_made: "pier", surface: "wood" }),
-      // only piers are taken from relations
       multipolygon(12, [["outer", square(60, 0, 10)]], { tourism: "artwork" }),
     ],
     ORIGIN,
@@ -183,7 +180,6 @@ test("piers in a harbour: inside its outline before near its point, the nearest 
       ["w15", { osm: "w15", capacity: 12 }],
     ],
   );
-  // marinas and harbours are no landmarks of their own
   assert.deepEqual([found.landmarks, found.seamarks], [[], []]);
   // the pieces of a line cut at the tiles' edges keep it
   const empty: MapFeatures = { roads: [], rails: [], buildings: [], areas: [], trees: [], lamps: [], crossings: [], signals: [], gates: [], barriers: [], playEquipment: [], bridgeDecks: [] };
@@ -230,7 +226,6 @@ test("boat storages: areas and lines that are not buildings, with their holes, a
       way(2, square(50, 0, 20), { amenity: "boat_storage", access: "permit", description: " Section to store small rowing boats or canoes. " }),
       multipolygon(3, [["outer", square(100, 0, 40)], ["inner", square(110, 10, 10)]], { amenity: "boat_storage", boat_storage: "Rowing_boats" }),
       way(6, [[300, 0], [320, 0], [320, 10]], { amenity: "boat_storage" }),
-      // a building and a point are left out
       way(4, square(200, 0, 20), { amenity: "boat_storage", building: "warehouse" }),
       node(5, [250, 0], { amenity: "boat_storage" }),
     ],
@@ -278,7 +273,6 @@ test("power lines, pistes and rides; a ride's course stays a line when closed, o
   assert.deepEqual([...rides.keys()], ["w5", "w6", "n7", "w8", "w10"]);
   const train = defined(rides.get("w5"));
   assert.equal(train.kind, "train");
-  // closed back to its start
   assert.equal(defined(train.line).length, 5);
   near(defined(train.line)[4], [0, 0]);
   assert.equal(defined(rides.get("w6")).outline?.length, 4);
@@ -286,7 +280,7 @@ test("power lines, pistes and rides; a ride's course stays a line when closed, o
   assert.equal(defined(rides.get("w10")).building, true);
 });
 
-test("a course runs at its layer's height in its middle and meets the courses it joins at their mean", () => {
+test("a course runs at its layer's height in its middle, at the ground in a tunnel, and meets the courses it joins at their mean", () => {
   const course = (osm: string, line: Point[], layer?: number, tunnel?: boolean): Ride => ({ osm, kind: "track", point: line[0], line, ...(layer && { layer }), ...(tunnel && { tunnel }) });
   const rides = [
     course("a", [[0, 0], [10, 0]]),
@@ -296,12 +290,10 @@ test("a course runs at its layer's height in its middle and meets the courses it
   ];
   assert.equal(setCourseHeights(rides), 4);
   const [a, b, c, d] = rides;
-  // a: 1 m on its own, 6.5 where it meets b (12 m)
   assert.deepEqual(a.heights, [1, 1, 6.5]);
   assert.deepEqual(a.line?.[1], [5, 0]);
   assert.deepEqual(b.heights, [6.5, 12, 9]);
   assert.deepEqual(c.heights, [9, 6, 3]);
-  // in a tunnel: at the ground
   assert.deepEqual(d.heights, [0, 0, 0]);
 });
 
@@ -313,7 +305,7 @@ test("courses crossing without meeting run 4 m apart, the one on the higher laye
   assert.deepEqual(a.line, [[0, 0], [5, 0], [10, 0], [20, 0]]);
   assert.deepEqual(a.heights, [6, 6, 6, 6]);
   assert.deepEqual(b.heights, [12, 12, 12]);
-  // on the same layer each moves half the way, straight to its points before and after
+  // on the same layer each moves half the way
   const [c, d] = [course("c", [[0, 0], [40, 0]], 1), course("d", [[10, -10], [10, 10]], 1, "log_flume")];
   setCourseHeights([c, d]);
   assert.deepEqual(c.line, [[0, 0], [10, 0], [20, 0], [40, 0]]);
@@ -351,13 +343,11 @@ test("the water areas along a water ride's course are left to it", () => {
 test("a node's landmark on a road for vehicles or a railway moves to the nearest place clear of them, or is left out", () => {
   const road = (osm: string, kind: string, width: number, n: number, bridge = false): Road => ({ osm, kind, width, layer: 0, bridge, tunnel: false, line: [[0, n], [100, n]] });
   const rail = (osm: string, n: number): Rail => ({ osm, kind: "tram", layer: 0, bridge: false, tunnel: false, line: [[0, n], [100, n]] });
-  // a street 8 m wide with a tramway 8.5 m off: room for a landmark between them from n = -6.5 to -4.5
+  // between the first street and its tramway there is room for a landmark, between the last and its tramway none
   const roads = [road("w1", "secondary", 8, 0), road("w2", "footway", 2.5, 50), road("w3", "secondary", 8, 70, true), road("w4", "secondary", 8, -100)];
-  // a tramway 6.4 m off a street leaves no room between them
   const rails = [rail("w5", -8.5), rail("w6", -106.4)];
   const at = (osm: string, kind: LandmarkKind, point: Point): Landmark => ({ osm, kind, point });
   const landmarks = [
-    // on a platform's edge by the street
     at("n1", "artwork", [20, -2.27]),
     at("n2", "flagpole", [20, 6]),
     at("n3", "memorial", [50, 50]),
@@ -367,7 +357,7 @@ test("a node's landmark on a road for vehicles or a railway moves to the nearest
     at("n8", "power_pole", [80, 0]),
     at("n9", "flagpole", [50, -102]),
   ];
-  assert.deepEqual(moveLandmarksOffWays(landmarks, roads, rails), { moved: 1, aside: 1 });
+  assert.deepEqual(moveLandmarksOffWays(landmarks, roads, rails), { moved: 1, leftOut: 1 });
   assert.deepEqual(
     landmarks.map((l) => l.osm),
     ["n1", "n2", "n3", "n4", "n5", "w7", "n8"],
@@ -380,7 +370,7 @@ test("a node's landmark on a road for vehicles or a railway moves to the nearest
   );
 });
 
-test("landmarks into the tiles: points to their tile, lines cut with their heights, outlines to their middle's tile", () => {
+test("landmarks into the tiles: points to their tile, lines cut with their heights, outlines to their middle's tile, boat storages cut to every tile they reach", () => {
   const empty: MapFeatures = { roads: [], rails: [], buildings: [], areas: [], trees: [], lamps: [], crossings: [], signals: [], gates: [], barriers: [], playEquipment: [], bridgeDecks: [] };
   const found = parseLandmarks(
     [
@@ -402,16 +392,13 @@ test("landmarks into the tiles: points to their tile, lines cut with their heigh
   const [west, east] = tiles;
   assert.deepEqual(west.landmarks?.map((l) => l.osm), ["n1"]);
   assert.deepEqual(east.seamarks?.map((s) => s.osm), ["n2"]);
-  // the outline's middle is at 95, 95
   assert.deepEqual(west.piers?.map((p) => [p.osm, p.outline !== undefined]), [["w3", false], ["w4", true]]);
   assert.deepEqual(east.piers?.map((p) => [p.osm, p.outline !== undefined, p.holes?.length]), [["w3", false, undefined], ["r7", true, 1]]);
   assert.deepEqual(
     [west, east].map((tile) => tile.moorings?.map((m) => Math.round(m.line[0][0]))),
     [[90], [100]],
   );
-  // boat storages' areas and lines in every tile they reach
   assert.deepEqual([west, east].map((tile) => tile.boatStorages?.map((b) => b.osm)), [["w9", "w10", "r11"], ["w9", "w10", "r11"]]);
-  // an area cut at the tiles' edges, each piece with the holes in it
   const pieces = [west, east].map((tile) => defined(tile.boatStorages?.find((b) => b.osm === "r11")));
   assert.deepEqual(
     pieces.map((b) => [Math.round(Math.min(...defined(b.outline).map(([e]) => e))), Math.round(Math.max(...defined(b.outline).map(([e]) => e))), b.holes?.length]),
@@ -420,7 +407,6 @@ test("landmarks into the tiles: points to their tile, lines cut with their heigh
       [100, 120, 1],
     ],
   );
-  // a line cut at the tiles' edges
   assert.deepEqual(
     [west, east].map((tile) => tile.boatStorages?.flatMap((b) => (b.line ? [b.line.map(([e]) => Math.round(e))] : []))),
     [[[80, 100]], [[100, 120]]],
@@ -431,6 +417,5 @@ test("landmarks into the tiles: points to their tile, lines cut with their heigh
   assert.equal(west.powerLines?.length, 1);
   assert.equal(east.powerLines?.length, 1);
   assert.deepEqual(west.dams, []);
-  // without landmarks, the tiles have no such sections
   assert.equal(cutIntoTiles(empty, [{ x: 0, y: 0 }], 100)[0].seamarks, undefined);
 });

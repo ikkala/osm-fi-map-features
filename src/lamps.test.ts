@@ -39,6 +39,5 @@ test("a lamp on a bridge stands on its deck, and tunnels are left out", () => {
   const lamps = [lamp([50, 4.5]), lamp([50, 20])];
   assert.deepEqual(placeLamps(lamps, [bridge, tunnel]), { facing: 1, heights: 2, onDecks: 1 });
   assert.equal(lamps[0].base, 105);
-  // the tunnel's street is not next to the lamp over it
   assert.deepEqual([lamps[1].toward, lamps[1].height, lamps[1].base], [undefined, 5, undefined]);
 });

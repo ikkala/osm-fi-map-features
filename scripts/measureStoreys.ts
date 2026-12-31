@@ -1,6 +1,4 @@
-// Measures storey heights by when buildings were built from a map's cached sources (src/storeyHeights.ts): the
-// Overpass response with the most buildings, the building register's pages, the 3D building parts' roof tops and
-// the elevation model's grids. Prints the fit for the eras between the years given and for each decade.
+// Measures storey heights from a map's cached sources, for the eras between the years given and for each decade:
 //
 //   npm run measure-storeys -- <cache dir> [<year> ...]     e.g. npm run measure-storeys -- .cache 1920 1946 1960
 import { readdir, readFile } from "node:fs/promises";
@@ -22,7 +20,7 @@ const years = (yearArgs.length > 0 ? yearArgs.map(Number) : [1920, 1946, 1960]).
 const files = await readdir(dir);
 const json = async (name: string): Promise<unknown> => JSON.parse(await readFile(join(dir, name), "utf8"));
 
-// the response of the buildings' query: the one with the most buildings, the latest of those
+// the response of the buildings' query is the one with the most buildings
 let best: { name: string; buildings: number; base: string } | undefined;
 for (const name of files.filter((f) => /^overpass-.*\.json$/.test(f))) {
   const text = await readFile(join(dir, name), "utf8");
@@ -44,7 +42,7 @@ if (!at) {
 const projection = new LocalProjection({ latitude: at.lat, longitude: at.lon });
 const { buildings } = parseOsm(elements, projection.origin).features;
 
-// the register's points, once each where pages overlap
+// the pages may overlap
 const seen = new Set<string>();
 const register = [];
 for (const name of files.filter((f) => /^ryhti-buildings-.*\.json$/.test(f))) {
@@ -65,7 +63,6 @@ for (const name of files.filter((f) => /-roof-tops-.*\.json$/.test(f))) {
   }
 }
 
-// the grids reaching the buildings, by their headers
 let [minE, minN, maxE, maxN] = [Infinity, Infinity, -Infinity, -Infinity];
 for (const b of buildings) {
   for (const [e, n] of b.polygon.outer.map((p) => toTm35fin(projection.toGeo(p)))) {

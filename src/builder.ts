@@ -1,5 +1,3 @@
-// Builds the map's tiles from OpenStreetMap and the open data sources, laid out in meters around the origin.
-// The first tile asked for builds the whole area: bridges, tunnels and multipolygons reach over tile edges.
 import type { SourceCache } from "./cache.ts";
 import { elevationAt, ELEVATION_ATTRIBUTION, fetchElevation, toTm35fin, type ElevationGrid } from "./elevation.ts";
 import { grownRect, pushTo, type Point, type Rect } from "./geometry.ts";
@@ -33,7 +31,7 @@ import {
   openGroundStage,
   roofColourStage,
   spanStage,
-  steppedGround,
+  groundStepStage,
   streetStage,
   treeStage,
   tunnelStage,
@@ -49,13 +47,13 @@ import {
 export const OSM_ATTRIBUTION = "© OpenStreetMap contributors";
 export const DEFAULT_OVERPASS_URL = "https://overpass-api.de/api/interpreter";
 
-/** Fetch this much around the tiles, so a long road segment crossing a tile corner is not missed. */
+/** So that a long road segment crossing a tile's corner is not missed */
 const FETCH_MARGIN_M = 50;
-/** A source's pieces fetched at once: the public Overpass servers give an address two slots */
+/** The public Overpass servers give an address two slots */
 const PIECES_AT_ONCE = 2;
-/** Ground height grid spacing; the elevation model has 2 m cells */
+/** The elevation model's cell size */
 const HEIGHT_STEP_M = 2;
-/** Elevation model coordinates are projected on a lattice this far apart (m) and interpolated: nearly linear over a tile */
+/** The projection to the elevation model's coordinates is nearly linear over a tile: exact on a lattice, interpolated between */
 const TM_LATTICE_M = 10;
 
 export interface Logger {
@@ -70,15 +68,12 @@ export interface MapOptions {
   area: GeoBox | GeoBox[];
   tileSizeM: number;
   /**
-   * Fetches the sources in pieces, squares of this many tiles a side on a grid from tile 0, 0, each around the map's
-   * tiles in it: no request grows with the map, none asks for what is between its parts, and a piece's responses stay
-   * cached while the map changes elsewhere. Put together as from one request (mergeOverpass, uniques, elevationAt). By
-   * default in one piece around all the tiles.
+   * Fetches the sources in squares of this many tiles a side, so that no request grows with the map and the responses
+   * stay cached where it does not change; by default in one piece
    */
   fetchPieceTiles?: number;
-  /** Where the sources' responses are kept */
   cache: SourceCache;
-  /** Fetch the sources again instead of using the cache */
+  /** Fetches the sources again instead of using the cache */
   refresh?: boolean;
   overpassUrl?: string;
   /** OSM data read from a file (readOsmPbf), which answers the Overpass queries in place of overpassUrl */
@@ -89,7 +84,7 @@ export interface MapOptions {
   treeRegisters?: TreeRegisterSource[];
   /** The 3D building parts to take measured roof tops from, of those that cover the area; ROOF_TOP_SOURCES by default */
   roofTops?: RoofTopSource[];
-  /** Local edits of the OSM data, not uploaded (yet): applied to what is fetched, new elements to the map's features, entrances, landmarks, playground equipment, bicycle parkings and street furniture */
+  /** Local edits of the OSM data, not uploaded (yet), applied to what is fetched; new businesses and waterways are not added */
   edits?: OsmEdit[];
   /**
    * Tunnels' floors known at points, from plans or surveys (the height of the way's surface, m, in the elevation
@@ -99,22 +94,19 @@ export interface MapOptions {
   tunnelFloors?: { at: GeoPoint; floor: number; name?: string }[];
   /** Corrects the elevation model's height (m) at a point (m), where the ground has changed since it was scanned */
   groundCorrection?: (point: Point, height: number) => number;
-  /**
-   * Builds only these of the map's tiles: from the whole area's sources (the same requests, so the cached responses
-   * serve), keeping only the features that reach within marginM of the tiles, and the tunnels (elementsWithin). Quick
-   * for a few tiles, and they come out as in the whole map unless something they depend on reaches farther.
-   */
+  /** Builds only these tiles, from the tunnels and the features within marginM: as in the whole map unless more reaches them */
   part?: { tiles: TileKey[]; marginM: number };
-  /** Progress and warnings; console by default */
+  /** The console by default */
   logger?: Logger;
 }
 
 export interface MapInfo {
   origin: GeoPoint;
+  /** Meters */
   tileSize: number;
-  /** The tiles of the map, west to east within south to north */
+  /** West to east within south to north */
   tiles: TileKey[];
-  /** OpenStreetMap data timestamp from Overpass */
+  /** When the OpenStreetMap data was taken, as Overpass tells it */
   osmTimestamp: string | undefined;
   /** The attributions of the data used, which a published map must show */
   attributions: string[];
@@ -123,11 +115,11 @@ export interface MapInfo {
 interface Built {
   info: MapInfo;
   tiles: Map<string, Tile>;
-  /** The ground with all its layers, where the elevation model is, for the tiles' heights */
   ground: Ground | undefined;
   waterRoutes: WaterRoutes;
 }
 
+/** The first tile asked for builds the whole area: bridges, tunnels and multipolygons reach over tile edges */
 export class MapBuilder {
   readonly tiles: TileKey[];
   readonly #options: MapOptions;
@@ -160,12 +152,12 @@ export class MapBuilder {
     return (await this.#build()).info;
   }
 
-  /** Routes for boats over the map's water, between its harbours (waterRoutes.ts): of the whole map, or of the part built */
+  /** Of the whole map, or of the part built */
   async waterRoutes(): Promise<WaterRoutes> {
     return (await this.#build()).waterRoutes;
   }
 
-  /** A tile of the map, or undefined when it is not one of the map's tiles. */
+  /** Undefined when it is not one of the map's tiles, or not of the part built */
   async tile(key: TileKey): Promise<Tile | undefined> {
     const built = await this.#build();
     const tile = built.tiles.get(tileName(key));
@@ -180,10 +172,6 @@ export class MapBuilder {
     return tile;
   }
 
-  /**
-   * The ground: the elevation model over the pieces' corners, its points projected on a lattice (TM_LATTICE_M), and
-   * the ground corrected where the options say (groundCorrection)
-   */
   async #ground(corners: GeoPoint[][], apiKey: string, tellFetched: (what: string, index: number, count: number, cached: boolean) => void): Promise<Ground> {
     const { cache } = this.#options;
     const refresh = this.#options.refresh ?? false;
@@ -228,10 +216,6 @@ export class MapBuilder {
     return this.#built;
   }
 
-  /**
-   * The area's tiles and pieces, those to build, and how the stages reach the sources: in pieces, PIECES_AT_ONCE
-   * asked at a time, with the local edits applied and kept to the part being built
-   */
   #sources(): {
     sources: Sources;
     pieces: { corners: GeoPoint[]; box: GeoBox }[];
@@ -254,7 +238,6 @@ export class MapBuilder {
     const ys = keys.map((key) => key.y);
     const pieceTiles = this.#options.fetchPieceTiles;
     const geoCorners = ({ minX, minY, maxX, maxY }: Rect) => [toGeo([minX, minY]), toGeo([minX, maxY]), toGeo([maxX, minY]), toGeo([maxX, maxY])];
-    // each piece's corners around its tiles, and its box
     const pieces = (pieceTiles === undefined ? [keys] : tilePieces(keys, pieceTiles)).map((piece) => {
       const corners = geoCorners(grownRect(tilesRect(piece, size), FETCH_MARGIN_M));
       return { corners, box: geoBoxOf(corners) };
@@ -262,8 +245,8 @@ export class MapBuilder {
     const covering = (covers?: GeoBox) => pieces.filter(({ box }) => !covers || overlaps(covers, box));
     const roofTopSources = (this.#options.roofTops ?? ROOF_TOP_SOURCES).filter((s) => covering(s.covers).length > 0);
     const treeSources = (this.#options.treeRegisters ?? TREE_REGISTERS).filter((s) => covering(s.covers).length > 0);
-    // a request for each piece: seven Overpass queries and the building register, with the elevation model also it, the
-    // waterways' query and the roof tops; and the tree registers
+    // must follow the queries the stages of world.ts make: for each piece seven of Overpass and the building register,
+    // and with the key the elevation model and the waterways' query
     const requests =
       pieces.length * (mmlApiKey ? 10 : 8) +
       (mmlApiKey ? roofTopSources.reduce((sum, s) => sum + covering(s.covers).length, 0) : 0) +
@@ -279,7 +262,6 @@ export class MapBuilder {
       throw new Error("none of the tiles to build is in the map");
     }
     const builtRect = tilesRect(built, size);
-    // the features reaching near the part's tiles, from the whole area's responses
     let within: GeoBox | undefined;
     if (part) {
       within = geoBoxOf(geoCorners(grownRect(builtRect, part.marginM)));
@@ -287,7 +269,6 @@ export class MapBuilder {
     }
     const near = <T extends GeoPoint>(points: T[]) => (within ? inGeoBox(points, within) : points);
     const edits = this.#options.edits ?? [];
-    // a line for each piece fetched, as fetching many takes a while, with how far the requests are
     let answered = 0;
     const tellFetched = (what: string, index: number, count: number, cached: boolean) => {
       answered++;
@@ -295,7 +276,6 @@ export class MapBuilder {
         logger.log(`[${String(Math.floor((answered * 100) / requests)).padStart(3)} %] ${what}: piece ${index + 1} of ${count} fetched`);
       }
     };
-    // a source's responses for the pieces of the area it covers, in their order, PIECES_AT_ONCE asked at a time
     const inPieces = async <T>(what: string, fetchPiece: (box: GeoBox) => Promise<{ cached: boolean } & T>, covers?: GeoBox): Promise<{ cached: boolean; pieces: T[] }> => {
       const asked = covering(covers);
       const fetched: ({ cached: boolean } & T)[] = [];
@@ -321,7 +301,7 @@ export class MapBuilder {
       try {
         await Promise.all(Array.from({ length: Math.min(PIECES_AT_ONCE, asked.length) }, askInTurn));
       } catch (err) {
-        // the source's pieces left are not asked: the progress goes past them
+        // the source's pieces left are not asked
         answered += asked.length - told;
         throw err;
       }
@@ -367,13 +347,12 @@ export class MapBuilder {
 
     const world = osmWorld(response.elements, origin, logger);
     const attributions = [OSM_ATTRIBUTION];
-    // the ground and what is built into it, where the National Land Survey's key gives the elevation model
     const ground = mmlApiKey ? await this.#ground(pieces.map((p) => p.corners), mmlApiKey, tellFetched) : undefined;
     let shaped: { stepped: SteppedGround; tunnelled: Tunnelled; decked: Decked } | undefined;
     if (ground) {
       attributions.push(ELEVATION_ATTRIBUTION);
       bareStage(world, ground, logger);
-      const stepped = steppedGround(world, ground, logger);
+      const stepped = groundStepStage(world, ground, logger);
       const knownFloors = (this.#options.tunnelFloors ?? []).map(({ at, floor, name }) => ({ p: this.#projection.toMeters(at), floor, name }));
       const spanned = spanStage(world, coverStage(world, stepped, logger), logger);
       const tunnelled = tunnelStage(world, spanned, knownFloors, await loadLp(), logger);
@@ -429,9 +408,8 @@ export class MapBuilder {
 }
 
 /**
- * The pieces' register entries as from one request: an entry as many times as in the piece that has it most often
- * (neighbouring pieces' responses have those between them alike, and a register may list one twice), in the order of
- * their JSON, so that it does not hang on the pieces'.
+ * Neighbouring pieces' responses both have the entries between them, and a register may itself list one twice: each is
+ * taken as many times as in the piece that has it most often. In the order of their JSON, not to hang on the pieces'
  */
 function uniques<T>(pieces: T[][]): T[] {
   if (pieces.length === 1) {

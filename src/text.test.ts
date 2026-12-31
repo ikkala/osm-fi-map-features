@@ -8,7 +8,6 @@ test("a text reads whole from a string, bytes or a stream, its characters whole 
   const bytes = new TextEncoder().encode(text);
   assert.equal(await readText(text), text);
   assert.equal(await readText(bytes), text);
-  // a piece ends inside ä's two bytes
   assert.equal(await readText(Readable.from([bytes.subarray(0, 2), bytes.subarray(2)])), text);
   assert.equal(await readText(Readable.from(["Häme", "ensilta – Näsijärvi"])), text);
   assert.equal(await readText(new Blob([bytes]).stream()), text);

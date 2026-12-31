@@ -1,5 +1,3 @@
-// Bicycle parking (amenity=bicycle_parking): a stand or rack at a node, or an area of them, with how many bicycles
-// it takes, what kind it is and whether it is covered, as far as OSM tells.
 import { ringArea, ringCentroid, type Point, type Ring } from "./geometry.ts";
 import { shapeOf, unionQuery, type GeoBox, type OverpassResponse } from "./osm.ts";
 import { latLonMeters, type GeoPoint } from "./projection.ts";
@@ -7,23 +5,22 @@ import { latLonMeters, type GeoPoint } from "./projection.ts";
 export interface BicycleParking {
   /** OSM element, e.g. "n123" */
   osm: string;
-  /** A node's point, an area's middle */
+  /** An area's middle */
   point: Point;
-  /** An area's outline, counterclockwise */
+  /** An area's, counterclockwise */
   outline?: Ring;
-  /** bicycle_parking=*: stands, wall_loops, rack, shed, building, ..., when OSM tells */
+  /** bicycle_parking=*: stands, wall_loops, rack, shed, building, ... */
   kind?: string;
-  /** capacity=*: how many bicycles, when OSM tells */
   capacity?: number;
   /** covered=yes, or a shed or building of its own */
   covered?: boolean;
   /** access=* when not for everyone (private, customers, ...) */
   access?: string;
-  /** level=* below or above the ground floor (a car park's basement), when OSM tells */
+  /** level=* when not 0, the ground floor */
   level?: number;
-  /** layer=* when not 0: 1 or more on a bridge, where OSM tells it from what is under */
+  /** layer=* when not 0: 1 or more on a bridge */
   layer?: number;
-  /** The height of the bridge deck it stands on (standOnDecks) */
+  /** The height of the bridge deck it stands on */
   base?: number;
 }
 
@@ -34,7 +31,6 @@ export function bicycleParkingQuery(box: GeoBox): string {
 const PUBLIC_ACCESS = new Set(["yes", "public", "permissive"]);
 const ROOFED = new Set(["shed", "building", "lockers"]);
 
-/** The bicycle parking of an Overpass response ("out geom") in meters around origin */
 export function parseBicycleParking(elements: OverpassResponse["elements"], origin: GeoPoint): BicycleParking[] {
   const toPoint = latLonMeters(origin);
   const result: BicycleParking[] = [];
@@ -61,7 +57,7 @@ export function parseBicycleParking(elements: OverpassResponse["elements"], orig
       const outline = ringArea(shape.points) > 0 ? shape.points : [...shape.points].reverse();
       result.push({ osm: shape.osm, point: ringCentroid(outline), outline, ...details });
     } else if (shape) {
-      // a row of stands drawn as a line: at its middle
+      // a row of stands drawn as a line
       const [a, b] = [shape.points[0], shape.points[shape.points.length - 1]];
       result.push({ osm: shape.osm, point: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], ...details });
     }

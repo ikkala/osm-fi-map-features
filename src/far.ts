@@ -1,4 +1,3 @@
-// A tile seen from afar: a coarse ground cover picture, coarse heights and every building as a box, a vessel's marked.
 import { fillPolygon, fillSegment, growingCells } from "./cells.ts";
 import { boxCentre, orientedBox, type Point, type Ring } from "./geometry.ts";
 import type { AreaKind, Building } from "./osm.ts";
@@ -7,15 +6,15 @@ import { inTunnel } from "./profile.ts";
 import { RAIL_WIDTH_M } from "./ways.ts";
 
 /**
- * What a cell of the cover shows, by its index (see FarTile.cover); new classes go at the end, so the indices stay.
+ * What a cell of FarTile.cover shows, by its index: new classes go at the end, so the indices stay.
  * Outside every area it is "growing" or "hard" where the tile tells (openGround), else "ground".
  */
 export const FAR_CLASSES = ["ground", "grass", "forest", "sand", "rock", "pitch", "paved", "water", "road", "path", "rail", "field", "growing", "hard"] as const;
 export type FarClass = (typeof FAR_CLASSES)[number];
 
-/** A building as the box around its outline, with a side along one of its edges. */
+/** A building as the box around its outline, a side along one of its edges */
 export interface FarBox {
-  /** The box's centre, meters east and north of the map origin */
+  /** Meters east and north of the map origin */
   center: Point;
   /** The direction of its long side, radians counter-clockwise from east (0 ... pi); a vessel's toward its bow (0 ... 2 pi) */
   angle: number;
@@ -29,16 +28,13 @@ export interface FarBox {
   height: number;
   colour?: string;
   roofColour?: string;
-  /** The roof's colour is the orthophoto's (Building.roofColourFromPhoto) */
   roofColourFromPhoto?: boolean;
-  /** A vessel moored as a building (isVessel): its box's angle points to its bow, the outline's narrower end */
   vessel?: true;
 }
 
 export interface FarTile {
   /** size × size cells from the north-west corner, row by row, each a base-36 index into FAR_CLASSES */
   cover: { size: number; cells: string };
-  /** The ground's heights on a coarse grid (unset when the tile has none) */
   heights?: Heights;
   boxes: FarBox[];
 }
@@ -55,8 +51,7 @@ export interface FarOptions {
 const COVER_SIZE = 128;
 const HEIGHT_COUNT = 17;
 const MIN_AREA_M2 = 40;
-/** Areas in painting order, later ones over earlier ones, and the class each is painted as */
-const AREA_ORDER: AreaKind[] = ["field", "grass", "forest", "sand", "rock", "pitch", "paved", "platform", "water"];
+const PAINTING_ORDER: AreaKind[] = ["field", "grass", "forest", "sand", "rock", "pitch", "paved", "platform", "water"];
 const AREA_CLASS: Record<AreaKind, FarClass> = {
   field: "field",
   grass: "grass",
@@ -68,21 +63,17 @@ const AREA_CLASS: Record<AreaKind, FarClass> = {
   platform: "paved",
   water: "water",
 };
-/** highway=* values drawn as paths rather than roads */
 const PATHS = new Set(["footway", "pedestrian", "cycleway", "path", "track", "bridleway", "steps"]);
 const PATH_WIDTH_M = 2;
 const ROAD_WIDTH_M = 6;
-/** building=* values of vessels */
 const VESSEL_KINDS = new Set(["ship"]);
-/** A vessel's ends are told apart by its outline's width this share of its length ahead of its middle and astern */
-const BOW_REACH = 0.35;
+const BOW_SHARE_OF_LENGTH = 0.35;
 
-/** Whether a building is a vessel moored as one (building=ship) */
 export function isVessel(building: Building): boolean {
   return VESSEL_KINDS.has(building.kind);
 }
 
-/** The summary of a tile of tileSize meters for drawing it from afar. */
+/** `tileSize` in meters */
 export function farTile(tile: Tile, tileSize: number, options: FarOptions = {}): FarTile {
   const far: FarTile = {
     cover: cover(tile, tileSize, options.coverSize ?? COVER_SIZE),
@@ -102,19 +93,19 @@ function cover(tile: Tile, tileSize: number, size: number): { size: number; cell
   const cells = new Uint8Array(size * size);
   const rect = tileRect(tile, tileSize);
   const scale = size / tileSize;
-  // cell coordinates: x east from the west edge, y south from the north edge
   const toCell = ([e, n]: Point): Point => [(e - rect.minX) * scale, (rect.maxY - n) * scale];
 
   if (tile.openGround) {
     const growing = growingCells(tile.openGround);
     const { size: open } = tile.openGround;
     const [growingClass, hardClass] = [classIndex("growing"), classIndex("hard")];
+    // the cover's rows run from the north, openGround's from the south
     for (let i = 0; i < cells.length; i++) {
       const row = Math.floor(((size - 0.5 - Math.floor(i / size)) * open) / size);
       cells[i] = growing[row * open + Math.floor((((i % size) + 0.5) * open) / size)] ? growingClass : hardClass;
     }
   }
-  for (const kind of AREA_ORDER) {
+  for (const kind of PAINTING_ORDER) {
     const value = classIndex(AREA_CLASS[kind]);
     for (const area of tile.areas) {
       if (area.kind !== kind) {
@@ -148,7 +139,7 @@ function cover(tile: Tile, tileSize: number, size: number): { size: number; cell
   return { size, cells: text };
 }
 
-function boxes(tile: Tile, minArea: number): FarBox[] {
+function boxes(tile: Tile, minAreaM2: number): FarBox[] {
   const result: FarBox[] = [];
   for (const building of tile.buildings) {
     const outer = building.polygon.outer;
@@ -156,7 +147,7 @@ function boxes(tile: Tile, minArea: number): FarBox[] {
       continue;
     }
     const { angle, length, width } = orientedBox(outer);
-    if (length * width < minArea) {
+    if (length * width < minAreaM2) {
       continue;
     }
     const center = boxCentre(outer, angle);
@@ -189,41 +180,39 @@ function boxes(tile: Tile, minArea: number): FarBox[] {
   return result;
 }
 
-/** The direction along angle (or against it) to the ring's narrower end */
+/** The bow is the outline's narrower end */
 function bowAngle(ring: Ring, center: Point, angle: number, length: number): number {
-  const reach = length * BOW_REACH;
+  const reach = length * BOW_SHARE_OF_LENGTH;
   return widthAcross(ring, center, angle, -reach) < widthAcross(ring, center, angle, reach) ? angle + Math.PI : angle;
 }
 
-/** How wide the ring is across the line through it u meters from center along angle */
-function widthAcross(ring: Ring, center: Point, angle: number, u: number): number {
+function widthAcross(ring: Ring, center: Point, angle: number, alongM: number): number {
   const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
   const frame = ring.map(([e, n]): Point => [(e - center[0]) * cos + (n - center[1]) * sin, -(e - center[0]) * sin + (n - center[1]) * cos]);
   let [low, high] = [Infinity, -Infinity];
   for (let i = 0; i < frame.length; i++) {
     const [a, b] = [frame[i], frame[(i + 1) % frame.length]];
-    if (a[0] <= u !== b[0] <= u) {
-      const v = a[1] + ((b[1] - a[1]) * (u - a[0])) / (b[0] - a[0]);
+    if (a[0] <= alongM !== b[0] <= alongM) {
+      const v = a[1] + ((b[1] - a[1]) * (alongM - a[0])) / (b[0] - a[0]);
       [low, high] = [Math.min(low, v), Math.max(high, v)];
     }
   }
   return high >= low ? high - low : 0;
 }
 
-/** The heights resampled (bilinear) to count × count points over the tile, edges included. */
 function coarseHeights(heights: Heights, tileSize: number, count: number): Heights {
   const step = tileSize / (count - 1);
   const values: number[] = [];
   for (let row = 0; row < count; row++) {
     for (let col = 0; col < count; col++) {
-      values.push(Math.round(heightAt(heights, col * step, row * step)));
+      values.push(Math.round(heightDmAt(heights, col * step, row * step)));
     }
   }
   return { step, count, values };
 }
 
-/** Decimeters above sea level at e, n meters from the grid's south-west corner (clamped to the grid). */
-function heightAt(heights: Heights, e: number, n: number): number {
+/** At e, n meters from the grid's south-west corner */
+function heightDmAt(heights: Heights, e: number, n: number): number {
   const last = heights.count - 1;
   const fc = Math.min(last, Math.max(0, e / heights.step));
   const fr = Math.min(last, Math.max(0, n / heights.step));
