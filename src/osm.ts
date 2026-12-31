@@ -738,7 +738,7 @@ export function unionQuery(box: GeoBox, timeout: number, selectors: string[], ou
 export function overpassQuery(box: GeoBox): string {
   const selectors = ["way[highway]", "way[railway]", "way[building]", "way[\"building:part\"]", "way[amenity=shelter][shelter_type=public_transport]", "node[natural~\"^(tree|shrub)$\"]", "way[natural=tree_row]", "node[highway=street_lamp]",
     "node[highway~\"^(crossing|traffic_signals)$\"]", "node[barrier=gate]", "way[barrier~\"^(fence|wall|retaining_wall|hedge|kerb)$\"]", "way[man_made=bridge]", `way[man_made~"^(${[...STRUCTURES].join("|")})$"]`, "way[\"roof:ridge\"=yes]"];
-  const relations = ["relation[building][type=multipolygon]", "relation[\"building:part\"][type=multipolygon]", "relation[man_made=bridge][type=multipolygon]"];
+  const relations = ["relation[building][type=multipolygon]", "relation[\"building:part\"][type=multipolygon]", "relation[man_made=bridge][type=multipolygon]", "relation[highway][type=multipolygon]"];
   const byKey = new Map<string, string[]>();
   for (const [key, values] of AREA_RULES) {
     byKey.set(key, [...(byKey.get(key) ?? []), ...Object.keys(values)]);
@@ -1062,8 +1062,7 @@ export function parseOsm(elements: OsmElement[], origin: GeoPoint): ParseResult 
       const polygon = () => orientRings({ outer: points, holes: [] });
       // a closed way as a line goes back to its start: the outline's points leave the closing one out
       const line = closed && points.length >= 3 ? [...points, points[0]] : points;
-      // a road under construction is drawn as the road it will be: it is mostly there, and in use between works
-      const road = tags.highway === "construction" && tags.construction ? { ...tags, highway: tags.construction } : tags;
+      const road = asBuilt(tags);
       if (road.highway && closed && road.area === "yes") {
         // a square or a plaza drawn as an area, not a line
         addArea(features, osm, "paved", polygon(), { surface: road.surface, carriageway: forVehicles(road.highway) });
@@ -1141,7 +1140,14 @@ export function parseOsm(elements: OsmElement[], origin: GeoPoint): ParseResult 
       if (unclosed > 0) {
         warnings.push(`${osm} (${tags.name ?? "unnamed"}): ${unclosed} unclosed ring(s) dropped`);
       }
+      const road = asBuilt(tags);
+      // a square with holes or of many ways; a multipolygon is an area without area=yes, but one of services or a rest
+      // area is not a road's
+      const square = road.highway !== undefined && ROAD_WIDTHS[road.highway] !== undefined && areaKind(tags) !== "paved";
       for (const polygon of polygons) {
+        if (square) {
+          addArea(features, osm, "paved", polygon, { surface: road.surface, carriageway: forVehicles(road.highway) });
+        }
         addPolygonFeature(features, bridgeOutlines, playgrounds, pitches, floodlit, osm, tags, polygon);
       }
     }
@@ -1295,6 +1301,11 @@ function addArea(features: MapFeatures, osm: string, kind: AreaKind, polygon: Po
     ...truthy({ cover, leafType, surface, flowing, parking, carriageway }),
     polygon,
   });
+}
+
+/** A road under construction as the road it will be: it is mostly there, and in use between works */
+function asBuilt(tags: Tags): Tags {
+  return tags.highway === "construction" && tags.construction ? { ...tags, highway: tags.construction } : tags;
 }
 
 /** Whether highway=* is a road for vehicles, not a way for people alone, a traffic island or a platform */

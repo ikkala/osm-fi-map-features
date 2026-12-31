@@ -1208,6 +1208,25 @@ test("a road for vehicles drawn as an area is a carriageway, a way for people, a
   );
 });
 
+test("a square drawn as a multipolygon is paved ground with its holes, and an area of services is not", () => {
+  const ring = (role: string, geometry: ReturnType<typeof square>) => ({ type: "way" as const, ref: 1, role, geometry });
+  const { features } = parseWorld(
+    [
+      { type: "relation", id: 1, tags: { type: "multipolygon", highway: "pedestrian", amenity: "marketplace", surface: "sett" }, members: [ring("outer", square(0, 0, 40)), ring("inner", square(10, 10, 5))] },
+      { type: "relation", id: 2, tags: { type: "multipolygon", highway: "service" }, members: [ring("outer", square(60, 0, 20))] },
+      { type: "relation", id: 3, tags: { type: "multipolygon", highway: "services" }, members: [ring("outer", square(90, 0, 20))] },
+      { type: "relation", id: 4, tags: { type: "multipolygon", highway: "pedestrian", place: "square" }, members: [ring("outer", square(120, 0, 20))] },
+    ],
+    origin,
+  );
+  assert.deepEqual(
+    features.areas.map((a) => [a.osm, a.kind, a.surface, a.carriageway === true, a.polygon.holes.length]),
+    [["r1", "paved", "sett", false, 1], ["r2", "paved", undefined, true, 0], ["r4", "paved", undefined, false, 0]],
+  );
+  assert.equal(features.roads.length, 0);
+  assert.ok(overpassQuery({ south: 61, west: 23, north: 62, east: 24 }).includes("relation[highway][type=multipolygon]"));
+});
+
 test("parts take the frame and roof material of their outline", () => {
   const outline: Building = {
     osm: "w1", kind: "church", part: false, hasParts: true, height: 20, minHeight: 0, frameMaterial: "brick", roofMaterial: "copper",
