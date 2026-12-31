@@ -361,6 +361,29 @@ test("a deck high enough over the way under it stays as it is", () => {
   assert.equal(road.deck, undefined);
 });
 
+test("an embankment goes on over the end of a way where only one other goes on, and stops short of a junction", () => {
+  const build = (...more: BridgeLine[]) => {
+    const west: BridgeLine = { bridge: false, line: [[-100, 0], [0, 0]] };
+    const bridge: BridgeLine = { bridge: true, line: [[0, 0], [60, 0]] };
+    const near: BridgeLine = { bridge: false, line: [[60, 0], [70, 0]] };
+    const far: BridgeLine = { bridge: false, line: [[170, 0], [70, 0]] };
+    const lines = [west, bridge, near, far, ...more];
+    const least = (l: BridgeLine) => (l === bridge ? [{ p: [30, 0] satisfies Point, h: 106 }] : []);
+    setBridgeDecks(lines, () => 100, undefined, undefined, { least, grade: () => 0.1 });
+    return { lines, bridge, near, far };
+  };
+  const { lines, bridge, near, far } = build();
+  const rounded = (heights: number[] | undefined) => heights?.map((h) => Math.round(h * 1000) / 1000);
+  assert.ok(Math.abs(deckAt(bridge.line, defined(bridge.deck), [30, 0]) - 106) < 1e-9);
+  assert.deepEqual(rounded(near.deck), [103, 102]);
+  const foot = defined(lines.find((l) => l !== near && l.deck && l.line.some(([e]) => e === 70)));
+  assert.deepEqual([foot.line.map(([e]) => Math.round(e)), rounded(foot.deck)], [[90, 70], [100, 102]]);
+  assert.equal(far.deck, undefined);
+  const met = build({ bridge: false, line: [[70, 0], [70, 40]] });
+  assert.deepEqual(rounded(met.near.deck), [101, 100]);
+  assert.equal(met.lines.filter((l) => !l.bridge && l.deck && l.line.some(([e]) => e > 70)).length, 0);
+});
+
 test("a landing rises no more than its embankment can come down at the grade by a way of other users it crosses", () => {
   const [crossedM, grade] = [5, 0.1];
   const flat = () => 100;
