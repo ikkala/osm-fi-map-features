@@ -23,9 +23,12 @@ npm run build       # dist/, which the package's exports point to
   changed makes it wrong. It names the constant, or says it in words that stay true when it is tuned. `src/docs.test.ts`
   holds it to that as far as a test can, and to naming only constants the code has.
 - No new comments but a true why the code cannot tell (how a source errs, why the obvious way is wrong, why a limit is
-  what it is), in a line. What a thing is, and its unit (`widthM`, `angleRad`), goes into its name or type; a name never
-  tells a reason, nor is it a sentence, and no function or type is made only to carry a comment's words. The exported
-  types and options may tell their unit, order, coordinate system and what a missing value means.
+  what it is), in a line. What a thing is, and its unit (`widthM`, `angleRad`), goes into its name or type. Let the code
+  tell a why too where it does so naturally: a condition written out (`process.platform === "win32" && code === "EPERM"`),
+  a part taken out into a function of its own, a needless one inlined. A name is true without a comment beside it; it
+  never tells a reason, nor is it a sentence, and no function or type is made only to carry a comment's words. The
+  exported types and options may tell their unit, order, coordinate system and what a missing value means. A comment
+  that tells a reason, a quirk or a contract goes only with what it tells of, not because the code looks evident without it.
   A hook of Claude Code, the commit's hook and a test (`scripts/comments.ts`) let through only the comments of
   `allowed-comments.txt`: propose a new one to the developer at the end of the work, and add it, once approved, with
   `npm run comments -- --allow <file> "<text>"`.
