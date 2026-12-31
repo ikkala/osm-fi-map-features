@@ -428,3 +428,23 @@ test("bridge lines meeting end to end where a way on the ground leads on land th
   assert.ok(Math.abs(defined(a.deck)[2] - 100) < 1e-9 && Math.abs(defined(b.deck)[0] - 100) < 1e-9);
   assert.equal(path.deck, undefined);
 });
+
+test("a bridge's end a step off a dip goes on level over it to the ways going on from there", () => {
+  const dip = (e: number) => (e > 1.5 && e < 3.6 ? 98.9 : 100);
+  const build = (heightAtDip: (e: number) => number) => {
+    const west: BridgeLine = { bridge: false, line: [[-60, 0], [3, 0]] };
+    const north: BridgeLine = { bridge: false, line: [[3, 0], [-20, 20], [-50, 40]] };
+    const short: BridgeLine = { bridge: false, line: [[3, 0], [3.8, 0]] };
+    const bridge: BridgeLine = { bridge: true, line: [[3.8, 0], [40, 0]] };
+    const lines = [west, north, short, bridge];
+    setBridgeDecks(lines, heightAtDip, undefined, undefined, { least: () => [], grade: () => 0.05 });
+    return { short, ramps: lines.filter((l) => l.deck && l !== bridge && l !== short) };
+  };
+  const { short, ramps } = build(dip);
+  assert.equal(ramps.length, 2);
+  for (const { deck } of [short, ...ramps]) {
+    assert.ok(Math.min(...defined(deck)) > 99.7);
+  }
+  const falling = build((e) => (e < 3.6 ? 98.9 : 100));
+  assert.deepEqual([falling.short.deck, falling.ramps], [undefined, []]);
+});
