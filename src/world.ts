@@ -28,7 +28,7 @@ import { mergeTrees, moveTreesOffWays, plantForests } from "./forests.ts";
 import type { Ground, HeightAt } from "./ground.ts";
 import { taggedGambrels } from "./gambrelRoofs.ts";
 import { taggedRounds } from "./roundRoofs.ts";
-import { pointKey, simplifyLine, type Point, type Polygon, type Rect } from "./geometry.ts";
+import { grownRect, pointKey, simplifyLine, type Point, type Polygon, type Rect } from "./geometry.ts";
 import { placeLamps } from "./lamps.ts";
 import { fillLitWays } from "./litLamps.ts";
 import { landmarkQuery, moveLandmarksOffWays, parseLandmarks } from "./landmarks.ts";
@@ -36,6 +36,8 @@ import { applyLaserShapes, type LaserRoofShape } from "./laserRoofShapes.ts";
 import { fetchLaserRoofs, LASER_ATTRIBUTION } from "./laserScanning.ts";
 import { fetchLaserTrees } from "./laserTrees.ts";
 import { splitByMeasuredParts } from "./measuredParts.ts";
+import type { OpenGround } from "./cells.ts";
+import { ASKED_M, fetchGround, openGrounds } from "./openGround.ts";
 import { fetchRoofColours, ORTHO_ATTRIBUTION } from "./ortho.ts";
 import { bounds, LEVEL_HEIGHT_M, parseOsm, type Building, type GeoBox, type OsmElement, type OverpassResponse, type Tree } from "./osm.ts";
 import { widenForParked } from "./parkedWidths.ts";
@@ -62,7 +64,7 @@ import { fitRoomsUnderDecks, openPortals, portalWallsAt, raiseToWalls, rampsOut,
 import { leastDecks, lowerUnderBridges, tramBedCeiling } from "./underbridges.ts";
 import { parseWaterways, setWaterLevels, waterwayQuery, type WaterLevels } from "./waterways.ts";
 import { parseFairways, waterRoutes, type Fairway, type WaterRoutes } from "./waterRoutes.ts";
-import { tileName, tilesRect, type TileKey } from "./tiles.ts";
+import { tileName, tileRect, tilesRect, type TileKey } from "./tiles.ts";
 import { GRADE, isRoad, userOf, type Way } from "./ways.ts";
 import { assignWindows } from "./windows.ts";
 import { messageOf } from "./json.ts";
@@ -370,6 +372,33 @@ export async function roofColourStage(world: OsmWorld, sources: Sources, after: 
   } catch (err) {
     logger.warn(`warning: no roof colours from the orthophoto: ${messageOf(err)}`);
     return [];
+  }
+}
+
+/** What the ground outside the areas is in each of the tiles (of size m), by the orthophoto; `toTm`: a map point in TM35FIN */
+export async function openGroundStage(
+  world: OsmWorld,
+  sources: Sources,
+  tiles: TileKey[],
+  size: number,
+  toTm: (e: number, n: number) => Point,
+  logger: Logger,
+): Promise<((tile: TileKey) => OpenGround) | undefined> {
+  const { mmlApiKey: apiKey, cache, refresh } = sources;
+  if (!apiKey) {
+    return undefined;
+  }
+  const boxes = tiles.map((tile) => {
+    const { minX, minY, maxX, maxY } = grownRect(tileRect(tile, size), ASKED_M);
+    return bounds([toTm(minX, minY), toTm(minX, maxY), toTm(maxX, minY), toTm(maxX, maxY)]);
+  });
+  try {
+    const { telling, cached, fetched } = await fetchGround(boxes, { apiKey, cache, refresh, log: (message) => logger.log(message) });
+    logger.log(`the ground outside the areas told by the orthophoto (${cached} squares cached, ${fetched} fetched)`);
+    return openGrounds(world.features, size, (e, n) => telling(...toTm(e, n)));
+  } catch (err) {
+    logger.warn(`warning: the orthophoto tells no ground: ${messageOf(err)}`);
+    return undefined;
   }
 }
 

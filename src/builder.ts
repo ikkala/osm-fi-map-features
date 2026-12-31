@@ -3,6 +3,7 @@
 import type { SourceCache } from "./cache.ts";
 import { elevationAt, ELEVATION_ATTRIBUTION, fetchElevation, toTm35fin, type ElevationGrid } from "./elevation.ts";
 import { grownRect, pushTo, type Point, type Rect } from "./geometry.ts";
+import { ORTHO_ATTRIBUTION } from "./ortho.ts";
 import { bounds, elementsWithin, fetchOverpass, mergeOverpass, overpassQuery, type GeoBox, type OsmElement } from "./osm.ts";
 import type { OsmData } from "./pbf.ts";
 import { inGeoBox, LocalProjection, type GeoPoint } from "./projection.ts";
@@ -29,6 +30,7 @@ import {
   pierStage,
   pitchStage,
   registerStage,
+  openGroundStage,
   roofColourStage,
   spanStage,
   steppedGround,
@@ -401,8 +403,19 @@ export class MapBuilder {
     const waterRoutes = waterRouteStage(world, fairways, keys, size, logger);
     const water = buildingGround ? await waterStage(world, sources, buildingGround, logger) : undefined;
 
+    const toTm = latticed((e, n) => toTm35fin(this.#projection.toGeo([e, n])), size, TM_LATTICE_M);
+    const openGround = await openGroundStage(world, sources, built, size, toTm, logger);
+    if (openGround && !attributions.includes(ORTHO_ATTRIBUTION)) {
+      attributions.push(ORTHO_ATTRIBUTION);
+    }
+
     const { features } = world;
     const tiles = new Map(cutIntoTiles(features, built, size).map((tile) => [tileName(tile), tile]));
+    if (openGround) {
+      for (const tile of tiles.values()) {
+        tile.openGround = openGround(tile);
+      }
+    }
     if (water) {
       cutWaterways(tiles, water.waterways, size);
     }

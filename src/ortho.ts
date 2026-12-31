@@ -153,8 +153,8 @@ export function roofColour(raster: Raster, outline: Polygon, dark: [number, numb
   );
 }
 
-/** Fetches the orthophoto for a TM35FIN box (snapped out to whole pixels). */
-export async function fetchOrtho(box: TmBox, apiKey: string): Promise<Raster> {
+/** Fetches the orthophoto for a TM35FIN box (snapped out to whole pixels), each of its pixels the mean of `coarser` a side. */
+export async function fetchOrtho(box: TmBox, apiKey: string, coarser = 1): Promise<Raster> {
   const minE = Math.floor(box.minE / PIXEL_SIZE_M) * PIXEL_SIZE_M;
   const minN = Math.floor(box.minN / PIXEL_SIZE_M) * PIXEL_SIZE_M;
   const maxE = Math.ceil(box.maxE / PIXEL_SIZE_M) * PIXEL_SIZE_M;
@@ -162,7 +162,7 @@ export async function fetchOrtho(box: TmBox, apiKey: string): Promise<Raster> {
   if (maxE - minE > MAX_SIDE_M || maxN - minN > MAX_SIDE_M) {
     throw new Error(`the orthophoto area is over ${MAX_SIDE_M} m a side`);
   }
-  const query = new URLSearchParams({ service: "WCS", version: "2.0.1", request: "GetCoverage", CoverageID: COVERAGE, format: "image/tiff" });
+  const query = new URLSearchParams({ service: "WCS", version: "2.0.1", request: "GetCoverage", CoverageID: COVERAGE, format: "image/tiff", ...(coarser > 1 && { SCALEFACTOR: String(1 / coarser) }) });
   const res = await fetch(`${WCS_URL}?${query}&SUBSET=E(${minE},${maxE})&SUBSET=N(${minN},${maxN})`, {
     // Basic Auth with the key as the user name keeps it out of URLs that end up in logs
     headers: { authorization: `Basic ${Buffer.from(`${apiKey}:`).toString("base64")}` },
@@ -172,10 +172,11 @@ export async function fetchOrtho(box: TmBox, apiKey: string): Promise<Raster> {
     throw new Error(`orthophoto request failed (${res.status}): ${new TextDecoder().decode(bytes.subarray(0, 500))}`);
   }
   const { width, height, rgb } = parseTiff(bytes);
-  if (width !== Math.round((maxE - minE) / PIXEL_SIZE_M) || height !== Math.round((maxN - minN) / PIXEL_SIZE_M)) {
+  const pixelSize = PIXEL_SIZE_M * coarser;
+  if (width !== Math.round((maxE - minE) / pixelSize) || height !== Math.round((maxN - minN) / pixelSize)) {
     throw new Error(`the orthophoto is ${width} x ${height} pixels, not the ${maxE - minE} x ${maxN - minN} m asked for`);
   }
-  return { west: minE, north: maxN, pixelSize: PIXEL_SIZE_M, width, height, rgb };
+  return { west: minE, north: maxN, pixelSize, width, height, rgb };
 }
 
 export interface RoofColourResult {

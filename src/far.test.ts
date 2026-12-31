@@ -65,7 +65,7 @@ test("farTile's cover paints areas, then roads, paths and rails over them, rows 
   assert.equal(cell(far.cover.cells, 105, 250), "ground");
 });
 
-test("farTile's cover paints fields under the other areas, as the last class", () => {
+test("farTile's cover paints fields under the other areas", () => {
   const field: Point[] = [[100, 200], [150, 200], [150, 300], [100, 300]];
   const woods: Point[] = [[100, 250], [130, 250], [130, 300], [100, 300]];
   const far = farTile(
@@ -79,7 +79,12 @@ test("farTile's cover paints fields under the other areas, as the last class", (
     { coverSize: 10 },
   );
   assert.deepEqual([cell(far.cover.cells, 140, 225), cell(far.cover.cells, 115, 275), cell(far.cover.cells, 175, 225)], ["field", "forest", "ground"]);
-  assert.equal(FAR_CLASSES.indexOf("field"), FAR_CLASSES.length - 1);
+});
+
+test("farTile's cover tells growing from hard ground outside the areas, where the tile does", () => {
+  // two cells a side: hard but in the north-west
+  const far = farTile(tile({ openGround: { size: 2, runs: [0, 2, 1, 1] } }), 100, { coverSize: 10 });
+  assert.deepEqual([cell(far.cover.cells, 110, 210), cell(far.cover.cells, 110, 290), cell(far.cover.cells, 190, 290)], ["hard", "growing", "hard"]);
 });
 
 test("farTile makes a turned building a box around it, and leaves out small ones and outlines with parts", () => {
