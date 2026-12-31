@@ -1,0 +1,1642 @@
+scripts/checkComments.ts
+  npm run comments                             the comments that are not allowed, in the code or (--staged) in the commit npm run comments -- --allow <file> "<text>"  allows one, once the developer has approved it npm run comments -- --allow                  allows all there are now npm run comments -- --prune                  drops from the list those the code no longer has
+  What is wrong, a line each
+
+scripts/commentHook.ts
+  Claude Code's PreToolUse hook (.claude/settings.json): the tool's call comes as JSON on stdin, the decision goes to stdout.
+
+scripts/comments.ts
+  TypeScript 7 has no parser to call from JavaScript, so the source is scanned here
+  A comment allowed in one file is allowed in all, so that code can be moved
+
+scripts/measureStoreys.ts
+  Measures storey heights from a map's cached sources, for the eras between the years given and for each decade: npm run measure-storeys -- <cache dir> [<year> ...]     e.g. npm run measure-storeys -- .cache 1920 1946 1960
+  the response of the buildings' query is the one with the most buildings
+  the pages may overlap
+
+src/ages.ts
+  Older buildings have taller storeys. Parts keep their height so that the parts of a building still meet. The heights stay marked as counted from storeys, for a measured one to replace. Returns how many got taller
+
+src/bareGround.ts
+  The elevation model has no ground under a deck, only the gap spanned from the ground around, the embankments and abutments at the bridge's ends included: a hump that a way passing under would lie on. Here the gap is spanned along a way crossing under, as its cut or valley runs along it, and elsewhere across the bridge.
+  The model's span of a bridge's gap reaches this far past the deck's sides
+  Short of the bridge's end, where it lands on the ground
+  a boardwalk lies on the ground
+  A tunnel's floor is taken to be as high as the highest portal of its network: it is no higher
+
+src/barriers.ts
+  In OSM a fence often runs on over a path with no opening of its own. A parapet, and a railing on a layer over the ground, stand on a bridge's deck, over the ways passing under it: they open at their gates alone.
+  Farther out of the deck's edge than other barriers, as a bridge is often wider than its width in OSM
+  A barrier crossing a tunnel's line this near its end is the wall its portal is in
+  Run after streets.ts, which finds the features' gates
+  A barrier stands on the ground, which is under the deck where it runs along a bridge: those stretches are left out, a railing's kept as onDeck. A railing on a layer has none on the ground, across what passes under the bridge.
+  it holds up the ground under the bridge
+  it passes under the deck, unless the deck is too low for it, as where the bridge lands
+  a gate across the barrier, as one between it and a wall, is no opening in it
+
+src/bases.test.ts
+  a slope up to the east, with a hump on a building's west edge between its corners
+  the lid's top at the last point sampled inside the building, e = 8
+  thinner than a storey, a canopy is lifted whole; floors over a passage keep their top
+  it stands at its lowest corner, 100, and the way's highest ground sampled under it is 104.5 to 105
+
+src/bases.ts
+  So that a building does not tower on a steep slope
+  Often down to a basement or up a ramp: they say nothing of the floor
+  Returns how many buildings got a base. Those made taller for a door up the slope are pushed to raised. lowAt is the ground stepped at the buildings' walls, which the walls reach down to
+  a carport stands as a building does, at its highest ground: there is room for a car under all of it on a slope
+  on a lid its posts do not reach down into the tunnel
+
+src/bicycleParking.ts
+  OSM element, e.g. "n123"
+  An area's middle
+  An area's, counterclockwise
+  bicycle_parking=*: stands, wall_loops, rack, shed, building, ...
+  covered=yes, or a shed or building of its own
+  access=* when not for everyone (private, customers, ...)
+  level=* when not 0, the ground floor
+  layer=* when not 0: 1 or more on a bridge
+  The height of the bridge deck it stands on
+  a row of stands drawn as a line
+
+src/bridges.test.ts
+  32 steps are 5.12 m
+  the crest's curve rounds the deck a little under the steps' height
+  12 steps are 1.92 m
+  10 steps are 1.6 m
+  the flights tell the landing's ends 141.3 m and 146.2 m
+  the way leaving is listed first, so that its deck has to wait for the bridge's
+  30 steps are 4.8 m
+  the crest's curve rounds the deck a little under what the steps tell
+  the street crosses the west approach 5 m out, so the west landing may rise 0.5 m
+  short of the room, as the deck is no steeper than the grade from there
+  the street crosses only the north track's west approach, 5 m out: both west landings may rise 0.5 m
+
+src/bridges.ts
+  The elevation model is bare ground, so a deck runs from the ground at one end of a span (bridge ways joined end to end) to the other, through the heights that steps up to it tell. The model smooths the cut under a bridge into a wider hollow, so an end's height is taken where the approach to it stops rising steeply.
+  `deck` and `floor` are heights at its points
+  Along the line
+  Over 0 also for a way on a structure that is not tagged a bridge
+  The heights its deck's top must at least have
+  Whether the line meets a way of other users at p: an embankment must not bury a level crossing
+  The bridge outline a line is on: the spans on one rise together
+  In a step: where the ground rises less, it has stopped rising steeply
+  The hollow's bottom may reach on this far from the bridge's end
+  Returns how many points of spans steps told the height of
+  one in a tunnel or ramping down to one goes as a bridge, as its line must keep its points
+  a junction of bridge lines has no ground of its own: it hangs between the spans' other ends like a stretched net
+  an end going into a building is at whatever floor, not at the ground
+  the lines whose decks a span may end on
+  a landing may rise as high as its embankments can still come down from before a level crossing or their ends
+  the spans on one outline (tracks side by side) rise together: a landing no higher than the others' nearest it may
+  how high the grade leaves the deck from its least heights on
+  the crests' curves may round the deck under its least heights
+  a span ending on a deck waits for it, but spans ending on each other would wait for ever
+  steps up to an end may have told its deck higher than the ground there
+  Level over dips narrower than BOARDWALK_SPAN_M
+  The lowest line above all the heights that bends one way only
+  The distances strictly between d0 and d1, in the order from d0 on, where a deck needs a point
+  From the bridge's end to where the ground stops rising steeply
+  The ground there
+  How far along a line its nearest point to p is, `at` the distances of the line's points by their index
+  Undefined past the line's end
+
+src/browser.test.ts
+  A web page that loads these modules has a stand-in for the imports allowed here alone, and none of them loads there with one more. Put what needs Node in a module these do not import (as openGround.ts, apart from cells.ts).
+  An import, or an export of another module's things; one of types alone does not load the module
+
+src/builder.test.ts
+  one of 24: seven Overpass queries and the building register, which fails, of 3 pieces each
+
+src/builder.ts
+  So that a long road segment crossing a tile's corner is not missed
+  The public Overpass servers give an address two slots
+  The elevation model's cell size
+  The projection to the elevation model's coordinates is nearly linear over a tile: exact on a lattice, interpolated between
+  Map coordinates are meters east and north of this point
+  Every tile that touches this box, or one of these boxes, is part of the map
+  Fetches the sources in squares of this many tiles a side, so that no request grows with the map and the responses stay cached where it does not change; by default in one piece
+  Fetches the sources again instead of using the cache
+  OSM data read from a file (readOsmPbf), which answers the Overpass queries in place of overpassUrl
+  Maanmittauslaitos open interfaces: ground heights, bridge decks, roof colours and laser-scanned roofs when set
+  The tree registers to take street and park trees from, of those that cover the area; TREE_REGISTERS by default
+  The 3D building parts to take measured roof tops from, of those that cover the area; ROOF_TOP_SOURCES by default
+  Tunnels' floors known at points, from plans or surveys (the height of the way's surface, m, in the elevation model's system, N2000): the tunnel's point nearest each, within a few meters, has that floor, in place of one hung under the ground over it; with a `name`, the nearest point of the tunnels of that name=*
+  Corrects the elevation model's height (m) at a point (m), where the ground has changed since it was scanned
+  Builds only these tiles, from the tunnels and the features within marginM: as in the whole map unless more reaches them
+  The console by default
+  Meters
+  West to east within south to north
+  When the OpenStreetMap data was taken, as Overpass tells it
+  The attributions of the data used, which a published map must show
+  The first tile asked for builds the whole area: bridges, tunnels and multipolygons reach over tile edges
+  Of the whole map, or of the part built
+  Undefined when it is not one of the map's tiles, or not of the part built
+  the corners' TM35FIN box covers the piece's tiles, turned or not
+  must follow the queries the stages of world.ts make: for each piece seven of Overpass and the building register, and with the key the elevation model and the waterways' query
+  the other asker stops too, rather than fetching on while the caller goes on
+  the source's pieces left are not asked
+  TODO: buildings with entrances on several levels, or steps at the door, stand at the wrong one.
+  the retaining walls' steps where the walls stand once opened for the ways through them, as the tiles have them
+  Neighbouring pieces' responses both have the entries between them, and a register may itself list one twice: each is taken as many times as in the piece that has it most often. In the order of their JSON, not to hang on the pieces'
+
+src/buildingParts.ts
+  Vehicles in Finland may be 4.4 m tall
+  An outline may hold a part's centroid but not the part: a chimney mapped inside its pedestal's parts holds only some of them, the building around both all
+  The outlines a part is in, smallest first
+  By the part: the smallest of nested outlines
+  Mappers tag the materials, the colour and the year on the outline only. Returns how many parts got any of them
+  Mappers often give parts to only some of a building, whose outline must then be drawn too
+  Mappers often give parts only to what stands out, leaving nothing under one that starts higher. A tunnel or a passage under it does not keep it floating: its room is opened through the filler (openPassages)
+  Mappers sometimes leave out a ground floor (building:min_level=1 over shops on the street). A passage through buildings does not hold one up: its room is opened through the building on the ground (openPassages)
+  building:part=* values
+  A way drawn to a building's corner is on its wall, not under it
+  Looked at in steps short enough for a way across a narrow part, a gateway's mouth
+
+src/buildingRegister.test.ts
+  29 February 1904 stands for an unknown date
+  glass is not trusted
+
+src/buildingRegister.ts
+  The most the server gives
+  julkisivumateriaali. "Lasi" (glass) is left out as unreliable: later permits for glazed parts seem to overwrite the material. "Muu" (other) says nothing
+  kantavien_rakenteiden_rakennusaine: the load-bearing frame's material
+  shops, restaurants, hotels, schools, churches, hospitals, ...
+  offices, factories, warehouses and whatever is not classified
+  The floor area of all its storeys (m²)
+  The register's placeholders for an unknown completion date
+  some demolished ("Purettu ...") buildings have only the date
+  Counts of OSM buildings, but unmatched of the register's
+  Those with uncounted storeys in a guessed pitched roof
+  Those with uncounted storeys in the walls
+  Those whose register building is mostly elsewhere
+  Those whose register building is another wing's
+  A later wing's point may fall in the old one's outline: a register building completed further outside the years the outline's start_date allows, with more floor area than it holds, is an adjoining outline's
+  With more floor area on its storeys it is a car park under the ground, say, whose point is in its entrance's kiosk
+  The register's count leaves out an attic or a half storey, which its floor area tells; but an area many times what the storeys hold is elsewhere, and the count right
+  OSM's values stay, and so do heights guessed by type
+  a register building is the whole building: its parts take after the outline (inheritFromOutlines)
+  a completion year start_date does not allow is the register's error, or another building's
+  One register building may stand for several adjoining outlines, such as a row of houses
+  A smaller one is a porch, a shed or a bin store rather than rooms of the building
+  For outlines without a register building of their own, such as a stairwell between two wings. Returns how many took something
+
+src/buildingSteps.test.ts
+  as the elevation model has it: the slope under the box goes on out of its south wall, down to the street
+  the passage's half width and the margin either way
+
+src/buildingSteps.ts
+  A wall on another building's has no outside
+  Larger: a lake is over thousands of the others
+  highway=*
+  The elevation model has no ground under a building, only a slope across it from the ground around: where a building is cut into a slope, the slope goes on out of its wall, a heap of ground against it. The steps take that down. Each runs from a to b with the building on the left, its low side the right, so that the ground on the wall's line is the outside's
+  steps within a slope's reach climb it: the slope is the ground's
+  a dam within a slope's reach stands on its ground
+  a part in no outline stands on its own walls
+  a bank falling into the water, at its foot or by it, is no heap
+  None where the ground inside does not go on up: that is a bank falling away from a building on its edge, no heap
+  slopeEnd tells the end only with the heights of two meters past it
+  Segments touching with an end meet, but do not cross
+
+src/businesses.test.ts
+  nearest to the wall against b, then to the yard's
+
+src/businesses.ts
+  The first match decides the category; undefined takes any value
+  A business deeper inside, as in a large building, has no front
+  Of a level=* value such as "-1", "0;1" or "1-2"
+  Run after entrances are assigned. OSM has most businesses as points without their own door, so their fronts are guessed
+  shops inside a shop=mall show only at their own doors
+  An open wall is one with no other building against it
+  outer rings run counter-clockwise and holes clockwise, so the building is on the left of every edge
+  toward: straight out of the wall, as BusinessFront's
+  Some of them farther than reach: all in the cells it touches
+
+src/cache.ts
+  Fetch again even when the cache has the data
+  `name` starts the cache keys, `title` names the source in errors
+  EPSG:4326 in WFS 2.0 is latitude first
+  count the features returned, not numberMatched, which includes ones without a geometry
+
+src/cells.ts
+  Apart from openGround.ts, so that a web page can load it without the modules of Node that one needs. The grids are size × size cells, row by row, a cell one unit wide.
+  Tells of the ground outside the tile's areas: what it has inside them and under buildings and ways means nothing
+  Cells along each side of the tile
+  size × size cells row by row from the south-west corner, eastward then northward, as the lengths of runs: growing and hard in turn, growing first (0 when the first cell is hard)
+  1 for growing, 0 for hard, in the runs' order
+
+src/cuts.test.ts
+  split 3.5 m either way of the tram: half its 3 m and the lid's edge
+  the elevation model has the platform, 101, over the pavement
+  mapped 3.5 m off the cut's middle; at its ends, where it leads on, it is on the ground
+  west of e = 12 the ground has no rims: they are to be taken where the decks cross, not at the line's ends
+  the last point has no deck beside it
+
+src/cuts.ts
+  The bare-ground elevation model shows a shallow decked tunnel as an open cut, so it gets a lid at the cut's rim and a floor at its bottom, and the ways over it are built as bridges.
+  In a step: where the ground rises less, it is the cut's rim
+  From edge to edge
+  here and below, a tunnel on a lower layer is a deep one, under the buildings
+  a tunnel beside one in a cut shares the cut, but would not find its rims, and is often mapped on the cut's wall
+  only up to the building's floor: the tunnel is in the cut under it
+  The lid's top at each point of the line; undefined where the line is not in a cut
+  The cut's bottom near the line, rather than the ground under it: the elevation model rounds the cut's sides off, and a way is often mapped on them
+  where the tunnel leads on
+  The bridges' decks run from the ground at their ends, so a lid at the cut's lower rim may be over or under them
+  a boardwalk in the cut has a deck over the floor
+  a way meeting the tunnel at its end leads on from it, and does not cross it
+  only once the others are copied from it
+
+src/deckIndex.test.ts
+  past the deck's ends a point is in front of it, not under it
+
+src/deckIndex.ts
+  A bridge way's deck runs along its line; an outline's is its pieces once they are built (setOutlineDecks), before that the nearest bridge way's.
+  The bottom of a cut under a deck reaches this far past the deck's edge
+  How far the deck or lid reaches past the way's side
+  The way's nearest to the point, and how far that is
+  Bridges and their approaches
+  The deck over a point of a way on the layer, the lower of a bridge way's and an outline's
+  an outline's deck is over the ways under its layer, as a bridge's is
+
+src/decks.test.ts
+  its ends took their height from the river under the bridge
+  on the road, with no place clear of it within reach
+  halfway between the ends' highest, 100 and 102
+  2 m up at 8 % takes 25 m
+  5 m down a ramp of 2 m over 25 m
+  the way between is split into a ramp down, a way on the ground and a ramp up
+  a piece's length off its ends
+  the curve is as long as the stretches beside it allow, so the crest is 1 m under where they meet
+  unrounded it would bend 0.8 m
+  at the lower end the deck is a little higher: at the highest within 2 m of it
+
+src/decks.ts
+  The ways on a bridge's outline (man_made=bridge) share one deck, which also covers the area between them.
+  Only at a node they share: a way passing under a bridge may have a node of its own just beside the bridge's line
+  Steeper triangles are slivers that would stand on edge
+  A work on a bridge's side is mapped on its outline
+  Also changes the lines, and splits ramps off those leading on, which go onto `lines`; none without `heightAt`
+  a tunnel's lid or floor goes point by point with the line, so such a way keeps its points
+  before its ramps are split off it with points of their own
+  an outline may also be over the embankment between two bridges, where the way between them is on the ground
+  `past`: p is past one of the way's ends
+  `start` and `end` are the heights the way is to meet at its ends. Returns the ramps split off it.
+  too short for both ramps at the grade: they are steeper
+  With a `step` of 0, only the line's own points
+  A bridge may be wider than long (a wide road over a narrow one), so its outline's shape does not tell which way it runs. Undefined where its ways do not run mostly one way, as at a junction on a bridge.
+  doubled angles, so a way and the same way reversed add up
+  the ways only cross the outline's corners
+  the highest deck near each end, so that a way ending a little short and lower does not bend it
+  Cuts the polygon's triangles and joins them again: cutting the polygon itself would leave slivers over notches
+  the ends in a fixed order, so that neighbouring triangles get the same crossing to the last bit
+  Pieces and outer rings are counter-clockwise, holes clockwise
+  several sides may start at one point, where two rings touch
+  Rise over run of the plane through three points [east, north, height]
+  `near` is the deck's point nearest p, for a landmark that finds no place with room all round it
+  A landmark with no place on the deck clear of its traffic, a work on the bridge's side by its track, is taken out of `landmarks` and counted in `aside`. A bicycle parking without a layer is as often under the bridge as on it.
+
+src/districts.test.ts
+  the label node's point, and without a label the centroid
+
+src/districts.ts
+  A user's points matched to the districts (districtOf) are a Derivative Database under the ODbL (see the README's Licences); the user's own data stays a database of its own.
+  From the largest, commonly: cities map their districts differently
+  The OSM element: "r<id>" or "w<id>"
+  One of DISTRICT_KINDS
+  Outer rings counter-clockwise, holes clockwise
+  The area-weighted centroid of its largest ring, or its label node when it has one inside it
+  m²
+  Undefined for an element that is no district
+  From the answer to districtsQuery, in meters around `origin`
+  The smallest that has the point in it, of any kind without `kind`
+  The kind the city's districts are mapped as: of those with at least `least` districts, the one whose districts have the most of the points in them, the earlier in DISTRICT_KINDS on a tie
+
+src/docs.test.ts
+  "<doc>: <what was found>", and why it is let pass
+  NAME = 12, Table.Name = 1.5, { Name = 3, ... }
+  0 and 1 are let pass: too common to tell
+
+src/edits.test.ts
+  way 13 is not in the data
+  the deleted node is still missing
+
+src/edits.ts
+  OSM XML as an editor such as JOSM saves edits not uploaded: changed elements have action="modify" or "delete", new ones a negative id.
+  A way's geometry is that of its nodes in the file, unset when some of them are not there
+  Edits of elements the data does not have (modified or deleted ones)
+  An untagged node is a vertex, whose ways are edited in its place. A relation's edit changes only its tags, or deletes it; a new relation throws, and so does a new way without all its nodes.
+  `addNew` adds the new elements, and the nodes the edits tag that the data lacks: a way's vertex, untagged before, is in no response of tagged nodes. A response of centres keeps them, moved with the geometry.
+  Each file numbers its new elements from -1: this keeps several files' apart
+
+src/elevation.test.ts
+  the west grid's edge cells would give 1007
+  again, now that the grid of the last point is the east one
+
+src/elevation.ts
+  The National Land Survey's 2 m elevation model: bare ground, meters above sea level (N2000), in ETRS-TM35FIN
+  The WCS gives at most this a side at once (5000 pixels)
+  A larger area is fetched in pieces of at most this a side
+  ETRS-TM35FIN (EPSG:3067)
+  [easting, northing]
+  Heights in meters, row by row; row 0 is the northernmost
+  TM35FIN easting of the west edge of the first column
+  TM35FIN northing of the south edge of the last row
+  An Esri ASCII grid, the WCS's "text/plain"
+  read in place, tens of millions of them: a plain decimal's digits over its power of ten is the double Number() gives, both rounded once from the exact value
+  The height at a TM35FIN point, undefined off the grid and beside a cell without data
+  whole numbers at the cells' centres
+  Prefers a grid with cell centres all around the point: at an edge the height differs between grids
+  neighbouring points are mostly in the same grid
+  Missing cells are NaN
+  Basic Auth with the key as the user name keeps it out of URLs that end up in logs
+
+src/entrances.ts
+  highway=* values that doors face
+  Returns how many entrances are on some building; one on a shared wall is on both
+  Returns how many buildings got some; run after assignWindows, as only buildings with windows get any
+  beyond this from the centroid a street is beyond MAX_STREET_M from the whole outline (+1 m rounding)
+  a wider block's doors are as often in the yard
+  from + t * dir = a + s * (c - a)
+  Of equally near points the first segment's, so that the grid's own order does not show
+
+src/far.test.ts
+  in the 100 m tile at 1, 2, with a cover of 10 cells a side
+
+src/far.ts
+  What a cell of FarTile.cover shows, by its index: new classes go at the end, so the indices stay. Outside every area it is "growing" or "hard" where the tile tells (openGround), else "ground".
+  A building as the box around its outline, a side along one of its edges
+  Meters east and north of the map origin
+  The direction of its long side, radians counter-clockwise from east (0 ... pi); a vessel's toward its bow (0 ... 2 pi)
+  Meters along and across that direction
+  Meters above sea level it stands at (unset without an elevation model)
+  Meters above base to its bottom and its top
+  size × size cells from the north-west corner, row by row, each a base-36 index into FAR_CLASSES
+  Cells along each side of the cover
+  Grid points along each side of the heights, edges included
+  Buildings whose box is smaller than this (m²) are left out
+  `tileSize` in meters
+  the cover's rows run from the north, openGround's from the south
+  The bow is the outline's narrower end
+  At e, n meters from the grid's south-west corner
+
+src/featureParts.test.ts
+  past a roundabout
+
+src/featureParts.ts
+  A user's place matched to the map's streets and waters is a Derivative Database under the ODbL (see the README's Licences).
+  An end of a street or a stretch of a lake's shore: "the east end", "the southwest shore"
+  Those of the given roads or areas that make up the street or the lake
+  None for a short street or a small lake
+  The pieces of a large area, cut apart, share osm
+  Across a roundabout, between carriageways
+  The main directions first, so that a lake's north tip is its north shore rather than its northeast one
+  The street of the name that passes near the point, and its two ends, its points farthest apart
+  The lake or pond the point is in or beside, and its shores: its outline's farthest point in each direction, without those near another shore
+
+src/flights.test.ts
+  a slab's edge at n = 0, which the model has as a slope
+  ten risers' climb in 10 m
+  a bank going on past the flight's ends, the ground there further apart than ten risers climb
+
+src/flights.ts
+  The elevation model's 2 m grid has the edge of a slab or a terrace as a slope several meters wide, so the ends of a flight of a few risers up it are partway up the slope: the ground is made to step along the flight.
+  Where the ground past the ends is further apart than risers this tall climb, it is a slope going on
+
+src/floors.ts
+  A linear program for each group of tunnels that touch: every bound may be missed at its cost, so that those that cannot all hold give way by priority. A hall is where the rooms of tunnels of one layer overlap: they share a floor.
+  The junctions' heights settle in far fewer
+  A floor is at most MAX_BEND_M off the line between its heights BEND_SPAN_M before and after
+  Of missing a bound by a meter at a point, far enough apart for a more important bound to win over many lesser ones
+  Keeps the floors as high as their bounds let them
+  From a plan or a survey rather than from the ground over the tunnel
+  The height of the way's surface
+  The tunnel's name=*, or its way's OSM element (w123) where it has none: another tunnel may pass nearer
+  On a sum of floors, each term a point's key and its floor's factor
+  a group of tunnels with no bound
+  Pairs of points' keys, in `under` the lower tunnel's first
+  in a hall only one way's points are paired with the other's line: with both ways' the pairs would cross
+  None past the line's ends: a way going on from it is not beside it. `add`: a point missing there goes into the line.
+  two points a step of the tiles' resolution apart would make a step of their rounded heights
+  Eased in from the portals, whose walls the elevation model smooths into slopes; where missed, the roof is a lid
+  across the room too: a flowing water's surface falls across it
+  the model has no ground under a bridge
+  beyond the walls of the building a portal is in, the ground over the tunnel is the open ground
+  How deep a floor on its way to `depth` is d meters in from a portal
+  a tunnel that ends at a building, or a car park under it, goes into it rather than under its footings
+  A tunnel mostly under an open roof that is over its portal too is a covered ramp, with no ground over it
+  The elevation model has the ground at a bridge's end up at its deck, and a tunnel there would come out at its height
+  one leading on into the tunnels is no deck over them
+  of a loop without a key node any node will do
+  A floor on the line between two others, `share` (0 to 1) of the way from one to the other
+
+src/flows.test.ts
+  a tunnel drawn neither on a floor nor under a lid
+  a street counted on one sidewalk has about twice the count
+
+src/flows.ts
+  The map's estimates are pulled towards a user's counts at use time rather than built into the map: the flows are a Derivative Database under the ODbL (see the README's Licences), the counts stay a database of their own.
+  A count at a point, made the year's average day
+  People or vehicles a day, both ways
+  Walking and cycling: counted across the whole street; else on one path or sidewalk
+  People or vehicles a day at each point of the road's line; unset where no one goes that way
+  Among the roads given
+  Counts this far from a road can pull it
+  Vehicles a day; 0 where cars may not drive and in tunnels neither on a floor nor under a lid
+  The flows of `roads` pulled towards `counts`, and whether any count matched. `others` are the roads counts match on: `roads` and those around them, for counts near the area's edge.
+  a motor count on a restricted road is of buses and deliveries, not cars
+
+src/footfall.ts
+  People walking and cycling per average day at each point of a way
+  Compared with a footway in the same surroundings
+  in Finland mostly shared with pedestrians
+  streets, on their sidewalks
+  A cycleway that no foot=* opens to walkers
+  Compared with a cycleway in the same surroundings
+  in Finland only children may cycle on an unshared footway
+  A street with its sidewalks drawn apart often has a cycleway beside it too, which takes most of its cyclists
+  Some still ride in the carriageway of a bicycle=use_sidepath street
+  Streets with sidewalks drawn as ways of their own beside them, but no sidewalk tag telling so
+  Run after the buildings' businesses and doors are placed
+  shop doors are counted with their businesses
+
+src/forests.test.ts
+  a grid over all of it would not fit in memory
+
+src/forests.ts
+  A plant's place comes from its grid cell alone, and what it is from the cell and the area's leaf type, so that every run plants the same.
+  For glades and a less even look
+  the rest aspen, alder, rowan and the like
+  OSM draws a path as a line, which may pass a tree that the path really goes round. A tree at a bridge or over a tunnel does not stand on that way.
+  0 .. 1, the same on every run
+  a plant lands anywhere in its cell, so up to a cell outside `within`
+  woods first, so scrub inside woods does not crowd out the trees
+  woods reach far outside the map
+  off the cell's edges, not too close to the neighbouring cells' plants
+
+src/gambrelRoofs.test.ts
+  an old house's storeys are taller
+  nothing under a building off the ground is a plinth
+  more storeys than there is room for leave the lower slopes their least rise
+
+src/gambrelRoofs.ts
+  Kept in the cache's files
+  Degrees: 0 with the ridge along the long side of the outline's oriented box, 90 across it
+  The ridge's from the box's middle line, to the left of the ridge's direction (m): the outline's error, not the roof's, which is drawn centred on the outline
+  Its distance from the ridge, a share of the way to the eaves
+  From the eaves to the top (m)
+  m above sea level
+  Rise over run, of the upper slopes
+  The points' mean distance from the fit, each capped (m)
+  The median distance of the lower slopes' points (m)
+  The same points' from a gabled roof (m)
+  On the side with fewer
+  An outline drawn on an aerial photograph lies a little off the roof
+  Points nearer the edges may be the walls', or off a misaligned outline
+  Keeps a chimney's or a tree's points from outweighing the lower slopes' few
+  The least squares fit of z = c0 + c1 * x1 + c2 * x2
+  As solve, with c2 = 0
+  The points: those over the ground within GAMBREL_REACH_M of the outline, inside or out
+  The lower slopes' few points tell a gambrel roof from a gabled one: over the whole roof, dormers and lower roofs beside it make the two miss alike
+  A storey's walls, not a kick at the eaves
+  Of the roof's height, from the eaves
+  The profile: from the ridge, [0, 1], out to the eaves, [1, 0]
+  OSM does not tell where the knee is: about where the laser scanning finds it
+
+src/geometry.test.ts
+  rounded to whole meters for flat runs and points on band edges
+  every fourth point at a vertex's height, where rays meet vertices
+
+src/geometry.ts
+  [east, north] in meters
+  A closed ring without the repeated closing point.
+  `along` is the line's distancesAlong, `d` a distance as they are
+  Liang–Barsky
+  t0 === t1 only touches the rectangle at one point
+  keep the original endpoints exactly, so consecutive segments still join
+  Sutherland–Hodgman: a concave ring that crosses the rectangle more than twice comes out as one ring with zero-width connecting edges, which still fills correctly
+  What the map's tiles keep coordinates and heights to: points nearer than it are one there
+  Not rounded, as ways that join share the point exactly
+  Drops a closing point equal to the first, too
+  Positive for counter-clockwise rings, negative for clockwise
+  From [east, north, a value] to [along, across, the value] from the centre of the ring's box
+  The smallest with a side along one of the ring's edges; `angle` is its long side's, in radians, 0 .. pi
+  Banding a ring of fewer points would not pay
+  Answers as pointInPolygon, faster for many points in one large polygon
+  monotonic in y, so an edge from y1 to y2 is in the bands of every y between them
+  each edge as xi, yi, xj, yj, as pointInRing has them
+  no edge reaches a point outside the ring's heights
+  Things by their bounding boxes; those outside `over` are not kept
+  The things whose box may hold the point
+  The things whose box may meet the rectangle; one over several cells comes once for each
+  The indices of the boxes that may meet a rectangle inside `over`, ascending, as a loop over all would meet them
+  Vertex indices, three per triangle, into the outer ring followed by the holes in order
+  Douglas–Peucker
+  split at the point farthest from the first one so both halves are open lines
+  `segment` is the index of the point the segment starts at
+  place(p), else from the nearest ring with a hit: place in its hits' mean direction, or else its first hit
+  A way crossing a wall at a slant opens it at most this many times as wide as the way
+  Of the way p -> q and the wall a -> c: `at` is 0 .. 1 along the wall, `half` half the stretch of wall it needs
+
+src/ground.test.ts
+  passed over
+  the lines are to decimeters: a point that near is on it
+  in a cell the line does not cross, and past its ends
+  a line on the grid's points has the step smoothed into the cells either side
+
+src/ground.ts
+  One model of the ground for the whole build: the elevation model with layers over it, each correcting what the model has wrong or adding what the map builds into the ground. A stage lays its layer once and asks for the ground as of the layer it needs, so that every stage after it sees the same ground.
+  The tiles have the step lines to decimeters
+  In the order they are laid; "bare" is the ground under bridges
+  The layers left out between are the ground below them
+  toTm interpolated within each square: squares side by side share their edges' points, so it is continuous across them
+  The walls' stretches joined into lines, each turned to have on its left the side a point on it takes (tileGroundAt): the high side at a retaining wall, on whose top what is on its line stands, the low side, the outside, at a building's. With `standing`, only the stretches on those lines: a retaining wall's pieces left once it is opened for the ways through it.
+  low 1 is on a stretch's left; a straight wall becomes one segment, so that no point falls between its stretches
+  A tile gets the step lines past its edges too, so that the ground beside them, and under its buildings reaching past them, steps where the neighbours' does
+  A tile's ground in meters, at `e` and `n` meters from the grid's south-west point: the rule for all who read the tiles, so that they agree on it. The grid smooths a step into a slope over the cells its line crosses: there the height is taken from beyond the slope, on the point's side; a point on the line is on its left side.
+  A cell's diagonal: that far from a step line, a cell is all on one side of it
+
+src/lamps.ts
+  Street lamps' heights and facing are guessed from the nearest street or path, as OSM rarely has them.
+  To the centre line
+
+src/landmarks.test.ts
+  the pieces of a line cut at the tiles' edges keep it
+  6 m apart already: only the crossing's point added
+  on the same layer each moves half the way
+  on the ground the lower one stays, a course crossing itself rises over its earlier stretch
+  in a tunnel: under the ground, no crossing
+  between the first street and its tramway there is room for a landmark, between the last and its tramway none
+
+src/landmarks.ts
+  What stands in the landscape apart from buildings and ways. An optional field without a comment on when it is missing is missing where OSM does not tell it.
+  Its own kind in lower case: a mast's or tower's tower:type (communication, lighting, ...), an artwork's artwork_type (statue, sculpture, bust, ...), a memorial's memorial=* (stele, plaque, war_memorial, ...) or monument (historic=monument), a fountain's fountain=*, a flagpole's flag:type, a power tower's or pole's design=*
+  Meters east and north of the origin: the node, or the middle of the way
+  A closed way's, counter-clockwise
+  Meters
+  material=* in lower case
+  A mast's or tower's tower:construction (lattice, freestanding, guyed_tube, ...)
+  Degrees counter-clockwise from east
+  On a bridge: its deck's height there, meters above sea level
+  An open way's line, `width` wide
+  Meters: width=*, else the usual width of a pier
+  A closed way's or a multipolygon's outer ring, counter-clockwise
+  Clockwise
+  On pontoons, at the water's surface
+  Its deck's top over the water, in meters
+  surface=*, else material=*, in lower case (wood, concrete, ...)
+  mooring=* in lower case (yes, no, guest, private, cruise, ...)
+  The longest boat that moors there, in meters
+  Missing where it is in none
+  A marina (leisure=marina) or harbour (seamark:type=harbour)
+  A mooring boom or a line of poles a boat is tied between (barrier=mooring)
+  material=* in lower case, the first of a list
+  Where boats are stored ashore (amenity=boat_storage), not a building
+  An open way's, the boats along it
+  access=* in lower case (private, permit, ...)
+  boat_storage=* in lower case, the kind of boats or of storage
+  waterway=*: dam | weir | lock_gate
+  power=*: line | minor_line
+  Volts, the highest of a list
+  piste:type=* in lower case: nordic | ice_skate | downhill | sled | ski_jump | ...
+  piste:grooming=* in lower case (classic;skating, classic+skating, backcountry, ...)
+  Of a pier drawn as a line, where OSM does not tell
+  Of a dam or weir drawn as a line, where OSM does not tell
+  A harbour mapped as a node takes in the piers this near it
+  They stand where their power line has its vertex
+  OSM maps an artwork at a stop on the platform's edge by the street, and a road's width is often only guessed from its kind: a landmark's node may be on the road
+  The node, or the middle of the way or the outline
+  its loop is a line, no area
+  drawn as buildings already
+  direction=* (degrees clockwise from north, or a point of the compass) as degrees counter-clockwise from east
+  The first match decides: a fountain that is an artwork is a fountain
+
+src/laserRoofShapes.test.ts
+  across the long side, which is north: 180 is east to west
+  either shape will do: the hipped ends are small beside the wings, and a gabled roof fits about as well
+
+src/laserRoofShapes.ts
+  Missing: a flat roof
+  Degrees counter-clockwise from the long side of the outline's oriented box: the ridge's direction, or the one a skillion roof slopes down to
+  From the eaves to the top (m)
+  m above sea level
+  A roof of wings: the index of its cut in wingRidges
+  The knee's distance from the ridge, a share of the way to the eaves, and its share of the roof's height
+  Less than a tree's crown, whose points are there where the building is newer than the scanning
+  Slopes that rise further meet where no points are; a hipped roof's peak is small
+  Kept in the cache's files; the fields as in LaserRoofShape
+  The points' median distance from the fit (m)
+  Rise over run
+  Fits z = top - slope * d(u, v)
+  Fits z = c + gu * u + gv * v
+  simplest first: chooseRoofShape takes the first that fits about as well as the best; d is the distance from the ridge
+  Counted among the pitched too
+  A guessed height gives way, a part's too. One counted from storeys does where they fit under the top (else it is another building's, scanned before this one was built), but not a part's, so that the parts of a building meet
+  Lifts the eaves over the storeys, the ridge and the knee staying: the lower slopes are steep and their points few, so where they end is told poorly
+  a register counts the storey in the roof among the walls'
+
+src/laserScanning.ts
+  Points nearer the edges may be the walls', the eaves', or off a misaligned outline
+  With more of the points on the ground, the building is newer than the scanning
+  Not all: a chimney or a lantern stands on a small part of a roof
+  LAS classes: ground and water
+  LAS classes: low and high noise
+  Bump when the roofs' or the fits' computation changes; the shape is chosen from the cached fits, and needs none
+  The 1:5000 map sheet of ETRS-TM35FIN's division a point is in, such as M4212G1: a 1:200 000 sheet of 192 x 96 km (its row and column), halved three times (1 south-west, 2 north-west, 3 south-east, 4 north-east), a 1:10 000 sheet of 6 x 6 km in columns of two from the west (A to H), and its quarter.
+  Made once: each one adds listeners of its own to the process
+  from format 6 on the class has a whole byte of its own
+  A request may go out on a kept-alive connection the server has just closed, which fetch fails with a TypeError and does not itself retry for a POST
+  The sheet's LAZ file, or undefined when the service has none for it
+  Basic Auth with the key as the user name keeps it out of URLs that end up in logs
+  a gateway's timeout is no JSON: polled again
+  A proxy may end long transfers midway
+  By the index of the outline; one the points tell nothing of is missing
+  m above sea level
+  Outlines
+  Sheets
+  The outlines in TM35FIN
+  a group's sheets at a time, so that its roofs are cached as soon as can be: if interrupted, few are fetched again
+  In the order of the cache's rows
+  In the file an outline has its roof's height, a list of it and its fits' rows, or null where the points measured none
+  All the sheets a building's box reaches into, as it is far smaller than a sheet
+
+src/laserTrees.ts
+  Wide enough for a few points in each of a crown's cells
+  Bump when the canopy's computation changes; the trees are measured from the cached canopies, and need none
+  For the eaves, and outlines a little misaligned
+  Canopy rising more over the lowest on the way there is another tree's
+  A crown with more of its rim cut short goes on into trees not known: its width is not told
+  A tree grows or is cut, but outside these it is another one
+  Of a crown: narrower is a piece of one, wider several
+  Its width; missing when it is not told apart from the others
+  The trunk in TM35FIN
+  As known before; without it a tree of any height is measured
+  Not measured itself, but other trees' crowns end at its
+  By the index of the tree; one the points do not tell is missing
+  The counts are of sheets
+  How high over the ground the highest point is in each cell, in CANOPY_STEP_M; rows from the corner north
+  the ground under what hides it is the nearest seen
+  By the sheet's name: one without a scanning is all UNSEEN, one that failed missing
+  Each tree grows over the canopy from its trunk outward, all at once, the taller the faster, until they meet, the canopy ends, or it rises again after a valley: another tree, not known
+  the highest in and round a cell: some points go through the gaps in a crown
+  a cell on the rim has about three beyond it
+  The buildings' outlines in TM35FIN, their heights over the ground
+  0 over a roof, where a crown ends; undefined, where no point fell, lets it grow on
+
+src/levelledGround.test.ts
+  40 m a side, north-east of the origin
+  in pieces that split characters' bytes and the XML's tags
+
+src/levelledGround.ts
+  Ground that the elevation model has as it was while it was built on (a heap, a berm or a pit of a building site), no longer there. The file is OSM XML, as an editor such as JOSM saves it, never uploaded: this is no OSM data. It has areas tagged ground=levelled, whose outlines' nodes have the ground's height there (ele, in the elevation model's system) and which may have an ease of their own (m; 0 where the ground steps at the outline, as at a wall).
+  e, n and height along the outline, in meters
+  The meters inside the outline over which the ground turns from the model's into the levelled one
+  From the model's height at a point to the levelled one: inside an area, a surface between the heights along its outline
+  A MapBuilder's groundCorrection from a file of levelled ground, for a map laid out around `origin`
+
+src/litLamps.test.ts
+  over water past the deck's end on land, too
+  beside the way: a deck hardly wider than it, one whose edge is far from it, and a way under the bridge
+
+src/litLamps.ts
+  OSM tags many ways lit without mapping their lamps: these are put along them.
+  A lamp at a deck's edge farther from the way than this would not light it
+  on the same layer beside the lit way, or on a bridge over it, which the pole would stand through
+  on a bridge or a pier the lamps stand over the water too
+
+src/localOverpass.test.ts
+  corners whose centre Overpass gives with the latitude rounded down and the longitude up
+
+src/localOverpass.ts
+  Unset: any value
+  south, west, north, east, in units of 1e-7 degrees
+  An index is -1 for a node not in the data; with none there the box is empty, its south over its north
+  Four numbers for each way: south, west, north, east
+  Answers as Overpass would, but only queries of unionQuery's form: a way with a stretch in the box is there, and a relation with a member node or way in it, each whole
+  as Overpass works it out and prints it: from its latitudes stored above the south pole, to 7 decimals
+
+src/lp.ts
+  its CommonJS build: the types read the package as CommonJS
+  Minimises the sum of cost·x; a row's terms are column → coefficient
+  The columns' values at the optimum, undefined where there is none (infeasible, unbounded)
+
+src/measuredDefaults.ts
+  Used on purpose for every Finnish city, until there is data of another city's own to measure them from
+  People a day: base + scale × the draw of businesses and doors near the way
+  Vehicles a day on a road of a kind (highway=*), when nothing else is known
+  Between the staircases of a block of flats
+  A building of the register's offices-and-factories class with this many storeys or more is offices
+  Of an untagged chimney: perWidth times its base's longest side, at most max meters
+  Of an untagged chimney
+  Buildings built before this year mostly have pitched roofs, later ones flat roofs
+  A top at most this far over the eaves is a flat roof's: its parapets, machine rooms and the like
+  Storey heights (m) of buildings built before these years, earliest first; later ones have the usual height
+  fitted to the city's pedestrian and cycling counts
+  the city's motor traffic counts
+  the staircases mapped in OSM
+  the city's own building register, which tells offices from factories
+  the chimneys with a height in OSM
+  the city's 3D building parts: how far their tops rise over the storeys
+  fitted by scripts/measureStoreys.ts; too few buildings from before 1920 to tell them from later ones
+
+src/measuredParts.test.ts
+  the leg's far end is out of the hall's reach, but touches nothing higher
+  parts a little low for the storeys, a tower on a part of the outline, and storeys not known are split
+
+src/measuredParts.ts
+  Low, as mapped storeys may count an attic's. Tops lower still are of what stood there before the building
+  A tunnel's room reaches this far out of its width
+  Measured parts a little inside the outline leave a sliver along it
+  A narrower part, or a sliver, would stand as a thin wall over a lower one
+  Their union is the polygon and what is within reach of it
+  The width of the rectangle of the polygon's area and perimeter: about a strip's width, bent or not
+  Of the split, those whose slivers could not be cut
+  An outline a way crosses is not split: its parts would stand in the way's room or block it
+  polygon-clipping throws on some shapes
+  For segments that do not cross
+  Pieces of about one height
+  Weighted by area
+  Returns the rest. Only what touches the group is given: a sliver beyond another group's piece is that one's
+  The groups from the lowest. What is narrow beside a higher group stays: a ledge, not a wall
+  An outline with parts is drawn by them, and its doors with them
+
+src/openGround.test.ts
+  hard in the west, growing in the east, a shadow over the middle of each, and one stray cell
+
+src/openGround.ts
+  The ground outside every mapped area, hard (asphalt, paving, gravel) or growing (grass, scrub, woods), from the National Land Survey's orthophoto. It is taken in spring, before the leaves: hard ground is bright and grey, growing ground darker or browner. A cell that tells nothing goes by those near it: a shaded yard is as the rest of the yard.
+  The most a request may have
+  Bump when what a photo's cell tells changes
+  Of 255; dark woods are as dark as a shadow
+  Farther out only where the nearer cells do not tell enough
+  A roof leans in the photo over the ground at its foot
+  Railways' ballast is brown as a dry meadow, but hard
+  Row by row from the raster's north-west corner
+  UNSURE, HARD or GROWING
+  The boxes and kindAt's points are in TM35FIN
+  How far out of a tile its open ground asks the photo and the features
+  kindAt's points are in the map's meters
+  its own as two of the others
+  A summed-area table: how many cells before each corner of the grid are of the kind
+  A mapped cell goes on the run before it: what it has is of no matter
+
+src/ortho.test.ts
+  one darker pixel is under 0.1 %, too few to count
+  (180 - 20) * 255 / 235 = 174, (60 - 30) * 255 / 225 = 34, (50 - 40) * 255 / 215 = 12
+  too small for pixels away from its edges: all of them count
+  "" is a roof the photo had no colour for
+  a fetch would fail without an API key
+
+src/ortho.ts
+  The WCS gives at most 4000 pixels a side
+  For roofs crossing the edges of the square their centre is in
+  Nearer pixels may be the eaves', a leaning wall's, or off a misaligned outline
+  An earlier version's file: read so that its colours are not fetched again
+  Bump when the colours' computation changes
+  In ETRS-TM35FIN
+  In meters, but the width and the height in pixels
+  Rows from the north
+  Only the kind the WCS sends: uncompressed, 8 bits a channel
+  values that fit in 4 bytes are in the entry itself
+  The haze: each channel's darkest pixels, but for a few, would be black without it
+  "#rrggbb", the haze (dark) taken out. The darkest third of the pixels is left out as shadows
+  small roofs (kiosks, sheds) have no pixels away from the edges
+  Each pixel is the mean of `coarser` of the photo's a side
+  Basic Auth with the key as the user name keeps it out of URLs that end up in logs
+  By the index of the outline; one the photo has no colour for is missing
+  Of outlines
+  Of squares
+  The outlines in TM35FIN
+  the whole square, so the haze is measured the same way however few roofs are missing
+  "" is a roof the photo had no colour for
+  after every square, so that one is not fetched again if interrupted; other maps' outlines in it are kept
+  In the cache's files: a changed key loses what they hold
+
+src/osm.test.ts
+  the outer ring is split into two ways, one of them drawn backwards
+  the wall is open where the corridor goes out, not where the stairs come in from under the ground
+  the corridor at level 0 goes on from a lift, which OSM does not have: it is left out
+  without them the ramp is taken for a passage through the house
+  narrow stairs open the wall as wide as they are, a wide way only as wide as a double door
+  north-east is 45° clockwise from north: 45° counter-clockwise from east
+  no guess for an L-shaped house, apartments, a tagged flat roof or a building part
+  across: the ridge runs north-south and spans the 10 m side
+  as narrow a building keeps no roof, and other buildings no count
+  the footway is 2.5 m wide (5 +- 1.25, rounded down); the west wall runs north to south
+  the service road crosses the south wall at (8, 0) and the north wall (running west) at (18, 10), 4 m wide at 45 degrees
+  a passage over a straight corner in the middle of a wall opens both edges
+  tagged from the east wall to 3 m inside the west one, where a footway along the front meets it
+  with no way on from its end, a way on in a tunnel, or the wall too far, the end stays shut
+  the arcade's ends are corners of the outline, as where it is drawn to the wall's nodes
+  only the west and east walls open, for w51
+  a ramp down into a garage under the building's south end, which OSM does not draw
+  ending 8 m inside with no way on, or where a way goes on but below the ground or on a storey above
+  turning left inside and ending there
+  ways crossing inside are one space
+  the building's own wall is at an end a hair inside it
+  rooms overlapping along the same walls both keep them there, but have none across where one goes on into the other
+  a passage ending just inside the wall, carried on out through it by another
+  rooms over each other at the mouth keep the sides that no other room is behind
+  a walk beside steps, a rail between them, is one space: their rooms meet halfway
+  a wider way's end inside, a walk going on from its middle aslant and steps beside it: no walls in the gap between the three, but the walk's and the steps' far ends walled
+  a way out at a door in the side wall and steps going on beside it part inside: the corner between them is walled on both its sides
+  the corner's two walls go on past each other, so that no slit is left where they meet
+  no height: a tunnel in a cut under a building
+  with no height, a small building=yes would get a guessed gabled roof
+  a storey and a guessed roof on it
+  the parts must cover over half of the outline
+  a gateway's mouth along the south wall, a footway across it
+  overlapping parts count once: two over the same half are not enough
+  the pedestal's parts are centred on the chimney, whose outline does not hold them
+  the tower's top reaches a little over its outline
+  a cache may hold refusals: older versions kept them
+
+src/osm.ts
+  The main use classes of the Finnish building register; work includes the unclassified
+  `bridge` and `tunnel` are as OSM tags them; AsBuilt tells where the map is built otherwise
+  OSM element, e.g. "w123" for way 123
+  highway=* value
+  Meters
+  The width is OSM's (width=* or est_width=*), not its kind's
+  One-way roads: 1 when traffic goes along line, -1 against it
+  Roads for vehicles: which sides have a sidewalk, when OSM tells (separate: drawn as ways of their own)
+  Walkways: footway=* value, e.g. sidewalk (beside a street) or crossing
+  foot=* and bicycle=* values, e.g. designated on a cycleway shared with people walking, no, use_sidepath
+  A way shared by people walking and cycling: true when each has a side of its own (segregated=yes)
+  Bridges: deck height (meters above sea level) at every point of line, when heights are known
+  A tunnel in a cut in the elevation model: its lid's top (m above sea level) at every point of line
+  A bridge's stretch over a tunnel's lid, which carries it
+  Other tunnels and ramps to their portals: the floor (m above sea level) at every point of line, when known
+  In a map's tiles: what the way's surface lies on, its heights in the field the kind names
+  People walking along the way per average day, both directions, at every point of line
+  People cycling along the way on an average day of the year, as footfall
+  Roads for vehicles: who may drive on it, from motorcar=*, else motor_vehicle=*, vehicle=* or access=*, when OSM tells
+  service=* value of a service road, e.g. parking_aisle or driveway
+  Roads for vehicles: the height a vehicle may have (maxheight=*, m), when OSM tells
+  Roads for vehicles: how many lanes it has (lanes=*), when OSM tells
+  One-way roads for vehicles: on which side of the others, going along line, its lane only for buses is (bus:lanes=*, else psv:lanes=*), when OSM tells
+  Tunnels: the room over the floor (m) where lower than its kind's, from maxheight=*
+  Roads for vehicles: whether buses may drive on it, from bus=* or psv=*, when OSM tells (e.g. designated on a bus lane closed to others)
+  Roads for vehicles: on which side of line, going along it, a bus bay lies beside the road (bus_bay=*), when OSM tells
+  Roads for vehicles: where cars park on each side of line, going along it, when OSM tells
+  Steps: how many (step_count=*), and whether they climb along line or go down it (incline=*), when OSM tells
+  surface=* (asphalt, paving_stones, fine_gravel, ...), when OSM tells; steps without one take their material=*
+  Bridges: bridge:structure=* (beam, truss, arch, suspension, ...) and colour=*, when OSM tells
+  A boardwalk (bridge=boardwalk): planks laid on the ground, which its deck follows
+  The room over the way where it passes under a structure (maxheight:physical=*, else maxheight=*, m), when OSM tells
+  Bridges: the room under the deck (min_height=*, m), when OSM tells
+  lit=* other than no or disused
+  Cars parked along a road's side: on its carriageway (lane) or beside it (street_side), and how they stand
+  railway=* value
+  The way trains usually go on one track of a double track (railway:preferred_direction=*): 1 along line, -1 against it
+  Other railways: the track bed (m above sea level) at every point of line, the ground smoothed along it
+  building=* or building:part=* value
+  A building:part; parts describe the 3D shape of the building they are in.
+  An outline with parts inside it; draw the parts instead of the outline.
+  Meters above the ground to the top of the roof
+  The height is a guess (no height or levels in OSM), which better data may replace
+  The estimated height comes from the building's type, which storeys would tell worse
+  The height is counted from storeys, which a measured one may replace
+  Meters above the ground to the bottom (e.g. a part over a passage)
+  Meters above sea level that height and minHeight count from; unset without elevations
+  Meters above sea level of the lowest ground along its outline and holes, which its walls reach down to
+  Storeys in the walls, from minHeight to the eaves, when OSM or a building register has them
+  Storeys in the roof (roof:levels), when OSM has any: an attic's, whose low knee walls may be in the walls
+  Its main use in the building register
+  The year it was built, when known: start_date naming a year, or a building register's completion year that it allows
+  start_date as tagged, also when it names no single year ("C20", "1890s")
+  No windows when unset
+  Tagged as no ordinary building: a tower, a chimney, a church, a monument, ...
+  amenity=place_of_worship, which makes it special: a parish's block of flats may be one too
+  Flat when unset
+  OSM has no roof:shape: the shape is a guess, or flat by default
+  roof:shape=gambrel: gabled until its height is known, then drawn by roofFaces
+  roof:shape=round: gabled until its height is known, then drawn by roofFaces
+  Meters from the eaves to the top of the roof (included in height)
+  A pitched roof's height is a guess (no roof:height or roof:levels)
+  Degrees counter-clockwise from east: the ridge's direction, or for a skillion roof the direction it slopes down to
+  The roof's faces, instead of roofShape
+  Steps (building:part=steps): how many (step_count=*), when OSM tells; they climb against a skillion roof's slope
+  Wall colour: building:colour or colour
+  The roof's colour is the orthophoto's, as hazy as a photo from above, not OSM's
+  roof:material (roof_tiles, metal, copper, glass, grass, ...), when OSM tells
+  Wall material: building:material or material, or the building register's facade
+  The material is a guess (brick for an untagged chimney), which a building register's facade replaces
+  The load-bearing frame's material in the building register (wood | brick | concrete | steel)
+  An open structure, a roof on posts: "public_transport" for a bus or tram stop shelter, another shelter_type (gazebo, ...) or "shelter" for other shelters, "roof" for building=roof (canopies), "carport" for building=carport
+  A framework of bars, not a closed body (tower:construction=lattice or guyed_lattice)
+  Walls without windows (window=no or windows=no)
+  Its street address (addr:street, else addr:place, and addr:housenumber as tagged: "4", "4 B", "4-6", "4;6")
+  Where ways run through the building (tunnel=building_passage): its walls are open there
+  The rooms of the ways through the building, walled off from its insides
+  Doors on the outline: OSM's entrance nodes, or guessed
+  entrance=* value (main, staircase, shop, service, yes, ...)
+  Its staircase's letter or number (ref=*), as on a plaque over the door
+  Its own house number (addr:housenumber), where it has one
+  Not in OSM: guessed from the building's shape and the street next to it
+  The OSM key that tells what a business is
+  The category's value: supermarket, restaurant, hairdresser, ... (shop=vacant is an empty shop)
+  The chain it belongs to (brand=*), e.g. "K-Market"
+  The chain's Wikidata item (brand:wikidata=*), e.g. "Q1234", which tells its logo and colours
+  What a restaurant or cafe serves (cuisine=*), e.g. "pizza;burger"
+  The storey it is on (level=*, 0 the ground floor; the lowest of several), when OSM has it
+  OSM's node, or the centre of the element
+  Where on the building's outline it shows, e.g. for its sign, when it is near enough to a wall
+  Degrees counter-clockwise from east: straight out of the wall
+  At an OSM entrance of the building (entrance=shop, restaurant, main or yes)
+  A guess, as there is no data on windows: a row per storey, few and far apart (house) or narrow and close together (office)
+  A stretch of a building's outline from `from` to `to` (on one edge) that is open up to height meters
+  Where the opening does not start at the building's base (a door up a slope into a stair hall, a passage up a slope, a way on a deck): the ground there (m above sea level), which its height counts from
+  The room of a way through a building, so its wall openings do not show the hollow inside: walls along the way's sides and a ceiling at height meters over the quadrilaterals between consecutive sections.
+  Across the way, in order along it: where it comes in, its corners, where it goes out; [left, right]
+  Whether the way ends inside the building at its first or last section, so a wall closes the room there
+  The room's walls, each with the room on its right (solid side left), less where in another room
+  Where the way runs on a deck through the building, or up a slope over its base: the deck's or the ground's highest along the room (m above sea level), which height counts from
+  Where that slopes along the room: each section's (m above sea level), the ceiling height over each
+  What grows there: trees in woods, shrubs in scrub
+  Woods of conifers or of broadleaved trees alone (leaf_type); unset in mixed woods and where not known
+  A platform's top, or a level pitch's or paved area's ground, meters above sea level
+  A tram stop's platform rising with the tramway beside it: its top (m above sea level) at the two ends of its long side's middle line, and along that line between them, level across; top is the lower one
+  surface=* (artificial_turf, sand, asphalt, paving_stones, ...), when OSM tells
+  Water that flows: a river, canal or stream mapped as an area, not a lake or pond
+  A car park in the open: amenity=parking on the ground, not under it, in a parking garage or on a roof
+  A road for vehicles drawn as an area: highway=* with area=yes, or area:highway=*, of a kind not for people alone
+  Meters from the ground to the top
+  Latin genus in lower case, e.g. "betula", when known
+  Meters around the trunk at chest height, when known
+  Meters across the crown (diameter_crown), when known
+  It forks into several stems by the ground, as a tree register tells
+  denotation=* in lower case: avenue, street, urban, natural_monument, ..., when OSM tells
+  A tree on a bridge: the deck's height (m above sea level) it stands on
+  A bridge's outline (man_made=bridge): the whole deck, of which OSM's ways on the bridge are lines
+  bridge:structure=* and colour=*, when OSM tells
+  A piece of a bridge's deck, whose outline is cut across the bridge into short pieces
+  Its bridge's bridge:structure=* and colour=*, when OSM tells
+  Three vertex numbers (from 0) each
+  The deck's top (m above sea level) at each vertex
+  How a street lamp is held up: on a straight pole (the light on top), on a pole with an arm reaching out, on a pole bent over at its top (a swan neck, the light hanging from it), on a high mast (squares, junctions), on a tram or railway catenary mast (with an arm), on a wall, or hung from a wire
+  Meters from its base to the light
+  Not in OSM: guessed from the mount and the street next to it
+  Not in OSM: put by a lit way where OSM has no lamp near
+  When OSM tells it (lamp_mount, support, power=catenary_mast)
+  Where the light faces: degrees counter-clockwise from east, toward the street next to it or OSM's direction
+  A lamp on a bridge: the deck's height (m above sea level) it stands on
+  lamp_type=* in lower case (led, sodium, mercury, ...), when known
+  light:shape=* in lower case (spherical, cylindrical, directed), when known
+  Its mast's structure=* in lower case (lattice, tubular, ...), when known
+  colour=* as OSM has it (a name or #rrggbb), when known
+  On the way's centre line
+  The way's direction there: degrees counter-clockwise from east, along its line
+  The way's highway=* value and width (m)
+  On a bridge: the deck's height (m above sea level) there
+  A crossing painted on a street (highway=crossing, not unmarked)
+  Lights for those crossing it (crossing=traffic_signals, crossing:signals or crossing_signals yes)
+  The traffic the lights are for: going along the way's line, against it, or both when unset
+  A gate (barrier=gate): across the way it is on, or in the fence or wall it is on
+  The direction the gate spans, degrees counter-clockwise from east
+  Meters from post to post
+  Usually locked (locked=yes): closed
+  Meters above the ground
+  Not in OSM: the usual height of its kind
+  fence_type, material or wall=* in lower case (railing, wire, wood, brick, noise_barrier, ...), when known
+  material=* in lower case when fence_type stands in `material` (a railing of cast_iron or steel)
+  colour=* as tagged (#rrggbb or a name)
+  wall=parapet: a wall along a bridge's edge, standing on its deck
+  layer=* when over 0: on a bridge, over the ways under it
+  design=* in lower case: a railing's pattern (rosette, ...), when known
+  A railing's stretch on a bridge's deck: not on the ground, the look of the bridge's railing
+  Cut open where ways cross it and at its gates
+  A kerb drawn as a way (barrier=kerb): where a carriageway's edge is, not a barrier standing
+  playground=* value in lower case: swing, basketswing, slide, sandpit, climbingframe, springy, structure, ...
+  The node, the middle of the way's line or of its outline's box
+  Degrees counter-clockwise from east: the way it runs (a swing's beam, a slide's run); unset when nothing tells
+  Mapped as a way: meters along `along` and across it
+  A closed way's outline, counter-clockwise
+  Seats (capacity=*), when OSM tells
+  A swing with a seat for babies (baby=yes), or without (baby=no), when OSM tells
+  material=* in lower case (wood, metal, rope, plastic, ...), when known
+  Meters, when OSM tells
+  playground:theme=* in lower case (ship, train, whale, ...), when known
+  colour=* as tagged (#rrggbb or a name, several separated by ;), when known
+  On a bridge: the deck's height there, meters above sea level
+  Every point is in meters east and north of the map's origin
+  This and the sections down to boatStorages are unset when the landmarks' query failed
+  Unset when their query failed
+  Pitches outdoors mapped as rectangles
+  Benches, bins, bollards, bus stops and the like; unset when their query failed
+  The most important first: an element matching several rules gets the first one; "*" matches any value
+  By highway=* value; a way of any other value is no road
+  OSM has only the row's line
+  man_made=* values drawn as buildings even without building=*
+  perWidth times the base's longest side, at most max meters; fitted to tagged heights in OSM
+  gabled (a ridge along the roof's angle), hipped (the ends slope too), pyramidal (four faces meeting at the top) and skillion (one face)
+  Other values of roof:shape (flat, many, butterfly, ...) are flat
+  A guessed roof needs an outline that fills this much of the rectangle around it
+  Answers the queries in place of Overpass at `url`
+  Elements it cannot use are left out
+  "out center" gives ways and relations their centre instead of their geometry
+  An element without a place is kept, and so are the tunnels' ways wherever they are: their networks' floors are worked out from end to end
+  As one response over the whole area: each element once, in Overpass' order, with the oldest piece's timestamp
+  Overpass may send a refusal, such as a ban of the client, as JSON with a 200 status
+  Overpass reports timeouts and memory errors in "remark" with a 200 status and partial data
+  Crossings, traffic signals and gates, not yet on their ways
+  Other floodlit outlines, such as a stadium's stands, which light the pitches beside them
+  The storeys (level=*) of the roads and rails that OSM tells them for
+  Whether a point is an end of a way indoors left out: a bridge ending there goes into a building
+  Ways with roof:ridge=yes
+  Not yet open in the buildings: the passages tagged so, and the ways indoors kept out of tunnels
+  The building passages tagged so, to which openBuildings adds those it finds
+  Tunnels and covered ways (arcades too) that may be passages through buildings tagged otherwise
+  The ends of ways indoors under the ground that go on in a tunnel down into a basement (pointKey)
+  Covered ways (covered=yes) on the ground, of which those that are no passages may come in at a door
+  The roads tagged as building passages
+  dedupe leaves out a closed way's last point, which its line needs
+  a tunnel on a lower layer is a deep one, under the buildings
+  a closed row's last tree would stand on its first
+  a multipolygon is an area without area=yes, but one of services or a rest area is not a road's
+  an underpass may come out through a building: the ways indoors near its end are kept, as passages from OUT_OF_TUNNEL_M on, so that the wall stays whole where they come up from under the ground. A way over the ground out of a basement goes on from a lift, which OSM does not have.
+  a building under construction is drawn as the building it will be, as a road is
+  many chimneys, tanks and towers are mapped as man_made=* alone, and stop shelters as amenity=shelter alone
+  a river's bed that is dry most of the time is its stones
+  A road under construction is mostly there, and in use between works
+  Until the street next to the lamp tells better (lamps.ts)
+  As OSM has it, not yet put on its way
+  Without guard rails, which come with the street furniture's query
+  levels say little about how tall an open roof is
+  a building of another kind tagged as a tower is that building with its tower: as tall as its kind
+  a church's parts are its tower, nave, ... (a chimney part is a chimney)
+  roof:levels=0 is a roof without a storey in it, not a flat one
+  building:levels counts from the ground, also in a part that starts higher up
+  a tagged height includes the roof: a guessed roof takes at most half of it
+  steps are often narrow, and their roof tells which way they climb
+  Clockwise from north, from degrees ("135") or a compass point ("SE")
+  A way through a building; its width and height are in meters
+  A building on a slope or under a bridge may have a negative layer or level alone, and the roof over an underground car park's ramp is tagged as the car park is
+  a passage through a building is on the ground
+  Motorways and roundabouts are one-way unless tagged otherwise
+  bus:lanes=* and psv:lanes=* list the lanes from the left
+  The value of the older parking:lane:<side>=* is the cars' orientation, not where they stand
+  The first of a list such as "3;4"
+
+src/parkedWidths.test.ts
+  The walkways' near edges are `right` and `left` of the street's line
+
+src/parkedWidths.ts
+  Where OSM does not tell a street's width, its kind's has no room for the cars parked on its carriageway (parking:*=lane). A street without walkways along both its sides keeps its width: nothing tells how far it may reach.
+  Cars park at the kerb: a strip no wider than this up to the nearer walkway is the street's too
+  [right, left] of the line, 0 on a side with no walkway along it
+
+src/passages.ts
+  A double door's
+  OSM seldom maps the doors of depots and halls
+  where a point of the way is on the outline, the crossing's section is the one kept
+  an end on the building's wall is the wall's to close or open
+  Rooms this near side by side are one space, as ways along each other with a rail between
+  Near rooms are made to meet halfway, or a strip of ceiling would be missing between them and their walls there stay
+  an open end's corners move only along it, on the building's wall
+  So that no slit is left at a corner between rooms that part
+  A gap between two other rooms gets no wall, unless they part there: behind it is then a corner to the hollow inside
+  the room is on a wall's right; one overlapping it there makes no gap, and at a corner may start a little farther in
+  As shares (0 .. 1) of the segment from a to b
+  Passages through buildings are often tagged tunnel=yes. An arcade, along a building's front, may be long; a way ending well inside a building is a ramp into a garage.
+  An end at a wall with no other way going on from it (into a ramp down to a garage, which OSM does not draw) is moved back, so that it opens no wall
+  `half` meters either way along the ring from the place at `share` (0 .. 1) of edge i, on past corners that hardly turn
+  A passage that ends on its building's wall does not cross it, and OSM's building_passage is at times split off a little inside: returns the stretches that go on from such ends through the wall, for openPassages to open it
+  not by their layers: an arcade under its building's floors is often tagged a layer over the street's
+  from inside: an end just outside, past a corner, would cross the wall nowhere
+  Covered ways (covered=yes) that do not run through buildings: they may come in at a door
+  True of building passages, and of the tunnels and covered ways found to run through buildings
+  Changes the parsed features: the buildings, and the roads found to be passages (`passage`)
+  elsewhere a way going on from the end goes on inside: a garage's ramp into its tunnel, an upper storey's way
+
+src/pbf.test.ts
+  in steps of the block's granularity, 100 nanodegrees
+
+src/pbf.ts
+  The field numbers are those of OpenStreetMap's PBF format: https://wiki.openstreetmap.org/wiki/PBF_Format
+  When the data was taken (ISO 8601): the header's replication timestamp, where it tells
+  Ascending
+  In units of 1e-7 degrees, as OSM keeps them
+  By the node's index
+  Way i's nodes are nodeIndex[start[i]] up to nodeIndex[start[i + 1]], -1 where the node is not in the data
+  Multiplies rather than shifts, which would cut it to 32 bits: exact up to 2^53
+  A repeated field's numbers may come packed or one at a time
+  the same keys and values recur in every block: one string each
+  nanodegrees to OSM's units of 1e-7 degrees
+  each node's keys and values in turn, ended by a 0; none at all when no node has tags
+  `ids` are ascending; -1 when `id` is not among them
+  Undefined where they are ascending already, as in most files
+
+src/pierDecks.ts
+  Under a pier the elevation model has only the water's surface: the ways on a pier that tells how high it lies (Pier.height) are built at its deck.
+  the lowest round it is the water, also where it reaches onto the bank
+
+src/pitches.test.ts
+  Its middle at e, n, its long side turned degrees from east
+
+src/pitches.ts
+  A pitch, a parking lot or a square is really level where the elevation model has it level but for a little: it gets one height. One on a slope (a ski jump's, a sloping square) keeps the model's ground.
+  sport=* in lower case, its values in their order (soccer, tennis, basketball, ...); empty when not tagged
+  The middle of the box it fills, meters east and north of the origin
+  The direction of the box's long side, radians counter-clockwise from east, 0 .. pi
+  The box's, in meters
+  Meters above sea level, when it is level
+  By its own tags, or beside a floodlit stadium's stands
+  Or covered
+  Of the rectangles outdoors. Run after setLevelTops: a pitch takes its area's top
+
+src/platforms.ts
+  The elevation model has a railway platform as a ridge between the tracks, smoothed at its edges, but a platform is level: it gets one height. A tram stop's goes by the lowest bed of the tramways beside it instead, so that a tram's floor clears it all along, and rises with a tramway that rises along it, as in a street on a hill.
+  Over the bed: the rails' tops about 0.15 m over it, the platform 0.25 m over them, under a low floor
+  A tramway farther than this from the ground passes under or over the platform
+  Run after the tramways have their beds (trackbeds.ts)
+  The ground's heights inside a polygon, lowest first
+  A straight line under all the beds, along the platform's long side from end to end; undefined where they hardly rise
+  the platform is nowhere too high over a bed, and its lower end no higher than over the lowest of them (where a street's rails at a junction lie lower than the bed)
+
+src/playgrounds.test.ts
+  the third swing, alone, takes the south edge, and the springy by the short corner edge the north one
+
+src/playgrounds.ts
+  OSM seldom tells a piece's direction: a way tells it by its line or outline, a swing lines up with the next swing in its row, and other nodes with the nearest edge of the playground they stand in.
+  Counter-clockwise from east, 0 .. 360
+
+src/profile.ts
+  A way's `bridge` and `tunnel` stay as OSM tags them; its profile says where the map has built it, from them and AsBuilt.
+  Where the map builds a way otherwise than OSM's bridge and tunnel say
+  A stretch crossing a cut tunnel's lid, built as a bridge on it
+  A tunnel run at the ground under buildings
+  A tunnel or a covered way run through buildings in a passage
+  - ground: on the ground - bed: a railway on its track bed, the ground smoothed along it (heights: bed) - lid: a tunnel in a cut at the ground, under a lid (heights: the lid's top) - bored: a tunnel under the ground (heights: floor, where known) - cut: down into the ground out of a tunnel's portal or under a bridge (heights: floor) - approach: raised to a bridge's deck, not a bridge (heights: deck) - deck: a bridge's span (heights: deck, where known) - boardwalk: planks on the ground (heights: deck, where known)
+  At every point of the way's line (m above sea level), as the kind says; none on the ground
+
+src/projection.ts
+  A tangent plane at the origin, accurate to well under a meter within a few kilometres of it
+
+src/raisedPassages.test.ts
+  the east wall's opening and the room
+  the first two are 0.4 m apart
+
+src/raisedPassages.ts
+  Short enough for a sloping room's ceiling to follow the ground
+  An opening without a height is over a tunnel, only in the wall under the building's base
+  Over an opening farther down there is a wall, as over a door that steps go down to
+  Leaves no strip of wall or step of ceiling over a way whose ground slopes from one room to the next
+  a ceiling raised at an opening raises those of the rooms near it, and theirs at their openings
+  At section k only where the room's ground slopes, else all through; returns whether it rose
+
+src/retainingWalls.test.ts
+  as the elevation model has a wall along n = 0 holding up 84 over 80
+  behind the wall a path near 82, and past it the bank
+
+src/retainingWalls.ts
+  The model smooths a high wall's step over more, wider still where two meet
+  A meter out: a slope climbs or falls at least this much
+  A wall may be drawn a little behind the model's edge, level ground on its low side before the slope starts
+  A stretch stepped alone on its wall, its foot farther out, has the foot of a bank going on past the wall
+  A stretch of a wall, from a to b
+  The wall's OSM element
+  The low side: 1 on the left going from a to b, -1 on the right
+  The slope's foot, m above sea level
+  From the wall (m): 0, as topIn, where the ground is left as it is
+  The slope's top, m above sea level
+  The wall's own top (m above sea level), where its height is known: it holds up no ground over that
+  The share of the step taken at a: less toward a free end of the wall
+  The elevation model's grid smooths a wall into a slope several meters wide, on which the ways along it would lean
+  each leg between sharp turns has its own low side: a wall may be drawn round its body, its faces one way and back
+  a stretch with no step is kept too, or the ground beside it would be taken for a stepped one's
+  A stretch whose slope reaches much further in and higher than those near it on both sides has ground rising on behind the wall: it is stepped only as far in as they are
+  How far out the ground, its heights a meter apart, stops falling (sign -1) or climbing (1). Undefined where it does not: a bank going on past the wall, not the wall smoothed
+  measured past the stretches' ends too, so that those of a turning wall leave no gap
+  not the nearest's top alone: inside a corner the model smooths two walls' steps together, and one's slope may be followed out along the other's
+  t: how far along the stretch, 0 to 1
+  Kept, as every tile's ground is stepped at the same list
+
+src/rides.ts
+  OSM seldom tells how high a ride's track runs, only its layer, so the heights are made up from the layers
+  Of the values of attraction=*, which also has animal, maze, ...
+  Rides whose way is their course, also when closed (a train's loop)
+  One course moved off another can be pushed into a third
+  attraction=* in lower case (roller_coaster, carousel, drop_tower, ...), or track: a piece of a roller coaster's track
+  Meters east and north of the origin: the node, or the middle of the way
+  A closed way's outline, counter-clockwise
+  At each point of line, over the ground (m)
+  m
+  Mapped as a building too, as a roof over bumper cars
+  Also adds points to the courses' lines, halfway along and where they cross. Returns how many courses there are.
+  Heights over the ground by distances along the line, straight between them
+  A course may cross itself too. Each crossing becomes a point of both lines.
+  at a point of both lines they meet; at a line's start, it ends there
+  As the shares t of ab and u of cd; a crossing at b or d belongs to the next segment
+  A flume's water may be mapped as an area too, under its raised channel
+
+src/roofRidges.test.ts
+  here the eaves are at 1 m and the ridge at 6 m
+  west and east are both smaller than cross: the smallest that holds a ridge is given it
+  the gables' apexes are a centimetre off the wall's line, as rounded coordinates put them
+
+src/roofRidges.ts
+  A roof as triangles over the outline: each point east, north and its share of the roof's height (0 at the eaves, 1 at the ridge), and three point indices per triangle. A point with a share over 0 on the outline is where a ridge meets the wall: the gable under it rises to it.
+  The side and the ridge both run from the ridge's start to its end
+  One corner of the side the ridge points at beyond its end: the hip to the other comes with the slope
+  end + t (de, dn) = a + u (ee, en)
+  where a wing's ridge runs into the main one, the side's points on it go with the ridge: no triangle lies flat at the top, and the valley runs up from the eaves
+  where the side turns in, a triangle turning against the slope would lie folded under it
+  a gable's apex may be on the side's own line: a triangle up to it would stand upright in the wall
+  Returns how many buildings got a roof from the ridges. A cross gable's ridge is its own, not the longer roof's under it
+
+src/roofTops.test.ts
+  its walls are 4 storeys of 3.5 m
+  perhaps a building site when it was scanned
+
+src/roofTops.ts
+  A WFS layer of 3D building parts
+  Starts the cache keys
+  For logs and error messages
+  The layer's geometry property
+  What a map with its heights must credit
+  Around the area the layer covers, so that it is not asked for maps elsewhere
+  Asks for up to this many features; without it the server decides
+  A map uses those whose area it reaches into
+  The roof's highest point, m above sea level
+  m above sea level
+  The layer's kattokorkeus is the roof's top, suhdemaanpintaan whether the part is on, over or under the ground
+  A top too low for storeys of this is a lower wing's
+  A top further over the steepest roof is another building's
+  A top further over the laser scanning's roof stands on a small part of it: a chimney, a lantern
+  Of the heights, those with a new hipped roof
+  Of the heights, those brought down to the laser scanning's roof
+  laserRoof: m above sea level, undefined where not measured
+  a later building's top this far over its storeys is mostly a machine room's, on a flat roof
+  the storeys tell the eaves too roughly to make a guessed roof lower
+  OSM's height gives way too: it is mostly a rule of thumb from the storeys
+
+src/roofWings.ts
+  The main wing's ridge runs along it only where it is clearly longer than wide
+  Empty where a wing is too short for a hipped ridge
+  From the main wing's ridge to its eaves
+  0 along u, the box's long side, 1 along v, across it
+  Each corner between an edge along u and one along v; undefined when an edge runs at a slant
+  Each way an outline of square corners (an L, a T, a U) is cut at its inner corners into rectangles, its wings; none for a rectangle, which has shapes of its own
+  u<i>,<j> is the wall between the cells i - 1,j and i,j, and v<i>,<j> between i,j - 1 and i,j
+  Undefined when the cells between some walls make no rectangle
+  The largest wing's ridge runs along its length, each other's from its outer end into the ridge of the wing it joins; undefined when the wings do not join so
+  a wing flush with an end of the one it joins (an L's corner) ends that one's ridge where the two meet
+  The share of the roof's height at a point: 0 at the eaves, 1 at the ridges
+
+src/roundRoofs.ts
+  Steps even in the arc's angle, so the slopes are shorter where it is steeper
+  the same as profileFaces takes: half the outline's extent across the ridge
+
+src/seamarks.ts
+  A light's character (Fl, Q, Iso, Oc, ...), group and period are as the IALA abbreviations describe them.
+  A colour of a sectored light: seen from bearings `from` .. `to` (degrees clockwise from north, from the water toward the light)
+  In lower case (white, red, green, yellow, ...), the first of a list
+  Seconds lit and dark in turn over its period, lit first; empty: a fixed light
+  Meters above the water
+  Unset: the same colour all round
+  The rest of seamark:type in lower case: a light's major | minor | ..., a beacon's or buoy's cardinal | lateral | special_purpose | isolated_danger | safe_water | ...; unset for a lighthouse without one
+  seamark:<type>:category in lower case: a cardinal's north | east | south | west, a lateral's port | starboard, ...
+  Meters east and north of the origin: the node, or the middle of the way
+  The structure's, in meters
+  A beacon's or buoy's, in lower case, top first
+  seamark:<type>:colour_pattern in lower case: horizontal | vertical | ...
+  seamark:<type>:shape in lower case: pillar | spar | conical | can | stake | tower | ...
+  seamark:topmark:shape in lower case: "2 cones up", cylinder, ...
+  Drawn as a building too (building=*): only its light is its own
+  Also the light between the eclipses of a group
+  From seamark:light:*, or from the numbered lights seamark:light:<n>:*
+  where one of the lights is lit all round, there are no sectors
+  Light.phases. A sequence such as "0.2+(0.8)+0.2+(2.8)" (lit seconds, dark ones in brackets) wins; else the character (F, Fl, LFl, Q, VQ, UQ, IQ, IVQ, IUQ, Iso, Oc, Mo, with "Al." and a group in brackets allowed) with its group and its period in seconds.
+  Undefined when the sequence cannot be read
+  a sequence starting dark goes round to start lit
+
+src/stairs.test.ts
+  a flat roof does not tell which way the steps climb
+  low at a wall's foot at e = 10
+  65 steps up 13 m: 0.2 m a step
+  in line with the ground, away from the wall
+
+src/stairs.ts
+  OSM draws a way of steps between the points of the part's outline
+  The skillion roof tells which way the steps climb
+  Steps mapped both as a building part and as a way would be in the map twice
+  `reversed`: the flight's line runs against the staircase
+  The elevation model may put a staircase's landing out of line, beside a wall or a cliff it has lower: the flights then climb one riser all the way, by their step counts. Returns how many staircases got decks.
+
+src/startDates.test.ts
+  C20 is 1901-2000 or 1900-1999
+
+src/startDates.ts
+  OSM's start_date as tagged
+  Undefined for a start_date it does not read, such as "~1897"
+  a century's years are counted both from 1 and from 0 ("C19": 1801-1900 or 1800-1899): it allows either
+  The year a start_date names, when it names one
+  True as well for a start_date it cannot read
+  Undefined where what is known does not tell
+  The eras: earliest first, each ending before its year. Undefined where what is known does not tell which
+
+src/storeyHeights.test.ts
+  with two register points
+  with a top too high for its storeys
+
+src/storeyHeights.ts
+  From the ground to the roof's top
+  height = rise + storeys × storey, in meters
+  The year after the last
+  The storey's 90 % interval
+  The roof's rise and the plinth
+  One-storey buildings are mostly halls, sheds and pavilions of their own heights
+  So that a measurement gives the same interval every time
+  Their storeys say little of their height: a house's are counted variously, under roofs of every pitch
+  Outside these the top is another building's, or the storeys are counted wrong
+  m above sea level
+  Only buildings with one register point in them: more are several buildings in one outline
+
+src/streetFurniture.test.ts
+  where ways meet, the narrowest
+
+src/streetFurniture.ts
+  An optional field without a comment on when it is missing is missing where OSM does not tell it
+  OSM element, e.g. "n123"
+  Meters east and north of the origin
+  Its own kind in lower case: a bollard's bollard=* (rising, removable, flexible, ...), a street cabinet's street_cabinet=* (power, telecom, ...), an information board's information=* (board, map), a fitness station's fitness_station=*
+  Degrees counter-clockwise from east
+  Of a barrier on a way: the way's direction there, degrees counter-clockwise from east
+  Of a barrier on a way, in meters
+  On a bridge: the deck's height it stands on, meters above sea level
+  A bus stop's number
+  material=* in lower case (wood, metal, stone, concrete, plastic, ...)
+  #rrggbb or a name, as tagged
+  Meters
+  A bus stop's, as are bench and bin
+  A bus stop's shelter is mapped as a way of its own: a building with shelter "public_transport"
+  Run after the ways' lines are simplified
+
+src/streets.test.ts
+  the footway's 2.5 m, its room 1 m wider on both sides, and a 0.4 m margin
+  the deck reaches 4 m and its edge 0.5 m out, the lid 1.25 m and its edges 2 m: 1.5 m more on both, round the ends too (sampled every meter)
+  2 m past the deck's edge, more than other barriers reach
+  the way's 1.25 m and its edge 0.5 m out (sampled every meter)
+
+src/streets.ts
+  The ways' lines have been simplified, so that a node of OSM's is no longer a vertex of its way: it is on the way passing nearest to it, if close enough.
+  Where ways meet, a barrier closes the narrowest
+  Of items meeting at p, the narrowest when `width` is given
+  Counter-clockwise from east, 0 .. 360
+
+src/testing.ts
+  A little-endian uncompressed RGB TIFF
+  after the header and the IFD: the values that do not fit in an entry, then the pixels
+
+src/tiles.ts
+  The tile covers east x * size .. (x + 1) * size and north y * size .. (y + 1) * size, in meters from the map's origin
+  Ground heights on a square grid over the tile, edges included.
+  Meters between grid points
+  Grid points along each side
+  Decimeters above sea level (N2000), row by row from the south-west corner, eastward then northward
+  Lines and areas are cut at the tiles' edges; buildings, points and bridge deck pieces are whole in the tile of their centre
+  Unset without the elevation model
+  Those in the tile's water; unset without the elevation model
+  The lines where the ground steps, which its heights smooth into a slope (retaining walls and buildings' walls, those of the tiles around within reach too), each with on its left the side a point on it takes (a retaining wall's top, a building's outside): read the ground by tileGroundAt
+  Unset without the orthophoto
+  a rectangle ending exactly on a tile edge does not reach into the next tile
+  trees, lamps and the points on ways have no ids
+  Points where heightAt has no height get the tile's average, and are counted in `missing`
+  "w12" before "w100", and ways before relations
+
+src/trackbeds.test.ts
+  a cut beside where they meet, as under a bridge's end
+  a 300 m curve bends 0.17 m over 10 m each way; the bed's points are kept within 0.02 m of it
+  a deck takes the main line's bed down at the switch, off the ground around it
+
+src/trackbeds.ts
+  Railways rise and fall gently, so a line's bed is the ground averaged along it
+  More than the simplified line strays from the line as mapped
+  `reversed`: the line runs against the chain
+  Also reshapes the lines. `ceilingAt` limits only tramways' beds; a point that `others` (the roads' lines) or another rail has stays in a tramway's line, a level crossing or a junction. Returns how many lines got a bed.
+  a tramway branching off another's middle ends at that one's bed, which it has only now
+  Returns false where the chain has no ground
+  the lowest ceiling along a point's segments on either side, so that the bed between the points stays under it too
+  the curves cannot pass under a deck too near the line's ends
+  To vertical curves, by the least change of a point and its neighbours. Returns whether the heights settled.
+
+src/treeRegister.ts
+  City tree registers are WFS point layers in the common Finnish parks register format: Kasviryhma, Kasvilaji, Pituusluokka, Rungon_ymparys, Olotila.
+  Starts the cache keys
+  For logs and error messages
+  The WFS endpoint
+  What a map with its trees must credit
+  Around the area the register covers, so that it is not asked for maps elsewhere
+  Asks for up to this many features; without it the server decides
+  The City of Tampere's street and park plants (Katu- ja puistopuut); the woods are not in it
+  A map uses those whose area it reaches into
+  The height is its kind's default
+  Meters around the trunk at chest height, when measured
+  Meters across the crown, when measured
+  A height class is such as "11 - 15m" or "30m ->"
+  a rough height-from-diameter rule for city trees
+  other groups are trees converted from an older register, of no known kind
+  "BETULA PENDULA (RAUDUSKOIVU)", or only the Finnish name ("LEHTIPUU") when the species is not known
+  Only trees inside the box are kept: the WFS's bbox filter lets through features with broken coordinates
+
+src/tunnelFloors.ts
+  Known from plans or surveys, as OSM does not tell them
+  The tunnel's name=*, or its way's OSM element (w123) where it has none
+  The height of the way's surface (m, N2000)
+  The plan or survey
+
+src/tunnels.test.ts
+  or a bend deeper, to round its bottom
+  deeper than the grade reaches from the portal
+  nearer the portals the floor comes down as the cover eases in
+  deeper than the grade alone takes it
+  the inverse-distance average of the portals' heights is 98
+  6 m up at the stairs' grade takes 10 m
+  level for the room's 3 m, then 10 m up at the stairs' grade, the ground met at the next 2 m step
+  in the middle: at the water's edge the bend out of the grade takes it a little deeper
+  the railway's deck, mapped as an open roof
+  its floor is highest, 89.0, under the deck's near end
+  over the portal but not most of the tunnel, over its middle only, and over its end where no way leads on
+  the street over the tunnel by the portal takes the floor down to 100 less the cover
+  over the room twice, then beyond the portal, beside the room and farther in
+  level where its width is over the wall (6.25 m either side), then down over the reach's 10 m
+  their rooms reach 2.25 m and 3 m to either side: one hall
+  the link's portal, 1.2 m higher, comes down only as far as the floor's bend needs
+
+src/tunnels.ts
+  OSM does not tell a tunnel's depth: the floors are solved (floors.ts) from the ground at its portals and over it.
+  Enough for the ground's surface, smoothed between the model's points, to stay over the roof
+  Assumed: the elevation model has the water's surface, not its bed
+  Enough for a coarser model of the ground to keep some between the water's bed and the roof
+  A corridor goes on at the tunnel's level into a building and rises in it
+  On a shorter one the rest of the rise would be a wall
+  As far as the model smooths a portal's wall into a slope over the tunnel's end
+  Of the floor under the ground: the cover, roof and room of the deepest way through
+  The floor's height, where this is a portal
+  The ground over a tunnel's end is raised to `top` within `halfWidth` of `line`, which runs from the portal in. `tops` are the heights at the line's points where they differ, `top` then the highest of them.
+  The elevation model leaves buildings out, so a tunnel at the ground under one has ground level with its ends
+  a tunnel on a lower layer is a deep one, under the buildings
+  a road under a street has the street's level in the model, so it must be mostly under buildings; a railway need not: of tracks side by side under one deck some are only partly covered
+  an open roof's posts would stand on the tracks
+  A shorter piece of wall left between an opening and a corner would stand like a door ajar
+  Of a building's walls, under its lowest ground
+  The maps are by the points' keys (pointKey)
+  The ground, raised to the walls
+  on another storey: it goes on from a lift
+  stairs' feet are the portals only of a tunnel with no other way out
+  The tunnels' floors are set before the decks, from the elevation model, which has the ground under a bridge's end up at its deck: a tunnel through its abutment may get more room than the deck leaves
+  The signs (maxheight=*) at a car park's entrances tell the room inside, and tunnels sharing a hall share its height
+  The cut in front of a portal is often wider than the tunnel, and the model slopes into it under a way over the portal
+  a street along the tunnel, only its width over the room, may be lower than the ground over the tunnel
+  a boardwalk lies on the ground, though it has a deck
+
+src/underbridges.test.ts
+  the deck's 1 m and the people's 2.7 m of room under its top
+  the bottom under the deck and its edges, the ramps up 1.7 m at 8 %
+  ramps at the grade end 21 m past the bottom, eased ones 34 m
+  a road's 4.2 m of room and the deck's 1 m would take it to 94.8
+  the deck's underside is 0.5 m over the ground
+  the bottom ends 4 m from the deck's middle; 8 m on the ramp still eases into its grade
+  the deck's underside is 4 m over the ground, less than a road's 4.2 m
+  8 m: half the road's width, half the deck's and its edge
+  6.5 m: half the road's width, half the ballast's and its edge
+  the ending road's cut under the other bridge would reach back into the through road's
+
+src/underbridges.ts
+  A bridge's deck runs straight from the ground at its ends, which often leaves a way under it too little room. Where OSM tells the room there, the deck rises to give it (leastDecks); elsewhere the way goes down into a cut.
+  A ramp rises this times d² meters d meters from a cut's bottom, until it has its grade
+  Where the room would need more, this deep still leaves more of it than the ground would
+  Undefined where a deck does not limit it. Tramways' own bridges are left out, as their outlines reach over the tramway's ways beside the bridge; so is a deck that would need a deeper cut, the tramway's own or an error in the data.
+  `bridgesOverCuts` gets OSM ids: a cut may tell of a bridge's ends too low in the model. Returns how many cuts.
+  `point` and `pointOf` are -1 for a sample between the way's points
+  the way's own point before a sample in the same place: ways join only at their points
+  a point shared by the ways of a group is one node, so that paths meeting under a bridge stay joined
+  a cut's source is the places under one bridge's deck along the ways of one group
+  a junction or a level crossing in the cut would be left over it
+  each source is tried alone first, so that one whose cut is wrong costs the others nothing; those left out try again with ramps that do not ease out of the bottom, which are shorter
+  the needs of the ways meeting a cut may leave its floor a ridge between two lower places
+  with every sample kept, the tiles' rounded heights and coordinates would make a ramp waver
+  Douglas-Peucker
+
+src/underpasses.ts
+  The elevation model may have an underpass as an open gully through the embankment, into which the ways over it would dip: over a short tunnel for people the ground is spanned from one rim of the gully to the other.
+  Steeper than any way over a gully
+  A copy: later stages add points to the way's own
+  The height between the gully's rims, s meters in the direction from a point on the tunnel's line; undefined past them
+  Where the line through p in a direction meets the tunnel's, s meters from p, t meters along the tunnel
+
+src/waterRoutes.ts
+  Boats follow the fairways OSM maps and cruise a grid over open water elsewhere. Narrow water the grid misses (a bay, a strait between islands) is crossed by a path found on a fine lattice and straightened. The parts of the graph no harbour reaches are left out.
+  Meters east and north of the origin
+  The entry node of each harbour by its id (Harbour.osm), and of each pier to moor at in none (Pier.osm)
+  The nodes it joins, by their index
+  Meters
+  km/h, along a fairway with a speed limit
+  Meters the water is clear to either side of it all along; missing where as clear as open water
+  Or a recommended track
+  km/h
+  What the routes keep clear of, besides the shores and the map's edge
+  A fairway leads through narrower water
+  In meters around origin, without those closed to boats
+  For the whole map at once: `over` is the rectangle around it, and the harbours are the piers'
+  The least room along the edge, less how far a point on it may be from where it was looked at
+  an edge between two water areas is no shore
+  `margin` is at most OPEN_CLEARANCE_M: no segments are found farther off
+  How far p is clear all round, at most OPEN_CLEARANCE_M; 0 out of the water
+  the map's edge as clear() looks at it
+  A part is the nodes that edges join, directly or through others (a union-find)
+  Known by one of its nodes, until the next join
+  Nearest first
+  Each part's nodes, the smallest part first
+  A pier to moor at that is in no harbour is one of its own
+  Adds the shortest path through narrow water from the sources to a node `goal` takes; whether there was one
+  Without `key` itself
+  Straightened: from each turn on to the farthest point it sees
+
+src/waterways.test.ts
+  higher at the tunnel's mouth, and at the start of the line that comes out of none
+
+src/waterways.ts
+  OSM draws rivers, canals and streams as lines the way they flow, and their water as areas; the elevation model has the surface, unevenly where an area takes in its banks. A still water gets one level; a flowing one falls along the waterways in it, never rising downstream, and each point of it is as high as the waterway nearest it.
+  Or a culvert
+  Most of the time (intermittent=yes)
+  The way it flows
+  A stretch of a waterway in the water of the map's areas
+  The lowest id of the waterways joined to it, rivers and canals together and streams apart
+  The water's surface at each point, meters above sea level
+  Of the water across it at each point, in meters
+  Undefined out of the water, and in water left uneven
+  How many water areas are level, fall along their waterways, and are left as the elevation model has them
+  A line coming out of a tunnel starts at its level past the mouth: nearer, the elevation model has the walls and the embankment over the mouth rather than the water
+  A surface that spreads more than this over its middle half is a slope, not a still water with banks
+  Areas may be tagged as waterways too: they are left out
+  A still water's
+  A flowing water's
+  The way it flows there, a unit vector
+  Lines in tunnels, and dry ones, join waterways but have no water of their own
+  polygonTest, fast for a lake of many islands too
+  Undefined off the elevation model
+  The non-increasing sequence nearest to `values` in absolute differences: runs that would rise are pooled at their median, so a few high points (a dam's crest, a bank) do not lift the water.
+  No line starts higher than the lines flowing into it end, through tunnels too
+  one within the square may still be nearer than one found at its corner
+  The indices of the points to keep
+
+src/ways.ts
+  People: on foot, by bicycle or on horseback
+  The ballast's, which a railway's bridge deck, lid and room in a tunnel are as wide as
+  How far a way's room in a tunnel reaches past its sides
+  How far a bridge's deck reaches past its way's sides
+  How far a cut tunnel's lid reaches past its way's sides
+  A bored tunnel's
+  Where the map chooses the depth. A tram's is a train's, as both run under an overhead line
+  The least room a way keeps under a cover that the data fixes (a bridge's deck, a cut's lid): for the users' tallest vehicles, a lorry, a tram, a train with its overhead line
+  The room under a cut's lid fitted down to the decks over it: a person's, a bus's, a tram's, a train's
+  A lower maxheight=* is a mistake in the data
+  A tramway goes down into a cut where a deck leaves it less than this. More than its least room, with which one of two tracks side by side under a deck could stay up beside the other's cut
+  The steepest a way's ramps run, up to a bridge's deck or down into a cut (rise over run)
+  The steepest of a bored tunnel's floor, which the ways of its network share: a road tunnel's
+  Of corridors out of a tunnel, too
+  In meters, the grades as rise over run, the kinds as highway=* and railway=* values
+
+src/windows.ts
+  building=* values; other kinds are too varied to guess
+  Not work, which is offices and factories alike
+  A larger one is a hall: a warehouse, a shop on glued beams
+  A low work building of wood is a house put to work rather than a factory, few of which are of wood
+  building=* values that say nothing of what a building is
+  a place of worship may be a parish's flats with its hall
+  not asked of a part in an outline: a bay or a stairwell may well be slender
+
+src/world.ts
+  The stages are in the order MapBuilder runs them. Each takes what the stages it depends on return (`after`, where it only has to follow one), which tells their order. The types hold only part of it: some of them are the same shape.
+  Maanmittauslaitos open interfaces' key, without which the stages that need it leave their work out
+  With the local edits of the OSM data applied
+  Those within the part of the map being built
+  the points other ways join at are kept: tunnel networks are found by shared points
+  The elevation model has no bare ground under the bridges
+  The elevation model smooths retaining walls, and the edges flights of steps climb, into slopes
+  After the lids, as the ways over them are bridges, and before the tunnels' floors, which go under the decks. On the ground before the portals' walls raise it: with no hump under the bridges to lift a tunnel's end into a deck
+  the spans on one outline rise together
+  from here on, and in the tiles' heights, the ground over the tunnels' ends is raised to their portals' walls
+  setOutlineDecks pushes the ramps it splits off the ways onto `decked`
+  ways carried through buildings on a span open their walls from the deck up
+  the decks stay straight: a way under one with too little room goes down into a cut
+  the register gives the halls their heights, and the outlines their facades and years
+  After registerStage, where the parts take their outlines' roof colours, for those still without one
+  TODO: measure guessed heights and roof shapes from the MML laser scanning point cloud too, not only bring measured tops down to it (laserScanning.ts; mind trees and newer buildings).
+  After the windows, as doors are guessed for the buildings that have them
+  businesses after the entrances they show at
+  After detailStage, which finds the piers
+  Cuts the ground at buildings' walls out of the heaps the elevation model has against them. After detailStage, which finds the dams.
+  The measured tops are above sea level, so they come after the bases; returns the attributions of the sources used
+  buildings raised to a door up a slope are stair halls
+  a measured top may be a chimney's or a lantern's: it comes down to the laser scanning's roof
+  the parts too, for their roofs' shapes
+  after the heights: a roof rises at most half of its building's
+  Once the buildings' heights are known, which the roofs' faces are drawn by
+  Sets the register trees' heights and crowns; returns whether any was measured
+  an OSM tree at a register tree is the same one
+  the gates before the barriers, which open for them
+  a railing along a bridge stands on its deck, not on the ground under it
+  The elevation model has the water's surface uneven

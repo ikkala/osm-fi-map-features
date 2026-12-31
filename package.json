@@ -18,9 +18,10 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "prepare": "npm run build",
-    "test": "node --test \"src/**/*.test.ts\"",
+    "prepare": "npm run build && (git config core.hooksPath .githooks || exit 0)",
+    "test": "node --test \"src/**/*.test.ts\" \"scripts/**/*.test.ts\"",
     "typecheck": "tsc",
+    "comments": "node scripts/checkComments.ts",
     "measure-storeys": "node scripts/measureStoreys.ts"
   },
   "dependencies": {

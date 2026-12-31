@@ -26,6 +26,9 @@ npm run build       # dist/, which the package's exports point to
   what it is), in a line. What a thing is, and its unit (`widthM`, `angleRad`), goes into its name or type; a name never
   tells a reason, nor is it a sentence, and no function or type is made only to carry a comment's words. The exported
   types and options may tell their unit, order, coordinate system and what a missing value means.
+  A hook of Claude Code, the commit's hook and a test (`scripts/comments.ts`) let through only the comments of
+  `allowed-comments.txt`: propose a new one to the developer at the end of the work, and add it, once approved, with
+  `npm run comments -- --allow <file> "<text>"`.
 - Rather than copy a stretch of code, share it. `src/duplicates.test.ts` holds the code's copies to `.jscpd.json`'s
   threshold (`npx jscpd --reporters console` lists them): lower it when a change takes copies out, raise it only on
   purpose.
