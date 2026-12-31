@@ -29,6 +29,11 @@ const RISE_M = 1;
 const BESIDE_M = 15;
 /** Level ground on a wall's low side this far out (m) before the model's slope starts is the wall's foot too */
 const LEAD_M = 3;
+/**
+ * A stretch stepped alone, those before and after it on its wall not, whose foot is this far out or farther (m), has
+ * the foot of a bank going on past the wall
+ */
+const LONE_FOOT_M = 6;
 /** Stretches are looked up in squares this big (m) */
 const CELL_M = 16;
 
@@ -52,6 +57,10 @@ export interface GroundStep {
   shareA: number;
   shareB: number;
 }
+
+/** A stretch's slope where the ground is left as it is */
+const NO_STEP = { foot: 0, footOut: 0, top: 0, topIn: 0 };
+const isStepped = (step: GroundStep) => step.footOut > 0 || step.topIn > 0;
 
 /** The stretches of the retaining walls, with the slopes the elevation model has at them (none where it has no step) */
 export function groundSteps(barriers: readonly Barrier[], heightAt: (e: number, n: number) => number | undefined): GroundStep[] {
@@ -132,6 +141,7 @@ export function groundSteps(barriers: readonly Barrier[], heightAt: (e: number, 
         leans.set(legOf[s.segment], (leans.get(legOf[s.segment]) ?? 0) + near(s.left) - near(s.right));
       }
     }
+    const wallSteps: { step: GroundStep; up: number[] }[] = [];
     for (const s of stretches) {
       const low = (leans.get(legOf[s.segment]) ?? 0) < 0 ? 1 : -1;
       const [down, up] = low === 1 ? [s.left, s.right] : [s.right, s.left];
@@ -147,14 +157,23 @@ export function groundSteps(barriers: readonly Barrier[], heightAt: (e: number, 
         a: s.a,
         b: s.b,
         low,
-        ...(stepped ? { foot: down[footOut], footOut, top: Math.min(up[topIn], holds ?? Infinity), topIn } : { foot: 0, footOut: 0, top: 0, topIn: 0 }),
+        ...(stepped ? { foot: down[footOut], footOut, top: Math.min(up[topIn], holds ?? Infinity), topIn } : NO_STEP),
         ...(holds === undefined ? {} : { holds }),
         shareA: s.shareA,
         shareB: s.shareB,
       };
-      steps.push(step);
-      if (stepped) {
-        pushTo(rising, root(w), { step, up });
+      wallSteps.push({ step, up });
+    }
+    const lone = wallSteps.filter(
+      ({ step }, i) => step.footOut >= LONE_FOOT_M && i > 0 && i + 1 < wallSteps.length && !isStepped(wallSteps[i - 1].step) && !isStepped(wallSteps[i + 1].step),
+    );
+    for (const { step } of lone) {
+      Object.assign(step, NO_STEP);
+    }
+    for (const found of wallSteps) {
+      steps.push(found.step);
+      if (isStepped(found.step)) {
+        pushTo(rising, root(w), found);
       }
     }
   }
@@ -198,7 +217,7 @@ function stepOnlyTheWall(line: { step: GroundStep; up: number[] }[]): void {
       step.topIn = cut;
       step.top = up[cut];
     } else {
-      Object.assign(step, { foot: 0, footOut: 0, top: 0, topIn: 0 });
+      Object.assign(step, NO_STEP);
     }
   }
 }
@@ -227,7 +246,7 @@ export function stepAtWalls(
   heightAt: (e: number, n: number) => number | undefined,
   steps: readonly GroundStep[],
 ): (e: number, n: number) => number | undefined {
-  if (!steps.some((s) => s.footOut > 0 || s.topIn > 0)) {
+  if (!steps.some(isStepped)) {
     return heightAt;
   }
   const cells = stepCells(steps);

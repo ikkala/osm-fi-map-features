@@ -82,6 +82,15 @@ test("a retaining wall with a bank going on up past it, not flattening within re
 const risingBehind = (from: number, to: number) => (e: number, n: number) =>
   e >= from && e <= to && n > 2 ? 84 + Math.min(n - 2, 4) / 2 : blurred(e, n);
 
+test("a lone stretch whose foot is found far down a bank leaves the ground as it is, one with its foot near the wall not", () => {
+  // a bank falling past the wall out of its reach, but for a stretch where it levels out `out` m from the wall
+  const bank = (out: number) => (e: number, n: number) => 90 + Math.min(4, Math.max(n, e > 20 && e < 21 ? -out : -40));
+  const ground = (out: number) => stepAtWalls(bank(out), groundSteps([wall("w1", [[0, 0], [40, 0]])], bank(out)));
+  assert.equal(round(ground(8)(20.5, -2)), 88);
+  assert.equal(round(ground(8)(20.5, 2)), 92);
+  assert.equal(round(ground(3)(20.5, -2)), 87);
+});
+
 test("ground rising on behind a wall that holds up lower ground on both sides is stepped only as far in as there", () => {
   const rising = risingBehind(15, 25);
   for (const walls of [[wall("w1", [[0, 0], [40, 0]])], [wall("w1", [[0, 0], [20, 0]]), wall("w2", [[20, 0], [40, 0]])]]) {
