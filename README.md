@@ -87,10 +87,10 @@ and the map is only combined from them when it is built. `fileCache(dir)` keeps 
 `refresh: true` fetches everything again. The keys name the source and a hash of the request:
 `overpass-*.json`, `mml-elevation-*.asc`, `ryhti-buildings-*.json` (a page each), `tampere-trees-*.json` (a tree
 register's `name`), `tampere-roof-tops-*.json` (a layer of 3D building parts by its `name`), and
-`mml-roof-colours-<e>_<n>.json` (the colours worked out from the orthophoto by outline, a file per square of the
-photo, so maps of different places keep theirs; the images are not kept), and `mml-laser-roofs-<sheet>.json` (the
-roofs worked out from the laser scanning by outline, a file per map sheet; the point clouds are not kept)
-and `mml-laser-canopy-<sheet>.json` (for trees).
+`mml-roof-colours-<e>_<n>.json` (the colours from the orthophoto by outline, a file per square of the photo),
+`mml-laser-roofs-<sheet>.json` (the roofs from the laser scanning by outline, a file per map sheet) and
+`mml-laser-canopy-<sheet>.json` (for trees); neither the images nor the point clouds are kept. `parseAsciiGrid` reads
+a cached elevation response and `sampleElevation` a height from it.
 
 `edits` (`readOsmEdits` or `parseOsmEdits` of OSM XML files) shows edits of the OSM data in the map before they are
 uploaded (`src/edits.ts`). Once uploaded, the edits are in the fetched data anyway and the file can go.
