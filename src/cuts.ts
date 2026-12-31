@@ -5,7 +5,7 @@ import { openPassages } from "./passages.ts";
 import { deckAt } from "./bridges.ts";
 import { crossing, distancesAlong, lineStretch, type Point } from "./geometry.ts";
 import { inTunnel, isBridge, profileOf } from "./profile.ts";
-import { FITTED_LID_CLEARANCE_M, LID_EDGE_M, LID_THICKNESS_M, FIXED_COVER_CLEARANCE_M, userOf, widthOf, type Way } from "./ways.ts";
+import { FITTED_LID_CLEARANCE_M, LID_EDGE_M, LID_THICKNESS_M, FIXED_COVER_CLEARANCE_M, MIN_ROAD_CLEARANCE_M, userOf, widthOf, type Way } from "./ways.ts";
 
 const SIDE_REACH_M = 25;
 const SIDE_STEP_M = 2;
@@ -175,16 +175,20 @@ export function fitLidsToDecks(ways: Way[], heightAt: (e: number, n: number) => 
     if (!lid || !floor) {
       continue;
     }
-    const room = FITTED_LID_CLEARANCE_M[userOf(way)];
+    const user = userOf(way);
+    const room = FITTED_LID_CLEARANCE_M[user];
+    const leastRoom = user === "vehicles" ? MIN_ROAD_CLEARANCE_M : room;
     const width = widthOf(way);
     const lowestDeck = lid.map(() => Infinity);
     for (let i = 0; i + 1 < way.line.length; i++) {
       for (const bridge of decks) {
         for (let k = 0; k + 1 < bridge.line.length; k++) {
           const [a, c] = [bridge.line[k], bridge.line[k + 1]];
-          const hit = crossing(a, c, way.line[i], way.line[i + 1], width);
+          const hit = crossing(a, c, way.line[i], way.line[i + 1], width + 2 * LID_EDGE_M);
           if (hit && bridge.deck) {
-            const deck = bridge.deck[k] + (bridge.deck[k + 1] - bridge.deck[k]) * hit.at;
+            const [from, to] = [bridge.deck[k], bridge.deck[k + 1]];
+            const half = hit.half / Math.hypot(c[0] - a[0], c[1] - a[1]);
+            const deck = Math.min(...[hit.at - half, hit.at + half].map((t) => from + (to - from) * Math.min(Math.max(t, 0), 1)));
             const p: Point = [a[0] + (c[0] - a[0]) * hit.at, a[1] + (c[1] - a[1]) * hit.at];
             const top = deckAt(way.line, lid, p);
             const h = deck <= top ? deck : Math.min(deck, Math.max(top, rims(p, direction(way.line[i], way.line[i + 1]), heightAt)[1]));
@@ -196,7 +200,13 @@ export function fitLidsToDecks(ways: Way[], heightAt: (e: number, n: number) => 
     }
     // a boardwalk in the cut has a deck over the floor
     const surface = (j: number) => Math.max(floor[j], way.deck?.[j] ?? -Infinity);
-    const fitted = lid.map((h, j) => (lowestDeck[j] === Infinity ? h : Math.max(lowestDeck[j], surface(j) + room + LID_THICKNESS_M)));
+    const fitted = lid.map((h, j) => {
+      if (lowestDeck[j] === Infinity) {
+        return h;
+      }
+      const roomUnderDeck = lowestDeck[j] - LID_THICKNESS_M - surface(j);
+      return roomUnderDeck >= leastRoom ? lowestDeck[j] : surface(j) + room + LID_THICKNESS_M;
+    });
     if (fitted.some((h, i) => h !== lid[i])) {
       way.lid = fitted;
       count++;
