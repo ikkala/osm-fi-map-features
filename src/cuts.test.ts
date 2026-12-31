@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { coverCutTunnels, cutLid, fitLidsToDecks } from "./cuts.ts";
-import { LID_THICKNESS_M, FITTED_LID_CLEARANCE_M, FIXED_COVER_CLEARANCE_M } from "./ways.ts";
+import { LID_EDGE_M, LID_THICKNESS_M, FITTED_LID_CLEARANCE_M, FIXED_COVER_CLEARANCE_M, RAIL_WIDTH_M } from "./ways.ts";
 import type { Point } from "./geometry.ts";
 import type { Building, MapFeatures, Rail, Road } from "./osm.ts";
 import { isBridge } from "./profile.ts";
@@ -48,11 +48,11 @@ test("coverCutTunnels gives the tunnel a lid, builds the ways over it as bridges
   assert.deepEqual(coverCutTunnels(features, cut), { tunnels: 1, crossings: 1 });
   assert.deepEqual(tram.lid, [102, 102]);
   assert.equal(deep.lid, undefined);
-  // split 3.5 m either way of the tram: half its 3 m and the lid's edge
+  const halfLidM = RAIL_WIDTH_M / 2 + LID_EDGE_M;
   const pieces = features.rails.filter((r) => r.osm === "w2");
   assert.deepEqual(
     pieces.map((r) => [r.line[0][1], r.line[r.line.length - 1][1], r.bridge, isBridge(r)]),
-    [[-40, -3.5, false, false], [-3.5, 3.5, false, true], [3.5, 40, false, false]],
+    [[-40, -halfLidM, false, false], [-halfLidM, halfLidM, false, true], [halfLidM, 40, false, false]],
   );
   assert.deepEqual(pieces.map((r) => r.onLid), [undefined, true, undefined]);
   assert.deepEqual([streetFromPortal.bridge, streetFromPortal.line.length], [false, 2]);

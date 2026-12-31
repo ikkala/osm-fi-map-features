@@ -46,8 +46,7 @@ const TRIM_FLOOR_M = 0.3;
 
 export const GAMBREL_REACH_M = OFFSET_M + 0.5;
 
-/** The least squares fit of z = c0 + c1 * x1 + c2 * x2 */
-function solve(rows: [number, number, number][]): [number, number, number] | undefined {
+function leastSquaresPlane(rows: [x1: number, x2: number, z: number][]): [atZero: number, perX1: number, perX2: number] | undefined {
   const m = [0, 0, 0, 0, 0, 0, 0, 0, 0];
   const r = [0, 0, 0];
   for (const [x1, x2, z] of rows) {
@@ -68,8 +67,7 @@ function solve(rows: [number, number, number][]): [number, number, number] | und
   return [det(column(0)) / d, det(column(1)) / d, det(column(2)) / d];
 }
 
-/** As solve, with c2 = 0 */
-function line(rows: [number, number, number][]): [number, number, number] | undefined {
+function leastSquaresLine(rows: [x1: number, x2: number, z: number][]): [atZero: number, perX1: number, perX2: 0] | undefined {
   let [n, sx, sz, sxx, sxz] = [0, 0, 0, 0, 0];
   for (const [x, , z] of rows) {
     [n, sx, sz, sxx, sxz] = [n + 1, sx + x, sz + z, sxx + x * x, sxz + x * z];
@@ -78,8 +76,8 @@ function line(rows: [number, number, number][]): [number, number, number] | unde
   if (det <= 1e-9) {
     return undefined;
   }
-  const c1 = (n * sxz - sx * sz) / det;
-  return [(sz - c1 * sx) / n, c1, 0];
+  const perX1 = (n * sxz - sx * sz) / det;
+  return [(sz - perX1 * sx) / n, perX1, 0];
 }
 
 export function median(values: number[]): number {
@@ -93,7 +91,7 @@ function fitProfile(points: [fromRidgeM: number, height: number][], kneeM: numbe
   let fit: { top: number; slope: number; lower: number } | undefined;
   for (let round = 0; round <= TRIM_ROUNDS; round++) {
     const rows = kept.map(([d, z]): [number, number, number] => [-Math.min(d, kneeM), gabled ? 0 : -Math.max(d - kneeM, 0), z]);
-    const solved = gabled ? line(rows) : solve(rows);
+    const solved = gabled ? leastSquaresLine(rows) : leastSquaresPlane(rows);
     if (solved === undefined) {
       break;
     }

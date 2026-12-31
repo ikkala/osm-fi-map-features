@@ -93,10 +93,8 @@ interface Water {
   area: Area;
   box: Rect;
   inside: (point: Point) => boolean;
-  /** A still water's */
-  level?: number;
-  /** A flowing water's */
-  samples?: RectGrid<Sample>;
+  stillLevel?: number;
+  flowSamples?: RectGrid<Sample>;
 }
 
 interface Sample {
@@ -126,7 +124,7 @@ export function setWaterLevels(areas: Area[], lines: WaterwayLine[], heightAt: (
   for (const water of waters) {
     const surface = surfaceOf(water, heightAt);
     if (surface && surface.spread <= MAX_STILL_SPREAD_M) {
-      water.level = surface.median;
+      water.stillLevel = surface.median;
     }
   }
 
@@ -141,7 +139,7 @@ export function setWaterLevels(areas: Area[], lines: WaterwayLine[], heightAt: (
     let atMouth = 0;
     for (const { point, along } of resample(line.line, STEP_M)) {
       const at = watersAt(point);
-      const still = at.flatMap((w) => (!w.area.flowing && w.level !== undefined ? [w.level] : []));
+      const still = at.flatMap((w) => (!w.area.flowing && w.stillLevel !== undefined ? [w.stillLevel] : []));
       const height = still.length > 0 ? Math.min(...still) : heightAt(point[0], point[1]);
       if (at.length > 0 && height !== undefined) {
         points.push({ point, along, waters: at.filter((w) => w.area.flowing), height });
@@ -176,13 +174,13 @@ export function setWaterLevels(areas: Area[], lines: WaterwayLine[], heightAt: (
   }
   for (const [water, count] of counts) {
     if (count >= MIN_FLOW_SAMPLES) {
-      water.samples = new RectGrid<Sample>(SAMPLE_CELL_M, water.box);
-      water.level = undefined;
+      water.flowSamples = new RectGrid<Sample>(SAMPLE_CELL_M, water.box);
+      water.stillLevel = undefined;
     }
   }
   for (const sample of samples) {
     for (const water of sample.waters) {
-      water.samples?.add({ minX: sample.point[0], minY: sample.point[1], maxX: sample.point[0], maxY: sample.point[1] }, sample);
+      water.flowSamples?.add({ minX: sample.point[0], minY: sample.point[1], maxX: sample.point[0], maxY: sample.point[1] }, sample);
     }
   }
   const inWater = (p: Point) => watersAt(p).length > 0;
@@ -200,7 +198,7 @@ export function setWaterLevels(areas: Area[], lines: WaterwayLine[], heightAt: (
       if (gap) {
         if (i - start >= 2) {
           const stretch = points.slice(start, i);
-          const kept = simplifyStretch(stretch.map((s) => s.point), stretch.map((s) => s.level), stretch.map((s) => s.width));
+          const kept = indicesToKeep(stretch.map((s) => s.point), stretch.map((s) => s.level), stretch.map((s) => s.width));
           waterways.push({
             osm: line.osm,
             kind: line.kind,
@@ -219,15 +217,15 @@ export function setWaterLevels(areas: Area[], lines: WaterwayLine[], heightAt: (
   const levelAt = (point: Point): number | undefined => {
     let best: number | undefined;
     for (const water of watersAt(point)) {
-      const level = water.samples ? nearestSample(water.samples, point)?.level : water.level;
+      const level = water.flowSamples ? nearestSample(water.flowSamples, point)?.level : water.stillLevel;
       if (level !== undefined && (best === undefined || level < best)) {
         best = level;
       }
     }
     return best;
   };
-  const flowing = waters.filter((w) => w.samples).length;
-  const still = waters.filter((w) => w.level !== undefined).length;
+  const flowing = waters.filter((w) => w.flowSamples).length;
+  const still = waters.filter((w) => w.stillLevel !== undefined).length;
   return { waterways, levelAt, still, flowing, uneven: waters.length - flowing - still };
 }
 
@@ -419,8 +417,7 @@ function nearestSample(samples: RectGrid<Sample>, point: Point): Sample | undefi
   return undefined;
 }
 
-/** The indices of the points to keep */
-function simplifyStretch(points: Point[], levels: number[], widths: number[]): number[] {
+function indicesToKeep(points: Point[], levels: number[], widths: number[]): number[] {
   const along = distancesAlong(points);
   const keep = new Set([0, points.length - 1]);
   const split = (a: number, b: number) => {

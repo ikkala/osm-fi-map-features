@@ -313,8 +313,7 @@ function lapped([a, b]: [Point, Point]): [Point, Point] {
   ];
 }
 
-/** As shares (0 .. 1) of the segment from a to b */
-function spanInside(a: Point, b: Point, convexPolygon: Point[]): [number, number] | undefined {
+function spanInside(a: Point, b: Point, convexPolygon: Point[]): [fromShareOfAb: number, toShareOfAb: number] | undefined {
   let area = 0;
   for (let i = 0; i < convexPolygon.length; i++) {
     const [p, q] = [convexPolygon[i], convexPolygon[(i + 1) % convexPolygon.length]];

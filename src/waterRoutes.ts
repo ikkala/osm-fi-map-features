@@ -187,17 +187,17 @@ class Waters {
 
   /** `margin` is at most OPEN_CLEARANCE_M: no segments are found farther off */
   clear(p: Point, margin: number): boolean {
-    const [x, y] = p;
-    const inMap = this.#inMap;
     return (
       this.#inWater(p) &&
-      inMap(p) &&
-      inMap([x - margin, y]) &&
-      inMap([x + margin, y]) &&
-      inMap([x, y - margin]) &&
-      inMap([x, y + margin]) &&
+      this.#inMap(p) &&
+      this.#clearOfMapEdge(p, margin) &&
       this.#segments.at(p).every(({ a, b }) => distanceToSegment(p, a, b) >= margin)
     );
+  }
+
+  #clearOfMapEdge([x, y]: Point, margin: number): boolean {
+    const inMap = this.#inMap;
+    return inMap([x - margin, y]) && inMap([x + margin, y]) && inMap([x, y - margin]) && inMap([x, y + margin]);
   }
 
   /** How far p is clear all round, at most OPEN_CLEARANCE_M; 0 out of the water */
@@ -209,17 +209,13 @@ class Waters {
     for (const { a, b } of this.#segments.at(p)) {
       room = Math.min(room, distanceToSegment(p, a, b));
     }
-    // the map's edge as clear() looks at it
-    const [x, y] = p;
-    const inMap = this.#inMap;
-    const fits = (m: number) => inMap([x - m, y]) && inMap([x + m, y]) && inMap([x, y - m]) && inMap([x, y + m]);
-    if (fits(room)) {
+    if (this.#clearOfMapEdge(p, room)) {
       return room;
     }
     let [low, high] = [0, room];
     while (high - low > ROUNDING_M) {
       const middle = (low + high) / 2;
-      [low, high] = fits(middle) ? [middle, high] : [low, middle];
+      [low, high] = this.#clearOfMapEdge(p, middle) ? [middle, high] : [low, middle];
     }
     return low;
   }
@@ -272,8 +268,7 @@ class Graph {
     return root;
   }
 
-  /** Nearest first */
-  near(p: Point, reach: number): number[] {
+  nearestFirst(p: Point, reach: number): number[] {
     return this.#near
       .within(grownRect({ minX: p[0], minY: p[1], maxX: p[0], maxY: p[1] }, reach))
       .map((node) => ({ node, d: Math.hypot(this.nodes[node][0] - p[0], this.nodes[node][1] - p[1]) }))
@@ -282,8 +277,7 @@ class Graph {
       .map(({ node }) => node);
   }
 
-  /** Each part's nodes, the smallest part first */
-  parts(): number[][] {
+  partsSmallestFirst(): number[][] {
     const byPart = new Map<number, number[]>();
     this.nodes.forEach((_, node) => {
       pushTo(byPart, this.part(node), node);
@@ -353,7 +347,7 @@ function fairwayNodes(graph: Graph, waters: Waters, fairways: Fairway[]): void {
     if (node === undefined && waters.clear(p, FAIRWAY_CLEARANCE_M)) {
       node = graph.add(p);
       at.set(key, node);
-      const nearest = graph.near(p, GRID_M * Math.SQRT2).find((n) => n < gridNodeCount && waters.clearLine(p, graph.nodes[n], FAIRWAY_CLEARANCE_M));
+      const nearest = graph.nearestFirst(p, GRID_M * Math.SQRT2).find((n) => n < gridNodeCount && waters.clearLine(p, graph.nodes[n], FAIRWAY_CLEARANCE_M));
       if (nearest !== undefined) {
         graph.join(node, nearest);
       }
@@ -372,7 +366,7 @@ function fairwayNodes(graph: Graph, waters: Waters, fairways: Fairway[]): void {
 }
 
 function joinParts(graph: Graph, waters: Waters): void {
-  for (const nodes of graph.parts()) {
+  for (const nodes of graph.partsSmallestFirst()) {
     const part = graph.part(nodes[0]);
     const box = grownRect(bounds(nodes.map((n) => graph.nodes[n])), MAX_LINK_M);
     const others = graph.nodes.some((p, n) => inRect(p, box) && graph.part(n) !== part);
@@ -442,9 +436,9 @@ function linkPath(graph: Graph, waters: Waters, sources: { p: Point; node: numbe
       continue;
     }
     const p = latticePoint(key);
-    const end = graph.near(p, LINK_END_M).find((n) => goal(n) && waters.clearLine(p, graph.nodes[n], NARROW_CLEARANCE_M));
+    const end = graph.nearestFirst(p, LINK_END_M).find((n) => goal(n) && waters.clearLine(p, graph.nodes[n], NARROW_CLEARANCE_M));
     if (end !== undefined) {
-      addPath(graph, waters, [...pathTo(key, from), p], startOf(key, from), end);
+      addPath(graph, waters, [...pathBefore(key, from), p], startOf(key, from), end);
       return true;
     }
     const [i, j] = latticeIndex(key);
@@ -461,8 +455,7 @@ function linkPath(graph: Graph, waters: Waters, sources: { p: Point; node: numbe
   return false;
 }
 
-/** Without `key` itself */
-function pathTo(key: number, from: Map<number, number | { node: number }>): Point[] {
+function pathBefore(key: number, from: Map<number, number | { node: number }>): Point[] {
   const points: Point[] = [];
   for (let at = from.get(key); typeof at === "number"; at = from.get(at)) {
     points.unshift(latticePoint(at));
@@ -487,13 +480,13 @@ function addPath(graph: Graph, waters: Waters, points: Point[], start: number, e
   const last = path.length - 1;
   let previous = start;
   for (let i = 0; i < last; ) {
-    let j = last;
-    while (j > i + 1 && !waters.clearLine(path[i], path[j], NARROW_CLEARANCE_M)) {
-      j--;
+    let farthestSeen = last;
+    while (farthestSeen > i + 1 && !waters.clearLine(path[i], path[farthestSeen], NARROW_CLEARANCE_M)) {
+      farthestSeen--;
     }
-    const node = j === last ? end : graph.add(path[j]);
+    const node = farthestSeen === last ? end : graph.add(path[farthestSeen]);
     graph.join(previous, node);
-    [previous, i] = [node, j];
+    [previous, i] = [node, farthestSeen];
   }
 }
 

@@ -65,7 +65,6 @@ export function memoryCache(): SourceCache {
 
 export interface CacheOptions {
   cache: SourceCache;
-  /** Fetch again even when the cache has the data */
   refresh: boolean;
 }
 

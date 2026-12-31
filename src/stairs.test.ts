@@ -39,7 +39,6 @@ test("ways of steps inside steps mapped as a building part are left out: the par
       way(3, "steps", [[0, 8], [5.2, 8.2]]),
       way(4, "steps", [[-3, 2], [5, 2]]),
       way(5, "footway", [[0, 3], [5, 3]]),
-      // a flat roof does not tell which way the steps climb
       stepsPart(6, 20, { "roof:shape": "flat" }),
       way(7, "steps", [[20, 5], [25, 5]]),
       { type: "way", id: 8, tags: { "building:part": "yes", height: "3" }, geometry: rectangle(40, 0, 5, 10) },
@@ -63,8 +62,8 @@ const flight = (osm: string, line: [number, number][], stepCount?: number, incli
   ...(incline && { incline }),
 });
 
-// low at a wall's foot at e = 10
-const hillside = (e: number, n: number) => (e === 10 && n < 4 ? 98 : 100 + 0.65 * e);
+const atWallFoot = (e: number, n: number) => e === 10 && n < 4;
+const hillside = (e: number, n: number) => (atWallFoot(e, n) ? 98 : 100 + 0.65 * e);
 
 test("a staircase whose landing the model has below its foot climbs one riser from its foot to its top", () => {
   // 65 steps up 13 m: 0.2 m a step

@@ -35,6 +35,7 @@ export interface OsmData {
 
 const SUPPORTED_FEATURES = new Set(["OsmSchema-V0.6", "DenseNodes"]);
 const MEMBER_TYPES: readonly MemberType[] = ["node", "way", "relation"];
+const NANODEGREES_PER_OSM_UNIT = 100;
 
 class ProtobufMessage {
   readonly #bytes: Uint8Array;
@@ -274,9 +275,8 @@ export function readOsmPbf(file: Uint8Array): OsmData {
         block.skip();
       }
     }
-    // nanodegrees to OSM's units of 1e-7 degrees
-    const toLat = (raw: number) => Math.round((latOffset + granularity * raw) / 100);
-    const toLon = (raw: number) => Math.round((lonOffset + granularity * raw) / 100);
+    const toLat = (raw: number) => Math.round((latOffset + granularity * raw) / NANODEGREES_PER_OSM_UNIT);
+    const toLon = (raw: number) => Math.round((lonOffset + granularity * raw) / NANODEGREES_PER_OSM_UNIT);
     const addNode = (id: number, la: number, lo: number, tags: Tags | undefined) => {
       if (tags) {
         nodeTags.set(nodeIds.length, tags);
@@ -401,13 +401,12 @@ export function readOsmPbf(file: Uint8Array): OsmData {
   };
 }
 
-/** `ids` are ascending; -1 when `id` is not among them */
-export function indexOf(ids: Float64Array, id: number): number {
+export function indexOf(ascendingIds: Float64Array, id: number): number {
   let low = 0;
-  let high = ids.length - 1;
+  let high = ascendingIds.length - 1;
   while (low <= high) {
     const middle = (low + high) >> 1;
-    const at = ids[middle];
+    const at = ascendingIds[middle];
     if (at === id) {
       return middle;
     }

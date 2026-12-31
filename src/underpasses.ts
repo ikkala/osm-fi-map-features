@@ -58,13 +58,12 @@ function rim(from: Point, [ue, un]: Point, sign: 1 | -1, below: HeightAt): { d: 
   return best;
 }
 
-/** The height between the gully's rims, s meters in the direction from a point on the tunnel's line; undefined past them */
-function spanned(from: Point, direction: Point, s: number, below: HeightAt): number | undefined {
-  const [ahead, behind] = [rim(from, direction, 1, below), rim(from, direction, -1, below)];
-  if (!ahead || !behind || s >= ahead.d || s <= -behind.d) {
+function heightBetweenRims(onTunnel: Point, direction: Point, aheadM: number, below: HeightAt): number | undefined {
+  const [ahead, behind] = [rim(onTunnel, direction, 1, below), rim(onTunnel, direction, -1, below)];
+  if (!ahead || !behind || aheadM >= ahead.d || aheadM <= -behind.d) {
     return undefined;
   }
-  return behind.height + ((ahead.height - behind.height) * (s + behind.d)) / (ahead.d + behind.d);
+  return behind.height + ((ahead.height - behind.height) * (aheadM + behind.d)) / (ahead.d + behind.d);
 }
 
 /** Where the line through p in a direction meets the tunnel's, s meters from p, t meters along the tunnel */
@@ -109,7 +108,7 @@ function findUnderpasses(ways: readonly Way[], below: HeightAt): Underpass[] {
         crossings: crossingsOf(way, near(bounds(way.line)).map((i) => over[i])),
       };
     });
-    const deep = ({ at, direction }: Crossing) => (spanned(at, direction, 0, below) ?? -Infinity) - (below(...at) ?? Infinity) >= MIN_GULLY_DEPTH_M;
+    const deep = ({ at, direction }: Crossing) => (heightBetweenRims(at, direction, 0, below) ?? -Infinity) - (below(...at) ?? Infinity) >= MIN_GULLY_DEPTH_M;
     underpasses.push(...found.filter(({ crossings }) => crossings.some(deep)));
   }
   return underpasses;
@@ -130,7 +129,7 @@ export function fillOverUnderpasses(ways: readonly Way[], below: HeightAt): { co
       const away = ({ at }: Crossing) => Math.hypot(at[0] - e, at[1] - n);
       const { direction } = crossings.reduce((best, c) => (away(c) < away(best) ? c : best));
       const on = ontoTunnel(underpass, [e, n], direction);
-      const height = on && spanned(on.from, direction, on.s, below);
+      const height = on && heightBetweenRims(on.from, direction, on.s, below);
       if (on && height !== undefined) {
         const inside = Math.min(startIsMouth ? on.t : Infinity, endIsMouth ? distances[distances.length - 1] - on.t : Infinity);
         top = Math.max(top, h + (height - h) * Math.min(1, inside / EASE_FROM_MOUTH_M));

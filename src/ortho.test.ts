@@ -55,10 +55,10 @@ test("roof colours come from the square's cache file, else from the one file of 
   const far = roof(9005, 5005);
   const cache = memoryCache();
   await cache.put("mml-roof-colours-0_2.json", JSON.stringify({ version: 1, colours: { [outlineKey(near)]: "#112233" } }));
-  // "" is a roof the photo had no colour for
-  await cache.put("mml-roof-colours.json", JSON.stringify({ version: 1, colours: { [outlineKey(far)]: "" } }));
+  const noColourInPhoto = "";
+  await cache.put("mml-roof-colours.json", JSON.stringify({ version: 1, colours: { [outlineKey(far)]: noColourInPhoto } }));
   // a fetch would fail without an API key
   const result = await fetchRoofColours([near, far], { cache, refresh: false, apiKey: "none" });
-  assert.deepEqual(result, { colours: new Map([[0, "#112233"]]), cached: 2, fetched: 0 });
-  assert.equal(await cache.get("mml-roof-colours-5_2.json"), JSON.stringify({ version: 1, colours: { [outlineKey(far)]: "" } }));
+  assert.deepEqual(result, { colours: new Map([[0, "#112233"]]), cachedOutlines: 2, fetchedSquares: 0 });
+  assert.equal(await cache.get("mml-roof-colours-5_2.json"), JSON.stringify({ version: 1, colours: { [outlineKey(far)]: noColourInPhoto } }));
 });

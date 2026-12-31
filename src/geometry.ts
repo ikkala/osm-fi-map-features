@@ -315,8 +315,7 @@ export function extent(ring: Ring, angleRad: number): number {
   return max - min;
 }
 
-/** From [east, north, a value] to [along, across, the value] from the centre of the ring's box */
-export function inBoxFrame(points: [number, number, number][], ring: Ring, angleRad: number): [number, number, number][] {
+export function inBoxFrame(points: [east: number, north: number, value: number][], ring: Ring, angleRad: number): [along: number, across: number, value: number][] {
   const centre = boxCentre(ring, angleRad);
   const [cos, sin] = [Math.cos(angleRad), Math.sin(angleRad)];
   return points.map(([e, n, z]) => {

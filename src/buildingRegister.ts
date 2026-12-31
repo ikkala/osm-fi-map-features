@@ -10,8 +10,7 @@ import { GENERIC_KINDS } from "./windows.ts";
 export const BUILDING_REGISTER_ATTRIBUTION = "Building register © Finnish Environment Institute SYKE, Ryhti (CC BY 4.0)";
 
 const ITEMS_URL = "https://paikkatiedot.ymparisto.fi/geoserver/ryhti_building/ogc/features/v1/collections/avoimet_rakennukset/items";
-/** The most the server gives */
-const PAGE_SIZE = 10000;
+const SERVER_MAX_PAGE_SIZE = 10000;
 const MAX_PAGES = 10;
 
 /**
@@ -26,8 +25,7 @@ const FACADES: Record<string, string> = {
   Puu: "wood",
 };
 
-/** kantavien_rakenteiden_rakennusaine: the load-bearing frame's material */
-const FRAMES: Record<string, string> = {
+const LOAD_BEARING_FRAMES: Record<string, string> = {
   Betoni: "concrete",
   Tiili: "brick",
   Teräs: "steel",
@@ -58,8 +56,7 @@ export interface RegisterBuilding {
   year?: number;
 }
 
-/** The register's placeholders for an unknown completion date */
-const UNKNOWN_DATES = new Set(["1904-02-29", "1900-01-01"]);
+const PLACEHOLDERS_FOR_UNKNOWN_DATE = new Set(["1904-02-29", "1900-01-01"]);
 const FIRST_CREDIBLE_YEAR = 1700;
 
 export function parseBuildingRegister(response: unknown): RegisterBuilding[] {
@@ -73,7 +70,7 @@ export function parseBuildingRegister(response: unknown): RegisterBuilding[] {
     const floors = optionalNumber(field(properties, "kerrosluku"));
     const area = optionalNumber(field(properties, "kokonaisala"));
     const facade = FACADES[optionalString(field(properties, "julkisivumateriaali")) ?? ""];
-    const frame = FRAMES[optionalString(field(properties, "kantavien_rakenteiden_rakennusaine")) ?? ""];
+    const frame = LOAD_BEARING_FRAMES[optionalString(field(properties, "kantavien_rakenteiden_rakennusaine")) ?? ""];
     const use = USES[optionalString(field(properties, "paaasiallinen_kayttotarkoitus")) ?? ""];
     const year = completionYear(optionalString(field(properties, "valmistumispaivamaara")));
     result.push({
@@ -90,7 +87,7 @@ export function parseBuildingRegister(response: unknown): RegisterBuilding[] {
 
 function completionYear(date: string | undefined): number | undefined {
   const match = date?.match(/^(\d{4})-\d\d-\d\d/);
-  if (!match || UNKNOWN_DATES.has(match[0])) {
+  if (!match || PLACEHOLDERS_FOR_UNKNOWN_DATE.has(match[0])) {
     return undefined;
   }
   const year = Number(match[1]);
@@ -100,7 +97,7 @@ function completionYear(date: string | undefined): number | undefined {
 export async function fetchBuildingRegister(box: GeoBox, options: CacheOptions): Promise<{ buildings: RegisterBuilding[]; cached: boolean }> {
   const query = new URLSearchParams({
     f: "application/geo+json",
-    limit: String(PAGE_SIZE),
+    limit: String(SERVER_MAX_PAGE_SIZE),
     bbox: `${box.west},${box.south},${box.east},${box.north}`,
   });
   let url: string | undefined = `${ITEMS_URL}?${query}`;
@@ -108,7 +105,7 @@ export async function fetchBuildingRegister(box: GeoBox, options: CacheOptions):
   let cached = true;
   for (let page = 0; url !== undefined; page++) {
     if (page === MAX_PAGES) {
-      throw new Error(`building register: more than ${MAX_PAGES * PAGE_SIZE} buildings in the box`);
+      throw new Error(`building register: more than ${MAX_PAGES * SERVER_MAX_PAGE_SIZE} buildings in the box`);
     }
     const cacheKey = requestKey("ryhti-buildings", url, "json");
     let text = options.refresh ? undefined : await options.cache.get(cacheKey);

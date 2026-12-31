@@ -439,7 +439,7 @@ function addElement(result: Landmarks, tags: Record<string, string>, shape: Shap
   const landmark = landmarkKind(tags);
   if (landmark) {
     const construction = lower(tags["tower:construction"]);
-    const facing = degreesOf(tags.direction);
+    const facing = counterClockwiseFromEastDeg(tags.direction);
     result.landmarks.push({
       osm,
       kind: landmark.kind,
@@ -454,15 +454,14 @@ function addElement(result: Landmarks, tags: Record<string, string>, shape: Shap
   }
 }
 
-/** direction=* (degrees clockwise from north, or a point of the compass) as degrees counter-clockwise from east */
-export function degreesOf(direction: string | undefined): number | undefined {
+export function counterClockwiseFromEastDeg(direction: string | undefined): number | undefined {
   const value = direction?.trim().toUpperCase();
   if (!value) {
     return undefined;
   }
   const point = COMPASS.indexOf(value);
-  const clockwise = point >= 0 ? point * 22.5 : /^-?\d+(\.\d+)?$/.test(value) ? Number(value) : undefined;
-  return clockwise === undefined ? undefined : (((90 - clockwise) % 360) + 360) % 360;
+  const clockwiseFromNorthDeg = point >= 0 ? point * 22.5 : /^-?\d+(\.\d+)?$/.test(value) ? Number(value) : undefined;
+  return clockwiseFromNorthDeg === undefined ? undefined : (((90 - clockwiseFromNorthDeg) % 360) + 360) % 360;
 }
 
 /** The first match decides: a fountain that is an artwork is a fountain */

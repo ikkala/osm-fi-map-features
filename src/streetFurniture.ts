@@ -1,5 +1,5 @@
 import { dedupe, distanceToRing, grownRect, inRect, pointInRing, type Point } from "./geometry.ts";
-import { degreesOf } from "./landmarks.ts";
+import { counterClockwiseFromEastDeg } from "./landmarks.ts";
 import { barrier, bounds, isClosed, meters, truthy, unionQuery, type Barrier, type Building, type GeoBox, type OverpassResponse, type Road } from "./osm.ts";
 import { latLonMeters, type GeoPoint } from "./projection.ts";
 import { lower } from "./seamarks.ts";
@@ -116,7 +116,7 @@ export function parseStreetFurniture(elements: OverpassResponse["elements"], ori
       continue;
     }
     const typeKey = TYPE_KEYS[kind];
-    const facing = degreesOf(tags.direction);
+    const facing = counterClockwiseFromEastDeg(tags.direction);
     const height = meters(tags.height);
     furniture.push({
       osm: `n${element.id}`,

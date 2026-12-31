@@ -9,8 +9,7 @@ const MIN_SLAB_FILL = 0.8;
 const MIN_GUESS_AREA_M2 = 20;
 const ON_OUTLINE_M = 0.5;
 const MAX_STREET_M = 150;
-/** highway=* values that doors face */
-const STREETS = new Set(["primary", "secondary", "tertiary", "residential", "unclassified", "living_street", "pedestrian"]);
+const STREETS_DOORS_FACE = new Set(["primary", "secondary", "tertiary", "residential", "unclassified", "living_street", "pedestrian"]);
 
 export function entranceQuery(box: GeoBox): string {
   return `[out:json][timeout:60][bbox:${[box.south, box.west, box.north, box.east].join(",")}];\nnode[entrance];\nout;`;
@@ -56,7 +55,7 @@ export function assignEntrances(buildings: Building[], entrances: Entrance[]): n
 
 /** Returns how many buildings got some; run after assignWindows, as only buildings with windows get any */
 export function guessEntrances(buildings: Building[], roads: Road[]): number {
-  const streets = streetGrid(roads.filter((r) => STREETS.has(r.kind) && !inTunnel(r) && !isBridge(r)));
+  const streets = streetGrid(roads.filter((r) => STREETS_DOORS_FACE.has(r.kind) && !inTunnel(r) && !isBridge(r)));
   let count = 0;
   for (const b of buildings) {
     const ring = b.polygon.outer;

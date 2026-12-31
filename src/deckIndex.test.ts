@@ -32,9 +32,9 @@ test("the deck over a point is a bridge way's over its layer, as far as its edge
   assert.equal(index.over([0, 3 + DECK_EDGE_M + UNDER_SIDE_M - 0.01], 0)?.deck, 101);
   assert.equal(index.over([0, 3 + DECK_EDGE_M + UNDER_SIDE_M + 0.01], 0), undefined);
   assert.equal(index.over([0, 0], 1), undefined);
-  // past the deck's ends a point is in front of it, not under it
-  assert.equal(index.over([29.5, 0], 0)?.osm, "w1");
-  assert.equal(index.over([30.5, 0], 0), undefined);
+  const [justUnder, justInFront]: Point[] = [[29.5, 0], [30.5, 0]];
+  assert.equal(index.over(justUnder, 0)?.osm, "w1");
+  assert.equal(index.over(justInFront, 0), undefined);
 });
 
 test("a narrow bridge way going on from a wide one is over the points past the wide one's end", () => {

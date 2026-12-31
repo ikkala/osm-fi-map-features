@@ -28,8 +28,10 @@ test("bright grey is hard, brown is growing, and shadow and what is between tell
 });
 
 test("a cell that tells nothing is as most of those near it that tell", () => {
-  // hard in the west, growing in the east, a shadow over the middle of each, and one stray cell
-  const at = grows((e, n) => (n > 40 && n < 60 && e % 50 > 10 && e % 50 < 40 ? 0 : e < 50 || (e > 80 && e < 82 && n > 80 && n < 82) ? HARD : GROWING));
+  const inWest = (e: number) => e < 50;
+  const inShadow = (e: number, n: number) => n > 40 && n < 60 && e % 50 > 10 && e % 50 < 40;
+  const isStray = (e: number, n: number) => e > 80 && e < 82 && n > 80 && n < 82;
+  const at = grows((e, n) => (inShadow(e, n) ? 0 : inWest(e) || isStray(e, n) ? HARD : GROWING));
   assert.deepEqual([at(20, 20), at(25, 50), at(75, 50), at(80, 20), at(81, 81)], [false, false, true, true, true]);
 });
 

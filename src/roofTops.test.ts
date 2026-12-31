@@ -56,9 +56,9 @@ test("applyRoofTops gives an old building whose top is well over its eaves a hip
   const match = applyRoofTops([school], [part(-1, -1, 38, 31, 25.7)]);
   assert.deepEqual(match, { heights: 1, roofs: 1, lowered: 0, uncovered: 0, rejected: 0 });
   assert.equal(toTenth(school.height), 25.7);
-  // its walls are 4 storeys of 3.5 m
   assert.equal(school.roofShape, "hipped");
-  assert.equal(toTenth(school.roofHeight), 11.7);
+  const [storeys, storeyM] = [4, 3.5];
+  assert.equal(toTenth(school.roofHeight), toTenth(25.7 - storeys * storeyM));
   assert.equal(school.roofAngle, 0);
   assert.equal(school.roofHeightEstimated, true);
 });

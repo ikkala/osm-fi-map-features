@@ -41,8 +41,7 @@ export function buildingSteps(
   const damNear = nearSegments(dams.flatMap(({ line, outline }) => (outline ? ringEdges(outline) : lineSegments(line ?? []))));
   const outlines = buildings.filter((b) => !b.part);
   const byOutline = index(outlines.map((b) => ({ item: b, box: bounds(b.polygon.outer) })));
-  // a part in no outline stands on its own walls
-  const orphans = buildings.filter((b) => {
+  const partsInNoOutline = buildings.filter((b) => {
     if (!b.part) {
       return false;
     }
@@ -50,7 +49,7 @@ export function buildingSteps(
     const middle: Point = [outer.reduce((sum, p) => sum + p[0], 0) / outer.length, outer.reduce((sum, p) => sum + p[1], 0) / outer.length];
     return !byOutline.near({ minX: middle[0], minY: middle[1], maxX: middle[0], maxY: middle[1] }, 0).some((o) => pointInPolygon(middle, o.polygon));
   });
-  const walled = [...outlines, ...orphans];
+  const walled = [...outlines, ...partsInNoOutline];
   const standing = walled.filter((b) => b.shelter === undefined && !b.lattice && !(b.minHeight > 0));
   const others = index(walled.map((b) => ({ item: b, box: bounds(b.polygon.outer) })));
   const segments = index(

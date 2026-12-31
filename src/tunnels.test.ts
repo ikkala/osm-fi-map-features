@@ -7,7 +7,7 @@ import { defined } from "./testing.ts";
 import { easedDepth, solveFloors, type KnownFloor } from "./floors.ts";
 import { loadLp } from "./lp.ts";
 import { BED_M, CAR_PARK_CLEARANCE_M, COVER_M, WALL_FOOTING_M, fitRoomsUnderDecks, openPortals, portalWallsAt, raiseToWalls, splitRampsOut, roomHeight, setTunnelRooms, tunnelNetwork, uncoverAtGrade, WATER_DEPTH_M } from "./tunnels.ts";
-import { BORED_TUNNEL_CLEARANCE_M, ROOF_THICKNESS_M } from "./ways.ts";
+import { BORED_TUNNEL_CLEARANCE_M, ROOF_THICKNESS_M, STAIRS_GRADE } from "./ways.ts";
 
 function road(osm: string, line: Point[], extra: Partial<Road> = {}): Road {
   return { osm, kind: "primary", width: 8, layer: 0, bridge: false, tunnel: false, line, ...extra };
@@ -246,9 +246,9 @@ test("stairs up out of an underpass rise from its floor to the ground, and a lif
   const levels = new Map([[hall, [0]], [branch, [0]], [stairs, [0, 1]], [shaft, [0]], [fromLift, [1]]]);
   solveTunnels(map, ground, levels);
   assert.deepEqual([round(hall.floor), round(branch.floor)], [hall.line.map(() => 100), branch.line.map(() => 100)]);
-  // 6 m up at the stairs' grade takes 10 m
   const ramp = defined(map.roads.find((r) => r.osm === "w3" && r.floor));
-  assert.deepEqual([ramp.line, round(ramp.floor)], [[[50, -6], [50, -16]], [100, 106]]);
+  const climbM = 6;
+  assert.deepEqual([ramp.line, round(ramp.floor)], [[[50, -6], [50, -6 - climbM / STAIRS_GRADE]], [100, 100 + climbM]]);
   assert.equal(fromLift.floor, undefined);
   assert.equal(round(shaft.floor)?.at(-1), round(shaft.floor)?.[0]);
 });
@@ -317,16 +317,16 @@ test("tunnels on level ground run at the ground: railways anywhere, roads and pa
   const underArena = road("w2", [[0, 10], [100, 10]], { tunnel: true, layer: -1 });
   const underStreet = road("w3", [[50, -60], [50, 60]], { tunnel: true, layer: -1, kind: "footway", width: 2 });
   const deep = road("w4", [[0, 30], [100, 30]], { tunnel: true, layer: -2 });
-  // the railway's deck, mapped as an open roof
-  const deck: Building = { osm: "w8", kind: "roof", part: true, hasParts: false, height: 5, minHeight: 0, shelter: "roof", polygon: { outer: [[85, -5], [95, -5], [95, 5], [85, 5]], holes: [] } };
+  const railwayDeckMappedAsRoof: Building = { osm: "w8", kind: "roof", part: true, hasParts: false, height: 5, minHeight: 0, shelter: "roof", polygon: { outer: [[85, -5], [95, -5], [95, 5], [85, 5]], holes: [] } };
   const houseOverRailway: Building = { osm: "w7", kind: "apartments", part: false, hasParts: false, height: 24, minHeight: 0, polygon: { outer: [[60, -5], [70, -5], [70, 5], [60, 5]], holes: [] } };
   const map = features([underArena, underStreet, deep], [railway]);
-  map.buildings.push(arena, deck, houseOverRailway);
+  map.buildings.push(arena, railwayDeckMappedAsRoof, houseOverRailway);
   assert.equal(uncoverAtGrade(map, level), 2);
   assert.deepEqual([railway, underArena, underStreet, deep].map(inTunnel), [false, false, true, true]);
   assert.deepEqual([railway.tunnel, underArena.atGrade], [true, true]);
   assert.ok(arena.passages?.some((o) => o.height === BORED_TUNNEL_CLEARANCE_M.trains));
-  assert.deepEqual([deck.shelter, deck.minHeight, deck.height], [undefined, BORED_TUNNEL_CLEARANCE_M.trains, BORED_TUNNEL_CLEARANCE_M.trains + ROOF_THICKNESS_M]);
+  const { shelter, minHeight, height } = railwayDeckMappedAsRoof;
+  assert.deepEqual([shelter, minHeight, height], [undefined, BORED_TUNNEL_CLEARANCE_M.trains, BORED_TUNNEL_CLEARANCE_M.trains + ROOF_THICKNESS_M]);
   assert.deepEqual([arena.minHeight, arena.height], [BORED_TUNNEL_CLEARANCE_M.trains, 20]);
   assert.deepEqual([houseOverRailway.minHeight, houseOverRailway.height], [BORED_TUNNEL_CLEARANCE_M.trains, 24]);
   const underHill: Rail = { osm: "w1", kind: "rail", layer: -1, bridge: false, tunnel: true, line: railway.line };
@@ -460,8 +460,9 @@ test("the ground over a tunnel's end is raised to the ground in from it, where t
   const map = features([road("w2", [[-20, 0], [0, 0]]), tunnel, stub(), road("w5", [[40.5, 0], [80, 0]]), over]);
   const { walls } = solveTunnels(map, ground);
   const wallsAt = portalWallsAt(walls);
-  // over the room twice, then beyond the portal, beside the room and farther in
-  assert.deepEqual([wallsAt(38, 0), wallsAt(34.5, 2), wallsAt(40.5, 0), wallsAt(35, 2.5), wallsAt(20, 0)], [104, 104, undefined, undefined, undefined]);
+  const overRoom = [wallsAt(38, 0), wallsAt(34.5, 2)];
+  const [beyondPortal, besideRoom, fartherIn] = [wallsAt(40.5, 0), wallsAt(35, 2.5), wallsAt(20, 0)];
+  assert.deepEqual([...overRoom, beyondPortal, besideRoom, fartherIn], [104, 104, undefined, undefined, undefined]);
   assert.deepEqual([raiseToWalls(ground, wallsAt)(38.8, 0), raiseToWalls(ground, wallsAt)(42, 0)], [104, 100]);
   const portal = round(tunnel.floor)?.at(-1) ?? 0;
   assert.ok(portal <= 100 - COVER_M && portal > 99, `${portal}`);

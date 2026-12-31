@@ -17,8 +17,7 @@ const PIECE_M = 9_000;
 const TM35FIN = "+proj=utm +zone=35 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs";
 const toTm = proj4("WGS84", TM35FIN);
 
-/** [easting, northing] */
-export function toTm35fin(point: GeoPoint): [number, number] {
+export function toTm35fin(point: GeoPoint): [easting: number, northing: number] {
   const [e, n] = toTm.forward([point.longitude, point.latitude]);
   return [e, n];
 }

@@ -79,7 +79,7 @@ test("fetchLaserTrees measures from the cached canopies off the roofs, and leave
   const far: Point = [AT[0] + 6000, AT[1]];
   const logged: string[] = [];
   const result = await fetchLaserTrees([{ at: AT, height: 13 }, { at: far, height: 13 }], [{ outline: houseOutline, height: 6 }], { cache, refresh: false, apiKey: "-", log: (m) => logged.push(m) });
-  assert.deepEqual([result.cached, result.fetched, result.failed], [1, 0, 1]);
+  assert.deepEqual([result.cachedSheets, result.fetchedSheets, result.failedSheets], [1, 0, 1]);
   assert.equal(logged[0], "the laser scanning for the trees: 2 sheets, 1 cached, 1 to fetch");
   assert.match(logged[1], /^fetching the laser scanning of sheet \w+ for its trees \(1 of 1\)$/);
   assert.deepEqual([...result.trees.keys()], [0]);

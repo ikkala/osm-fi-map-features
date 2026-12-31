@@ -182,7 +182,7 @@ export function openGrounds(features: MapFeatures, size: number, kindAt: GroundK
 }
 
 function kindsFromNearby(photoKinds: Uint8Array, size: number): Uint8Array {
-  const [hard, growing] = [HARD, GROWING].map((kind) => sums(photoKinds, kind, size));
+  const [hard, growing] = [HARD, GROWING].map((kind) => summedAreaTable(photoKinds, kind, size));
   const cells = new Uint8Array(photoKinds.length);
   for (const reach of REACH_CELLS) {
     const enough = (2 * reach + 1) ** 2 * MIN_SURE_SHARE;
@@ -201,8 +201,7 @@ function kindsFromNearby(photoKinds: Uint8Array, size: number): Uint8Array {
   return cells;
 }
 
-/** A summed-area table: how many cells before each corner of the grid are of the kind */
-function sums(cells: Uint8Array, kind: number, size: number): Int32Array {
+function summedAreaTable(cells: Uint8Array, kind: number, size: number): Int32Array {
   const table = new Int32Array((size + 1) ** 2);
   for (let y = 0; y < size; y++) {
     let row = 0;

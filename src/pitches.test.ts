@@ -14,10 +14,9 @@ function at(east: number, north: number): { lat: number; lon: number } {
   return { lat: geo.latitude, lon: geo.longitude };
 }
 
-/** Its middle at e, n, its long side turned degrees from east */
-function rectangle(e: number, n: number, length: number, width: number, degrees = 0) {
-  const a = (degrees * Math.PI) / 180;
-  const corner = (u: number, v: number) => at(e + u * Math.cos(a) - v * Math.sin(a), n + u * Math.sin(a) + v * Math.cos(a));
+function rectangle(middleE: number, middleN: number, length: number, width: number, degreesFromEast = 0) {
+  const a = (degreesFromEast * Math.PI) / 180;
+  const corner = (u: number, v: number) => at(middleE + u * Math.cos(a) - v * Math.sin(a), middleN + u * Math.sin(a) + v * Math.cos(a));
   const [u, v] = [length / 2, width / 2];
   return [corner(-u, -v), corner(u, -v), corner(u, v), corner(-u, v), corner(-u, -v)];
 }

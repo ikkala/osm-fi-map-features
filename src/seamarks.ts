@@ -180,7 +180,7 @@ export function lightPhases(character: string | undefined, group?: number, perio
 function sequencePhases(sequence: string, period: number | undefined): number[] | undefined {
   const phases: number[] = [];
   let lit = true;
-  let first: boolean | undefined;
+  let startsLit: boolean | undefined;
   for (const token of sequence.split("+")) {
     const match = /^\s*(\()?\s*(\d+(?:[.,]\d+)?)\s*\)?\s*$/.exec(token);
     if (!match) {
@@ -188,7 +188,7 @@ function sequencePhases(sequence: string, period: number | undefined): number[] 
     }
     const isLit = match[1] === undefined;
     const seconds = Number(match[2].replace(",", "."));
-    first ??= isLit;
+    startsLit ??= isLit;
     if (phases.length > 0 && isLit === lit) {
       phases[phases.length - 1] += seconds;
     } else {
@@ -200,12 +200,13 @@ function sequencePhases(sequence: string, period: number | undefined): number[] 
     return undefined;
   }
   // a sequence starting dark goes round to start lit
-  if (first === false) {
-    const dark = phases.shift() ?? 0;
-    if (phases.length % 2 === 0) {
-      phases[phases.length - 1] += dark;
+  if (startsLit === false) {
+    const leadingDark = phases.shift() ?? 0;
+    const endsDark = phases.length % 2 === 0;
+    if (endsDark) {
+      phases[phases.length - 1] += leadingDark;
     } else {
-      phases.push(dark);
+      phases.push(leadingDark);
     }
   }
   if (phases.length % 2 === 1) {

@@ -141,11 +141,11 @@ export function setOutlineDecks<T extends DeckLine>(
     const bare = onward.filter((o) => !o.deck);
     const deckOf = (p: Point) => {
       const member = nearestOf(members, p);
-      const way = member?.past ? nearestOf(decked, p) : member;
+      const way = member?.pastEnd ? nearestOf(decked, p) : member;
       return way?.way.deck ? deckAt(way.way.line, way.way.deck, p) : 0;
     };
     const overGround = (p: Point) => {
-      const way = nearestOf(members, p)?.past ? nearestOf([...decked, ...bare], p)?.way : undefined;
+      const way = nearestOf(members, p)?.pastEnd ? nearestOf([...decked, ...bare], p)?.way : undefined;
       return way !== undefined && bare.includes(way);
     };
     for (const piece of acrossPieces(outline.polygon, angle, PIECE_M)) {
@@ -208,8 +208,7 @@ function leadingOn<T extends DeckLine>(lines: T[], members: T[], onOutlines: Set
   return onward;
 }
 
-/** `past`: p is past one of the way's ends */
-function nearestOf<T extends DeckLine>(ways: T[], p: Point): { way: T; past: boolean } | undefined {
+function nearestOf<T extends DeckLine>(ways: T[], p: Point): { way: T; pastEnd: boolean } | undefined {
   let best: { way: T; distance: number; point: Point } | undefined;
   for (const way of ways) {
     const { point, distance } = nearestOnLine(way.line, p);
@@ -222,7 +221,7 @@ function nearestOf<T extends DeckLine>(ways: T[], p: Point): { way: T; past: boo
   }
   const { way, distance, point } = best;
   const at = (q: Point) => Math.hypot(q[0] - point[0], q[1] - point[1]) < 1e-9;
-  return { way, past: distance > 1e-9 && (at(way.line[0]) || at(way.line[way.line.length - 1])) };
+  return { way, pastEnd: distance > 1e-9 && (at(way.line[0]) || at(way.line[way.line.length - 1])) };
 }
 
 function crossesAwayFromEnds(a: Point[], b: Point[]): boolean {
@@ -308,10 +307,10 @@ function meetDecks<T extends DeckLine>(
     // too short for both ramps at the grade: they are steeper
     [a, b] = [(length * a) / (a + b), (length * b) / (a + b)];
   }
-  if (a > 0 && crosses(part(l.line, along, 0, a, 0))) {
+  if (a > 0 && crosses(part(l.line, along, 0, a))) {
     a = 0;
   }
-  if (b > 0 && crosses(part(l.line, along, length - b, length, 0))) {
+  if (b > 0 && crosses(part(l.line, along, length - b, length))) {
     b = 0;
   }
   if (a === 0 && b === 0) {
@@ -329,7 +328,7 @@ function meetDecks<T extends DeckLine>(
   }
   const made = pieces.map(({ from, to, target, atStart }): { line: Point[]; deck?: number[]; floor?: number[] } => {
     if (target === undefined) {
-      return { line: part(l.line, along, from, to, 0) };
+      return { line: part(l.line, along, from, to) };
     }
     const line = part(l.line, along, from, to, RAMP_STEP_M);
     const ground = line.map((p) => heightAt(...p) ?? target);
@@ -365,8 +364,7 @@ function meetDecks<T extends DeckLine>(
   return ramps;
 }
 
-/** With a `step` of 0, only the line's own points */
-function part(line: Point[], along: number[], from: number, to: number, step: number): Point[] {
+function part(line: Point[], along: number[], from: number, to: number, step?: number): Point[] {
   const at = (d: number): Point => pointAlong(line, Math.min(d, along[along.length - 1])) ?? line[line.length - 1];
   const points: Point[] = [at(from)];
   for (let i = 0; i < line.length; i++) {
@@ -376,7 +374,7 @@ function part(line: Point[], along: number[], from: number, to: number, step: nu
   }
   points.push(at(to));
   const result = dedupe(points);
-  return step > 0 ? densify(result, step) : result;
+  return step === undefined ? result : densify(result, step);
 }
 
 /**

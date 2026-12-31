@@ -8,11 +8,11 @@ import type { BridgeDeck, BridgeOutline } from "./osm.ts";
 const outline: BridgeOutline = { osm: "w1", name: "Silta", polygon: { outer: [[-1, -10], [101, -10], [101, 10], [-1, 10]], holes: [] } };
 
 function ways(): { road: DeckLine; footway: DeckLine; ramp: DeckLine; beside: DeckLine } {
+  const riverUnderBridge = 90;
   return {
     road: { bridge: true, line: [[0, 0], [100, 0]], deck: [100, 100] },
     footway: { bridge: true, line: [[0, 5], [100, 5]], deck: [98, 98] },
-    // its ends took their height from the river under the bridge
-    ramp: { bridge: true, line: [[30, 0], [50, -5], [70, 0]], deck: [90, 90, 90] },
+    ramp: { bridge: true, line: [[30, 0], [50, -5], [70, 0]], deck: [riverUnderBridge, riverUnderBridge, riverUnderBridge] },
     beside: { bridge: true, line: [[0, 30], [100, 30]], deck: [80, 80] },
   };
 }
@@ -156,8 +156,8 @@ test("an outline's deck is straight from its ends' highest decks, not bent where
   const level: DeckLine = { bridge: true, line: [[0, 0], [100, 0]], deck: [100, 100] };
   const rising: DeckLine = { bridge: true, line: [[0, 5], [100, 5]], deck: [98, 102] };
   setOutlineDecks([{ osm: "w9", polygon: { outer: square, holes: [] } }], [level, rising]);
-  // halfway between the ends' highest, 100 and 102
-  assert.ok(Math.abs(deckAt(level.line, level.deck ?? [], [50, 0]) - 101) < 0.05);
+  const [highestAtStart, highestAtEnd] = [100, 102];
+  assert.ok(Math.abs(deckAt(level.line, level.deck ?? [], [50, 0]) - (highestAtStart + highestAtEnd) / 2) < 0.05);
 });
 
 test("the ways leading on from an outline's ways meet its deck: an approach's deck is tilted, a way on the ground gets a ramp", () => {
@@ -165,13 +165,14 @@ test("the ways leading on from an outline's ways meet its deck: an approach's de
   const west: DeckLine = { bridge: false, line: [[-40, 5], [0, 5]] };
   const east: DeckLine = { bridge: false, line: [[100, 5], [110, 5]], deck: [98, 98] };
   const lines = [road, footway, west, east];
-  setOutlineDecks([outline], lines, () => 98, () => 0.08);
-  // 2 m up at 8 % takes 25 m
+  const [climbM, grade] = [2, 0.08];
+  setOutlineDecks([outline], lines, () => 100 - climbM, () => grade);
+  const rampLengthM = climbM / grade;
   assert.equal(lines.length, 5);
-  assert.deepEqual(west.line, [[-40, 5], [-25, 5]]);
+  assert.deepEqual(west.line, [[-40, 5], [-rampLengthM, 5]]);
   assert.equal(west.deck, undefined);
   const ramp = lines[4];
-  assert.equal(ramp.line[0][0], -25);
+  assert.equal(ramp.line[0][0], -rampLengthM);
   assert.equal(ramp.line[ramp.line.length - 1][0], 0);
   assert.deepEqual([ramp.deck?.[0], ramp.deck?.[ramp.line.length - 1]], [98, 100]);
   assert.deepEqual(east.deck, [100, 98]);
@@ -237,10 +238,10 @@ test("a way on the ground ending on a ramp meets it in turn", () => {
   const west: DeckLine = { bridge: false, line: [[-40, 5], [-5, 5], [0, 5]] };
   const stairs: DeckLine = { bridge: false, line: [[-5, 5], [-5, 9]] };
   const lines = [road, footway, west, stairs];
-  setOutlineDecks([outline], lines, () => 98, () => 0.08);
-  // 5 m down a ramp of 2 m over 25 m
+  const [grade, downTheRampM] = [0.08, 5];
+  setOutlineDecks([outline], lines, () => 98, () => grade);
   assert.ok(stairs.deck);
-  assert.ok(Math.abs(stairs.deck[0] - 99.6) < 0.01);
+  assert.ok(Math.abs(stairs.deck[0] - (100 - downTheRampM * grade)) < 0.01);
   assert.equal(stairs.deck[stairs.deck.length - 1], 98);
 });
 
@@ -282,16 +283,15 @@ test("an outline over two bridges and the way on the ground between them has no 
   const between: DeckLine = { bridge: false, line: [[30, 0], [70, 0]] };
   const lines = [first, second, between];
   const { decks } = setOutlineDecks([outline], lines, () => 103);
-  // the way between is split into a ramp down, a way on the ground and a ramp up
   assert.equal(lines.length, 5);
-  const ramp = between;
-  const level = lines[3];
-  assert.ok(ramp.deck && !level.deck);
+  const [ramp, level, rampUp] = lines.slice(2);
+  assert.equal(ramp, between);
+  assert.ok(ramp.deck && !level.deck && rampUp.deck);
   const middles = triangles(decks).map(([a, b, c]): Point => [(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3]);
   const { line } = level;
   const [from, to] = [line[0][0], line[line.length - 1][0]];
-  // a piece's length off its ends
-  assert.ok(!middles.some(([e]) => e > from + 4 && e < to - 4), `a triangle over the ground between ${from} and ${to}`);
+  const pieceLengthM = 4;
+  assert.ok(!middles.some(([e]) => e > from + pieceLengthM && e < to - pieceLengthM), `a triangle over the ground between ${from} and ${to}`);
   assert.ok(middles.some(([e]) => e < 2) && middles.some(([e]) => e > 98));
   for (const deck of decks) {
     deck.vertices.forEach((p, k) => {

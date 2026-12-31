@@ -211,10 +211,9 @@ function nearestDoor(p: Point, building: Building, kinds: Set<string>, reach: nu
   return best;
 }
 
-/** An open wall is one with no other building against it */
 function wallFront(business: Business, building: Building, buildings: Cells<Building>, streets: Cells<Road>): BusinessFront | undefined {
-  let facing: { at: Point; toward: number; distance: number } | undefined;
-  let open: typeof facing;
+  let facingStreet: { at: Point; toward: number; distance: number } | undefined;
+  let facingElsewhere: typeof facingStreet;
   for (const ring of [building.polygon.outer, ...building.polygon.holes]) {
     for (let i = 0; i < ring.length; i++) {
       const a = ring[i];
@@ -225,24 +224,25 @@ function wallFront(business: Business, building: Building, buildings: Cells<Buil
       }
       const at = nearestOnSegment(business.point, a, c);
       const distance = Math.hypot(at[0] - business.point[0], at[1] - business.point[1]);
-      if (distance > MAX_DEPTH_M || (facing && distance >= facing.distance)) {
+      if (distance > MAX_DEPTH_M || (facingStreet && distance >= facingStreet.distance)) {
         continue;
       }
       // outer rings run counter-clockwise and holes clockwise, so the building is on the left of every edge
       const out: Point = [(c[1] - a[1]) / length, -(c[0] - a[0]) / length];
       const outside: Point = [at[0] + out[0] * OUTSIDE_M, at[1] + out[1] * OUTSIDE_M];
-      if (buildings.near(outside, 0).some((b) => b !== building && pointInPolygon(outside, b.polygon))) {
+      const againstAnother = buildings.near(outside, 0).some((b) => b !== building && pointInPolygon(outside, b.polygon));
+      if (againstAnother) {
         continue;
       }
       const front = { at, toward: degreesFromEast(out), distance };
       if (facesStreet(outside, out, streets)) {
-        facing = front;
-      } else if (!open || distance < open.distance) {
-        open = front;
+        facingStreet = front;
+      } else if (!facingElsewhere || distance < facingElsewhere.distance) {
+        facingElsewhere = front;
       }
     }
   }
-  const best = facing ?? open;
+  const best = facingStreet ?? facingElsewhere;
   return best && { at: best.at, toward: best.toward };
 }
 

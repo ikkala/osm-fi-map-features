@@ -330,12 +330,12 @@ export async function roofColourStage(world: OsmWorld, sources: Sources, after: 
   }
   const roofs = world.features.buildings.filter((b) => !b.hasParts && !b.roofColour);
   try {
-    const { colours, cached, fetched } = await fetchRoofColours(...mmlRequest(roofs, mmlApiKey, sources, logger));
+    const { colours, cachedOutlines, fetchedSquares } = await fetchRoofColours(...mmlRequest(roofs, mmlApiKey, sources, logger));
     for (const [index, colour] of colours) {
       roofs[index].roofColour = colour;
       roofs[index].roofColourFromPhoto = true;
     }
-    logger.log(`orthophoto: ${colours.size} of ${roofs.length} roofs without roof:colour coloured (${cached} cached, ${fetched} squares fetched)`);
+    logger.log(`orthophoto: ${colours.size} of ${roofs.length} roofs without roof:colour coloured (${cachedOutlines} cached, ${fetchedSquares} squares fetched)`);
     return colours.size > 0 ? [ORTHO_ATTRIBUTION] : [];
   } catch (err) {
     logger.warn(`warning: no roof colours from the orthophoto: ${messageOf(err)}`);
@@ -524,12 +524,12 @@ export async function buildingHeightStage(
     // the parts too, for their roofs' shapes
     const measured = notRaised.filter((b) => measurable(b) || (b.part && b.base !== undefined && !b.special && b.shelter === undefined && !b.lattice));
     try {
-      const { roofs, shapes, cached, fetched, failed } = await fetchLaserRoofs(...mmlRequest(measured, mmlApiKey, sources, logger));
+      const { roofs, shapes, cachedOutlines, fetchedSheets, failedSheets } = await fetchLaserRoofs(...mmlRequest(measured, mmlApiKey, sources, logger));
       const byBuilding = new Map<Building, number | undefined>(measured.map((b, index) => [b, roofs.get(index)]));
       laserRoof = (b) => byBuilding.get(b);
       const shapeByBuilding = new Map<Building, LaserRoofShape | undefined>(measured.map((b, index) => [b, shapes.get(index)]));
       laserShape = (b) => shapeByBuilding.get(b);
-      logger.log(`laser scanning: ${roofs.size} of ${measured.length} roofs measured (${cached} cached, ${fetched} sheets fetched${failed > 0 ? `, ${failed} failed` : ""})`);
+      logger.log(`laser scanning: ${roofs.size} of ${measured.length} roofs measured (${cachedOutlines} cached, ${fetchedSheets} sheets fetched${failedSheets > 0 ? `, ${failedSheets} failed` : ""})`);
     } catch (err) {
       logger.warn(`warning: no roofs from the laser scanning: ${messageOf(err)}`);
     }
@@ -600,7 +600,7 @@ async function measureTrees(trees: RegisterTree[], osmTrees: Tree[], buildings: 
     .filter(({ kind }) => kind !== "shrub")
     .map(({ point }) => ({ at: toTm35fin(sources.toGeo(point)), neighbourOnly: true }));
   const [outlines, options] = mmlRequest(buildings, apiKey, sources, logger);
-  const { trees: measured, cached, fetched, failed } = await fetchLaserTrees([...known, ...others], outlines.map((outline, k) => ({ outline, height: buildings[k].height })), options);
+  const { trees: measured, cachedSheets, fetchedSheets, failedSheets } = await fetchLaserTrees([...known, ...others], outlines.map((outline, k) => ({ outline, height: buildings[k].height })), options);
   let crowns = 0;
   for (const [index, { height, crown }] of measured) {
     upright[index].height = height;
@@ -611,7 +611,7 @@ async function measureTrees(trees: RegisterTree[], osmTrees: Tree[], buildings: 
   }
   logger.log(
     `laser scanning: ${measured.size} of ${upright.length} register trees' heights measured, ${crowns} with their crowns ` +
-      `(${cached} sheets cached, ${fetched} fetched${failed > 0 ? `, ${failed} failed` : ""})`,
+      `(${cachedSheets} sheets cached, ${fetchedSheets} fetched${failedSheets > 0 ? `, ${failedSheets} failed` : ""})`,
   );
   return measured.size > 0;
 }

@@ -990,8 +990,8 @@ export function parseOsm(elements: OsmElement[], origin: GeoPoint): ParseResult 
       }
       const closed = isClosed(element.geometry ?? []);
       const polygon = orientRings({ outer: points, holes: [] });
-      // dedupe leaves out a closed way's last point, which its line needs
-      const line = closed && points.length >= 3 ? [...points, points[0]] : points;
+      const isRing = closed && points.length >= 3;
+      const line = isRing ? [...points, points[0]] : points;
       const road = finishedRoadTags(tags);
       if (road.highway && closed && road.area === "yes") {
         addArea(features, osm, "paved", polygon, { surface: road.surface, carriageway: forVehicles(road.highway) });
@@ -1049,7 +1049,7 @@ export function parseOsm(elements: OsmElement[], origin: GeoPoint): ParseResult 
       if (tags.natural === "tree_row") {
         // a closed row's last tree would stand on its first
         const row = alongLine(line, TREE_ROW_SPACING_M);
-        features.trees.push(...(line === points ? row : row.slice(1)).map((point) => tree(tags, point)));
+        features.trees.push(...(isRing ? row.slice(1) : row).map((point) => tree(tags, point)));
       }
       if (tags["roof:ridge"] === "yes") {
         ridges.push(line);
@@ -1061,7 +1061,7 @@ export function parseOsm(elements: OsmElement[], origin: GeoPoint): ParseResult 
       if (tags.barrier === "kerb") {
         kerbs.push({ osm, line });
       }
-      if (closed && points.length >= 3) {
+      if (isRing) {
         addPolygonFeature(features, bridgeOutlines, playgrounds, pitches, floodlit, osm, tags, polygon);
       }
     } else if (element.type === "relation" && tags.type === "multipolygon") {

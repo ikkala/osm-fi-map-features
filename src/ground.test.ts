@@ -15,8 +15,8 @@ test("a ground's layers lie over those under them, in their order, and each stay
   assert.equal(ground.at("model")(3, 0), 3);
   assert.equal(levelled(3, 0), 4);
   assert.equal(ground.at("walls")(3, 0), 8);
-  // passed over
-  assert.equal(ground.at("bare")(3, 0), 4);
+  const passedOver = ground.at("bare");
+  assert.equal(passedOver(3, 0), 4);
   assert.equal(ground.top(3, 0), 8);
 });
 
@@ -56,9 +56,9 @@ test("a tile's ground in a cell a step line crosses is the grid's out on the poi
   assert.equal(ground(5, 4), plain(5 - reach, 4));
   // the lines are to decimeters: a point that near is on it
   assert.equal(ground(5.05, 4), plain(5 - reach, 4));
-  // in a cell the line does not cross, and past its ends
-  assert.equal(ground(3.5, 4), plain(3.5, 4));
-  assert.equal(ground(5.5, 9), plain(5.5, 9));
+  const [inUncrossedCell, pastLineEnd]: Point[] = [[3.5, 4], [5.5, 9]];
+  assert.equal(ground(...inUncrossedCell), plain(...inUncrossedCell));
+  assert.equal(ground(...pastLineEnd), plain(...pastLineEnd));
   // a line on the grid's points has the step smoothed into the cells either side
   const onPoints = tileGroundAt(heights, [[[4, 0], [4, 8]]]);
   assert.equal(onPoints(3.5, 4), plain(4 - reach, 4));

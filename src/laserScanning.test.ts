@@ -36,7 +36,7 @@ test("the cached roofs come with the shape chosen from their fits, and need no s
     JSON.stringify({ version: 5, roofs: { [gabled]: [104, ...fits], [flat]: 99.5, [none]: null, [gambrel]: [108, ...fits, ...gambrelFit] } }),
   );
   const result = await fetchLaserRoofs(outlines, { cache, refresh: false, apiKey: "-" });
-  assert.deepEqual([result.cached, result.fetched], [4, 0]);
+  assert.deepEqual([result.cachedOutlines, result.fetchedSheets], [4, 0]);
   assert.deepEqual([...result.roofs], [[0, 104], [1, 99.5], [3, 108]]);
   assert.deepEqual(result.shapes.get(0), { shape: "gabled", angle: 90, rise: 3.2, top: 104.5 });
   assert.deepEqual(result.shapes.get(3), { shape: "gabled", angle: 0, rise: 4.4, top: 108, gambrel: { knee: 0.6, height: 0.793 } });
@@ -51,7 +51,7 @@ test("a sheet whose fetch fails leaves out only the roofs needing it", async (t)
   t.mock.method(globalThis, "fetch", () => Promise.reject(new Error("no network")));
   const logged: string[] = [];
   const result = await fetchLaserRoofs(outlines, { cache, refresh: false, apiKey: "-", log: (m) => logged.push(m) });
-  assert.deepEqual([result.cached, result.fetched, result.failed], [1, 0, 1]);
+  assert.deepEqual([result.cachedOutlines, result.fetchedSheets, result.failedSheets], [1, 0, 1]);
   assert.deepEqual([...result.roofs], [[0, 104]]);
   assert.ok(logged.some((m) => /failed, its roofs left out: no network/.test(m)), logged.join("\n"));
   assert.equal(logged[0], "the laser scanning for the roofs: 1 sheets to fetch for 1 roofs");

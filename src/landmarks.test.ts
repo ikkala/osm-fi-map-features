@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ringArea, type Point } from "./geometry.ts";
-import { DAM_WIDTH_M, degreesOf, HARBOUR_REACH_M, landmarkQuery, moveLandmarksOffWays, parseLandmarks, PIER_WIDTH_M, type Landmark, type LandmarkKind } from "./landmarks.ts";
+import { counterClockwiseFromEastDeg, DAM_WIDTH_M, HARBOUR_REACH_M, landmarkQuery, moveLandmarksOffWays, parseLandmarks, PIER_WIDTH_M, type Landmark, type LandmarkKind } from "./landmarks.ts";
 import type { Area, MapFeatures, OverpassResponse, Rail, Road } from "./osm.ts";
 import { LocalProjection } from "./projection.ts";
 import { setCourseHeights, withoutCourseWater, type Ride } from "./rides.ts";
@@ -99,7 +99,7 @@ test("a landmark faces its direction, and tells when it is on a wall", () => {
       [undefined, undefined, undefined],
     ],
   );
-  assert.deepEqual(["0", "90", "135", "270.5", "nnw", "W", "", undefined].map(degreesOf), [90, 0, 315, 179.5, 112.5, 180, undefined, undefined]);
+  assert.deepEqual(["0", "90", "135", "270.5", "nnw", "W", "", undefined].map(counterClockwiseFromEastDeg), [90, 0, 315, 179.5, 112.5, 180, undefined, undefined]);
 });
 
 test("piers and dams as lines with a width or as outlines", () => {

@@ -46,7 +46,7 @@ interface FloorBound {
   cost: number;
   bound: FloorConflict["bound"];
   k: string;
-  terms: [string, number][];
+  terms: [pointKey: string, floorFactor: number][];
   lower: number;
   upper: number;
 }
@@ -154,8 +154,7 @@ function bends(line: Point[]): { k: string; terms: [string, number][]; allowed: 
   });
 }
 
-/** Pairs of points' keys, in `under` the lower tunnel's first */
-function pairOverlappingRooms(network: TunnelNetwork): { beside: [string, string][]; under: [string, string][] } {
+function pairOverlappingRooms(network: TunnelNetwork): { beside: [pointKey: string, otherPointKey: string][]; under: [lowerPointKey: string, higherPointKey: string][] } {
   const { tunnels, nodes, through } = network;
   const beside: [string, string][] = [];
   const under: [string, string][] = [];
@@ -317,20 +316,19 @@ function covers(features: MapFeatures, network: TunnelNetwork, underBridge: (p: 
   return cover;
 }
 
-/** How deep a floor on its way to `depth` is d meters in from a portal */
-export function easedDepth(depth: number, d: number): number {
+export function easedDepth(fullDepth: number, fromPortalM: number): number {
   const curve = (2 * MAX_BEND_M) / BEND_SPAN_M ** 2;
-  const bendLength = Math.min(TUNNEL_GRADE / curve, Math.sqrt(depth / curve));
+  const bendLength = Math.min(TUNNEL_GRADE / curve, Math.sqrt(fullDepth / curve));
   const bendDepth = (curve * bendLength * bendLength) / 2;
-  const straight = (depth - 2 * bendDepth) / TUNNEL_GRADE;
-  if (d < bendLength) {
-    return (curve * d * d) / 2;
+  const straight = (fullDepth - 2 * bendDepth) / TUNNEL_GRADE;
+  if (fromPortalM < bendLength) {
+    return (curve * fromPortalM * fromPortalM) / 2;
   }
-  if (d < bendLength + straight) {
-    return bendDepth + TUNNEL_GRADE * (d - bendLength);
+  if (fromPortalM < bendLength + straight) {
+    return bendDepth + TUNNEL_GRADE * (fromPortalM - bendLength);
   }
-  const left = Math.max(0, 2 * bendLength + straight - d);
-  return depth - (curve * left * left) / 2;
+  const left = Math.max(0, 2 * bendLength + straight - fromPortalM);
+  return fullDepth - (curve * left * left) / 2;
 }
 
 function underFootings(buildings: Building[], network: TunnelNetwork, basements: Set<Way>): [string, number][] {
@@ -491,8 +489,8 @@ function underWays(
 /** The elevation model has the ground at a bridge's end up at its deck, and a tunnel there would come out at its height */
 function underDecks(ways: Way[], network: TunnelNetwork, deckOver?: (p: Point, layer: number) => { deck: number } | undefined): [string, number][] {
   const { nodes, through } = network;
-  // one leading on into the tunnels is no deck over them
-  const cuts = ways.filter((w) => w.lid !== undefined && w.line.length >= 2 && !w.line.some((p) => nodes.has(pointKey(p))));
+  const leadsIntoTunnels = (w: Way) => w.line.some((p) => nodes.has(pointKey(p)));
+  const cuts = ways.filter((w) => w.lid !== undefined && w.line.length >= 2 && !leadsIntoTunnels(w));
   const found: [string, number][] = [];
   for (const [k, node] of nodes) {
     const layer = Math.max(...(through.get(k) ?? []).map((w) => w.layer));

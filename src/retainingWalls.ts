@@ -231,7 +231,7 @@ export function stepAtWalls(
       return h;
     }
     // measured past the stretches' ends too, so that those of a turning wall leave no gap
-    let nearest: { step: GroundStep; t: number; distance: number; high: boolean } | undefined;
+    let nearest: { step: GroundStep; shareAlong: number; distance: number; high: boolean } | undefined;
     for (const step of near) {
       const at = besideStep(step, e, n);
       if (at.distance < (nearest?.distance ?? Infinity)) {
@@ -241,9 +241,9 @@ export function stepAtWalls(
     if (!nearest) {
       return h;
     }
-    const { step, t, distance, high } = nearest;
+    const { step, shareAlong, distance, high } = nearest;
     if (!high) {
-      return distance < step.footOut && h > step.foot ? h - (h - step.foot) * shareAt(step, t) : h;
+      return distance < step.footOut && h > step.foot ? h - (h - step.foot) * shareAt(step, shareAlong) : h;
     }
     // not the nearest's top alone: inside a corner the model smooths two walls' steps together, and one's slope may
     // be followed out along the other's
@@ -253,22 +253,21 @@ export function stepAtWalls(
       const at = other === step ? nearest : besideStep(other, e, n);
       const top = Math.min(other.top, holds);
       if (at.high && at.distance < other.topIn && h < top) {
-        raised = Math.max(raised, h + (top - h) * shareAt(other, at.t));
+        raised = Math.max(raised, h + (top - h) * shareAt(other, at.shareAlong));
       }
     }
     return raised;
   };
 }
 
-/** t: how far along the stretch, 0 to 1 */
-function besideStep(step: GroundStep, e: number, n: number): { t: number; distance: number; high: boolean } {
+function besideStep(step: GroundStep, e: number, n: number): { shareAlong: number; distance: number; high: boolean } {
   const [de, dn] = [step.b[0] - step.a[0], step.b[1] - step.a[1]];
   const t = Math.max(0, Math.min(1, ((e - step.a[0]) * de + (n - step.a[1]) * dn) / (de * de + dn * dn)));
   const left = de * (n - step.a[1]) - dn * (e - step.a[0]) > 0;
-  return { t, distance: Math.hypot(e - step.a[0] - de * t, n - step.a[1] - dn * t), high: left !== (step.low === 1) };
+  return { shareAlong: t, distance: Math.hypot(e - step.a[0] - de * t, n - step.a[1] - dn * t), high: left !== (step.low === 1) };
 }
 
-const shareAt = (step: GroundStep, t: number) => step.shareA + (step.shareB - step.shareA) * t;
+const shareAt = (step: GroundStep, shareAlong: number) => step.shareA + (step.shareB - step.shareA) * shareAlong;
 
 const cell = (v: number) => Math.floor(v / CELL_M);
 const cellKey = (x: number, y: number) => (x + 0x8000) * 0x10000 + (y + 0x8000);

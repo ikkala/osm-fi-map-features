@@ -60,15 +60,9 @@ src/bicycleParking.ts
   a row of stands drawn as a line
 
 src/bridges.test.ts
-  32 steps are 5.12 m
   the crest's curve rounds the deck a little under the steps' height
-  12 steps are 1.92 m
-  10 steps are 1.6 m
-  the flights tell the landing's ends 141.3 m and 146.2 m
   the way leaving is listed first, so that its deck has to wait for the bridge's
-  30 steps are 4.8 m
   the crest's curve rounds the deck a little under what the steps tell
-  the street crosses the west approach 5 m out, so the west landing may rise 0.5 m
   short of the room, as the deck is no steeper than the grade from there
   the street crosses only the north track's west approach, 5 m out: both west landings may rise 0.5 m
 
@@ -158,13 +152,10 @@ src/buildingRegister.test.ts
   glass is not trusted
 
 src/buildingRegister.ts
-  The most the server gives
   julkisivumateriaali. "Lasi" (glass) is left out as unreliable: later permits for glazed parts seem to overwrite the material. "Muu" (other) says nothing
-  kantavien_rakenteiden_rakennusaine: the load-bearing frame's material
   shops, restaurants, hotels, schools, churches, hospitals, ...
   offices, factories, warehouses and whatever is not classified
   The floor area of all its storeys (m²)
-  The register's placeholders for an unknown completion date
   some demolished ("Purettu ...") buildings have only the date
   Counts of OSM buildings, but unmatched of the register's
   Those with uncounted storeys in a guessed pitched roof
@@ -183,7 +174,6 @@ src/buildingRegister.ts
 
 src/buildingSteps.test.ts
   as the elevation model has it: the slope under the box goes on out of its south wall, down to the street
-  the passage's half width and the margin either way
 
 src/buildingSteps.ts
   A wall on another building's has no outside
@@ -192,7 +182,6 @@ src/buildingSteps.ts
   The elevation model has no ground under a building, only a slope across it from the ground around: where a building is cut into a slope, the slope goes on out of its wall, a heap of ground against it. The steps take that down. Each runs from a to b with the building on the left, its low side the right, so that the ground on the wall's line is the outside's
   steps within a slope's reach climb it: the slope is the ground's
   a dam within a slope's reach stands on its ground
-  a part in no outline stands on its own walls
   a bank falling into the water, at its foot or by it, is no heap
   None where the ground inside does not go on up: that is a bank falling away from a building on its edge, no heap
   slopeEnd tells the end only with the heights of two meters past it
@@ -207,13 +196,11 @@ src/businesses.ts
   Of a level=* value such as "-1", "0;1" or "1-2"
   Run after entrances are assigned. OSM has most businesses as points without their own door, so their fronts are guessed
   shops inside a shop=mall show only at their own doors
-  An open wall is one with no other building against it
   outer rings run counter-clockwise and holes clockwise, so the building is on the left of every edge
   toward: straight out of the wall, as BusinessFront's
   Some of them farther than reach: all in the cells it touches
 
 src/cache.ts
-  Fetch again even when the cache has the data
   `name` starts the cache keys, `title` names the source in errors
   EPSG:4326 in WFS 2.0 is latitude first
   count the features returned, not numberMatched, which includes ones without a geometry
@@ -226,7 +213,6 @@ src/cells.ts
   1 for growing, 0 for hard, in the runs' order
 
 src/cuts.test.ts
-  split 3.5 m either way of the tram: half its 3 m and the lid's edge
   the elevation model has the platform, 101, over the pavement
   mapped 3.5 m off the cut's middle; at its ends, where it leads on, it is on the ground
   west of e = 12 the ground has no rims: they are to be taken where the decks cross, not at the line's ends
@@ -235,7 +221,6 @@ src/cuts.test.ts
 src/cuts.ts
   The bare-ground elevation model shows a shallow decked tunnel as an open cut, so it gets a lid at the cut's rim and a floor at its bottom, and the ways over it are built as bridges.
   In a step: where the ground rises less, it is the cut's rim
-  From edge to edge
   here and below, a tunnel on a lower layer is a deep one, under the buildings
   a tunnel beside one in a cut shares the cut, but would not find its rims, and is often mapped on the cut's wall
   only up to the building's floor: the tunnel is in the cut under it
@@ -247,9 +232,6 @@ src/cuts.ts
   a way meeting the tunnel at its end leads on from it, and does not cross it
   only once the others are copied from it
 
-src/deckIndex.test.ts
-  past the deck's ends a point is in front of it, not under it
-
 src/deckIndex.ts
   A bridge way's deck runs along its line; an outline's is its pieces once they are built (setOutlineDecks), before that the nearest bridge way's.
   The bottom of a cut under a deck reaches this far past the deck's edge
@@ -257,16 +239,9 @@ src/deckIndex.ts
   The way's nearest to the point, and how far that is
   Bridges and their approaches
   The deck over a point of a way on the layer, the lower of a bridge way's and an outline's
-  an outline's deck is over the ways under its layer, as a bridge's is
 
 src/decks.test.ts
-  its ends took their height from the river under the bridge
   on the road, with no place clear of it within reach
-  halfway between the ends' highest, 100 and 102
-  2 m up at 8 % takes 25 m
-  5 m down a ramp of 2 m over 25 m
-  the way between is split into a ramp down, a way on the ground and a ramp up
-  a piece's length off its ends
   the curve is as long as the stretches beside it allow, so the crest is 1 m under where they meet
   unrounded it would bend 0.8 m
   at the lower end the deck is a little higher: at the highest within 2 m of it
@@ -280,10 +255,8 @@ src/decks.ts
   a tunnel's lid or floor goes point by point with the line, so such a way keeps its points
   before its ramps are split off it with points of their own
   an outline may also be over the embankment between two bridges, where the way between them is on the ground
-  `past`: p is past one of the way's ends
   `start` and `end` are the heights the way is to meet at its ends. Returns the ramps split off it.
   too short for both ramps at the grade: they are steeper
-  With a `step` of 0, only the line's own points
   A bridge may be wider than long (a wide road over a narrow one), so its outline's shape does not tell which way it runs. Undefined where its ways do not run mostly one way, as at a junction on a bridge.
   doubled angles, so a way and the same way reversed add up
   the ways only cross the outline's corners
@@ -336,7 +309,6 @@ src/elevation.ts
   The WCS gives at most this a side at once (5000 pixels)
   A larger area is fetched in pieces of at most this a side
   ETRS-TM35FIN (EPSG:3067)
-  [easting, northing]
   Heights in meters, row by row; row 0 is the northernmost
   TM35FIN easting of the west edge of the first column
   TM35FIN northing of the south edge of the last row
@@ -350,7 +322,6 @@ src/elevation.ts
   Basic Auth with the key as the user name keeps it out of URLs that end up in logs
 
 src/entrances.ts
-  highway=* values that doors face
   Returns how many entrances are on some building; one on a shared wall is on both
   Returns how many buildings got some; run after assignWindows, as only buildings with windows get any
   beyond this from the centroid a street is beyond MAX_STREET_M from the whole outline (+1 m rounding)
@@ -373,10 +344,8 @@ src/far.ts
   Cells along each side of the cover
   Grid points along each side of the heights, edges included
   Buildings whose box is smaller than this (m²) are left out
-  `tileSize` in meters
   the cover's rows run from the north, openGround's from the south
   The bow is the outline's narrower end
-  At e, n meters from the grid's south-west corner
 
 src/featureParts.test.ts
   past a roundabout
@@ -393,7 +362,6 @@ src/featureParts.ts
   The lake or pond the point is in or beside, and its shores: its outline's farthest point in each direction, without those near another shore
 
 src/flights.test.ts
-  a slab's edge at n = 0, which the model has as a slope
   ten risers' climb in 10 m
   a bank going on past the flight's ends, the ground there further apart than ten risers climb
 
@@ -412,7 +380,6 @@ src/floors.ts
   The tunnel's name=*, or its way's OSM element (w123) where it has none: another tunnel may pass nearer
   On a sum of floors, each term a point's key and its floor's factor
   a group of tunnels with no bound
-  Pairs of points' keys, in `under` the lower tunnel's first
   in a hall only one way's points are paired with the other's line: with both ways' the pairs would cross
   None past the line's ends: a way going on from it is not beside it. `add`: a point missing there goes into the line.
   two points a step of the tiles' resolution apart would make a step of their rounded heights
@@ -420,11 +387,9 @@ src/floors.ts
   across the room too: a flowing water's surface falls across it
   the model has no ground under a bridge
   beyond the walls of the building a portal is in, the ground over the tunnel is the open ground
-  How deep a floor on its way to `depth` is d meters in from a portal
   a tunnel that ends at a building, or a car park under it, goes into it rather than under its footings
   A tunnel mostly under an open roof that is over its portal too is a covered ramp, with no ground over it
   The elevation model has the ground at a bridge's end up at its deck, and a tunnel there would come out at its height
-  one leading on into the tunnels is no deck over them
   of a loop without a key node any node will do
   A floor on the line between two others, `share` (0 to 1) of the way from one to the other
 
@@ -492,8 +457,6 @@ src/gambrelRoofs.ts
   An outline drawn on an aerial photograph lies a little off the roof
   Points nearer the edges may be the walls', or off a misaligned outline
   Keeps a chimney's or a tree's points from outweighing the lower slopes' few
-  The least squares fit of z = c0 + c1 * x1 + c2 * x2
-  As solve, with c2 = 0
   The points: those over the ground within GAMBREL_REACH_M of the outline, inside or out
   The lower slopes' few points tell a gambrel roof from a gabled one: over the whole roof, dormers and lower roofs beside it make the two miss alike
   A storey's walls, not a kick at the eaves
@@ -517,7 +480,6 @@ src/geometry.ts
   Not rounded, as ways that join share the point exactly
   Drops a closing point equal to the first, too
   Positive for counter-clockwise rings, negative for clockwise
-  From [east, north, a value] to [along, across, the value] from the centre of the ring's box
   The smallest with a side along one of the ring's edges; `angle` is its long side's, in radians, 0 .. pi
   Banding a ring of fewer points would not pay
   Answers as pointInPolygon, faster for many points in one large polygon
@@ -537,9 +499,7 @@ src/geometry.ts
   Of the way p -> q and the wall a -> c: `at` is 0 .. 1 along the wall, `half` half the stretch of wall it needs
 
 src/ground.test.ts
-  passed over
   the lines are to decimeters: a point that near is on it
-  in a cell the line does not cross, and past its ends
   a line on the grid's points has the step smoothed into the cells either side
 
 src/ground.ts
@@ -605,7 +565,6 @@ src/landmarks.ts
   OSM maps an artwork at a stop on the platform's edge by the street, and a road's width is often only guessed from its kind: a landmark's node may be on the road
   The node, or the middle of the way or the outline
   its loop is a line, no area
-  direction=* (degrees clockwise from north, or a point of the compass) as degrees counter-clockwise from east
   The first match decides: a fountain that is an artwork is a fountain
 
 src/laserRoofShapes.test.ts
@@ -636,12 +595,9 @@ src/laserScanning.ts
   Points nearer the edges may be the walls', the eaves', or off a misaligned outline
   With more of the points on the ground, the building is newer than the scanning
   Not all: a chimney or a lantern stands on a small part of a roof
-  LAS classes: ground and water
-  LAS classes: low and high noise
   Bump when the roofs' or the fits' computation changes; the shape is chosen from the cached fits, and needs none
   The 1:5000 map sheet of ETRS-TM35FIN's division a point is in, such as M4212G1: a 1:200 000 sheet of 192 x 96 km (its row and column), halved three times (1 south-west, 2 north-west, 3 south-east, 4 north-east), a 1:10 000 sheet of 6 x 6 km in columns of two from the west (A to H), and its quarter.
   Made once: each one adds listeners of its own to the process
-  from format 6 on the class has a whole byte of its own
   A request may go out on a kept-alive connection the server has just closed, which fetch fails with a TypeError and does not itself retry for a POST
   The sheet's LAZ file, or undefined when the service has none for it
   Basic Auth with the key as the user name keeps it out of URLs that end up in logs
@@ -649,8 +605,6 @@ src/laserScanning.ts
   A proxy may end long transfers midway
   By the index of the outline; one the points tell nothing of is missing
   m above sea level
-  Outlines
-  Sheets
   The outlines in TM35FIN
   a group's sheets at a time, so that its roofs are cached as soon as can be: if interrupted, few are fetched again
   In the order of the cache's rows
@@ -670,7 +624,6 @@ src/laserTrees.ts
   As known before; without it a tree of any height is measured
   Not measured itself, but other trees' crowns end at its
   By the index of the tree; one the points do not tell is missing
-  The counts are of sheets
   How high over the ground the highest point is in each cell, in CANOPY_STEP_M; rows from the corner north
   the ground under what hides it is the nearest seen
   By the sheet's name: one without a scanning is all UNSEEN, one that failed missing
@@ -757,9 +710,6 @@ src/measuredParts.ts
   The groups from the lowest. What is narrow beside a higher group stays: a ledge, not a wall
   An outline with parts is drawn by them, and its doors with them
 
-src/openGround.test.ts
-  hard in the west, growing in the east, a shadow over the middle of each, and one stray cell
-
 src/openGround.ts
   The ground outside every mapped area, hard (asphalt, paving, gravel) or growing (grass, scrub, woods), from the National Land Survey's orthophoto. It is taken in spring, before the leaves: hard ground is bright and grey, growing ground darker or browner. A cell that tells nothing goes by those near it: a shaded yard is as the rest of the yard.
   The most a request may have
@@ -774,18 +724,15 @@ src/openGround.ts
   How far out of a tile its open ground asks the photo and the features
   kindAt's points are in the map's meters
   its own as two of the others
-  A summed-area table: how many cells before each corner of the grid are of the kind
   A mapped cell goes on the run before it: what it has is of no matter
 
 src/ortho.test.ts
   one darker pixel is under 0.1 %, too few to count
   (180 - 20) * 255 / 235 = 174, (60 - 30) * 255 / 225 = 34, (50 - 40) * 255 / 215 = 12
   too small for pixels away from its edges: all of them count
-  "" is a roof the photo had no colour for
   a fetch would fail without an API key
 
 src/ortho.ts
-  The WCS gives at most 4000 pixels a side
   For roofs crossing the edges of the square their centre is in
   Nearer pixels may be the eaves', a leaning wall's, or off a misaligned outline
   An earlier version's file: read so that its colours are not fetched again
@@ -794,18 +741,14 @@ src/ortho.ts
   In meters, but the width and the height in pixels
   Rows from the north
   Only the kind the WCS sends: uncompressed, 8 bits a channel
-  values that fit in 4 bytes are in the entry itself
   The haze: each channel's darkest pixels, but for a few, would be black without it
   "#rrggbb", the haze (dark) taken out. The darkest third of the pixels is left out as shadows
   small roofs (kiosks, sheds) have no pixels away from the edges
   Each pixel is the mean of `coarser` of the photo's a side
   Basic Auth with the key as the user name keeps it out of URLs that end up in logs
   By the index of the outline; one the photo has no colour for is missing
-  Of outlines
-  Of squares
   The outlines in TM35FIN
   the whole square, so the haze is measured the same way however few roofs are missing
-  "" is a roof the photo had no colour for
   after every square, so that one is not fetched again if interrupted; other maps' outlines in it are kept
   In the cache's files: a changed key loses what they hold
 
@@ -1047,7 +990,6 @@ src/osm.ts
   The ends of ways indoors under the ground that go on in a tunnel down into a basement (pointKey)
   Covered ways (covered=yes) on the ground, of which those that are no passages may come in at a door
   The roads tagged as building passages
-  dedupe leaves out a closed way's last point, which its line needs
   a tunnel on a lower layer is a deep one, under the buildings
   a closed row's last tree would stand on its first
   a multipolygon is an area without area=yes, but one of services or a rest area is not a road's
@@ -1094,7 +1036,6 @@ src/passages.ts
   So that no slit is left at a corner between rooms that part
   A gap between two other rooms gets no wall, unless they part there: behind it is then a corner to the hollow inside
   the room is on a wall's right; one overlapping it there makes no gap, and at a corner may start a little farther in
-  As shares (0 .. 1) of the segment from a to b
   Passages through buildings are often tagged tunnel=yes. An arcade, along a building's front, may be long; a way ending well inside a building is a ramp into a garage.
   An end at a wall with no other way going on from it (into a ramp down to a garage, which OSM does not draw) is moved back, so that it opens no wall
   `half` meters either way along the ring from the place at `share` (0 .. 1) of edge i, on past corners that hardly turn
@@ -1119,17 +1060,12 @@ src/pbf.ts
   Multiplies rather than shifts, which would cut it to 32 bits: exact up to 2^53
   A repeated field's numbers may come packed or one at a time
   the same keys and values recur in every block: one string each
-  nanodegrees to OSM's units of 1e-7 degrees
   each node's keys and values in turn, ended by a 0; none at all when no node has tags
-  `ids` are ascending; -1 when `id` is not among them
   Undefined where they are ascending already, as in most files
 
 src/pierDecks.ts
   Under a pier the elevation model has only the water's surface: the ways on a pier that tells how high it lies (Pier.height) are built at its deck.
   the lowest round it is the water, also where it reaches onto the bank
-
-src/pitches.test.ts
-  Its middle at e, n, its long side turned degrees from east
 
 src/pitches.ts
   A pitch, a parking lot or a square is really level where the elevation model has it level but for a little: it gets one height. One on a slope (a ski jump's, a sloping square) keeps the model's ground.
@@ -1171,7 +1107,6 @@ src/projection.ts
   A tangent plane at the origin, accurate to well under a meter within a few kilometres of it
 
 src/raisedPassages.test.ts
-  the east wall's opening and the room
   the first two are 0.4 m apart
 
 src/raisedPassages.ts
@@ -1206,7 +1141,6 @@ src/retainingWalls.ts
   How far out the ground, its heights a meter apart, stops falling (sign -1) or climbing (1). Undefined where it does not: a bank going on past the wall, not the wall smoothed
   measured past the stretches' ends too, so that those of a turning wall leave no gap
   not the nearest's top alone: inside a corner the model smooths two walls' steps together, and one's slope may be followed out along the other's
-  t: how far along the stretch, 0 to 1
   Kept, as every tile's ground is stepped at the same list
 
 src/rides.ts
@@ -1228,7 +1162,6 @@ src/rides.ts
   A flume's water may be mapped as an area too, under its raised channel
 
 src/roofRidges.test.ts
-  here the eaves are at 1 m and the ridge at 6 m
   west and east are both smaller than cross: the smallest that holds a ridge is given it
   the gables' apexes are a centimetre off the wall's line, as rounded coordinates put them
 
@@ -1243,7 +1176,6 @@ src/roofRidges.ts
   Returns how many buildings got a roof from the ridges. A cross gable's ridge is its own, not the longer roof's under it
 
 src/roofTops.test.ts
-  its walls are 4 storeys of 3.5 m
   perhaps a building site when it was scanned
 
 src/roofTops.ts
@@ -1272,7 +1204,6 @@ src/roofWings.ts
   The main wing's ridge runs along it only where it is clearly longer than wide
   Empty where a wing is too short for a hipped ridge
   From the main wing's ridge to its eaves
-  0 along u, the box's long side, 1 along v, across it
   Each corner between an edge along u and one along v; undefined when an edge runs at a slant
   Each way an outline of square corners (an L, a T, a U) is cut at its inner corners into rectangles, its wings; none for a rectangle, which has shapes of its own
   u<i>,<j> is the wall between the cells i - 1,j and i,j, and v<i>,<j> between i,j - 1 and i,j
@@ -1309,8 +1240,6 @@ src/seamarks.ts
   a sequence starting dark goes round to start lit
 
 src/stairs.test.ts
-  a flat roof does not tell which way the steps climb
-  low at a wall's foot at e = 10
   65 steps up 13 m: 0.2 m a step
   in line with the ground, away from the wall
 
@@ -1328,14 +1257,9 @@ src/startDates.ts
   OSM's start_date as tagged
   Undefined for a start_date it does not read, such as "~1897"
   a century's years are counted both from 1 and from 0 ("C19": 1801-1900 or 1800-1899): it allows either
-  The year a start_date names, when it names one
   True as well for a start_date it cannot read
   Undefined where what is known does not tell
   The eras: earliest first, each ending before its year. Undefined where what is known does not tell which
-
-src/storeyHeights.test.ts
-  with two register points
-  with a top too high for its storeys
 
 src/storeyHeights.ts
   From the ground to the roof's top
@@ -1449,14 +1373,11 @@ src/tunnels.test.ts
   nearer the portals the floor comes down as the cover eases in
   deeper than the grade alone takes it
   the inverse-distance average of the portals' heights is 98
-  6 m up at the stairs' grade takes 10 m
   level for the room's 3 m, then 10 m up at the stairs' grade, the ground met at the next 2 m step
   in the middle: at the water's edge the bend out of the grade takes it a little deeper
-  the railway's deck, mapped as an open roof
   its floor is highest, 89.0, under the deck's near end
   over the portal but not most of the tunnel, over its middle only, and over its end where no way leads on
   the street over the tunnel by the portal takes the floor down to 100 less the cover
-  over the room twice, then beyond the portal, beside the room and farther in
   level where its width is over the wall (6.25 m either side), then down over the reach's 10 m
   their rooms reach 2.25 m and 3 m to either side: one hall
   the link's portal, 1.2 m higher, comes down only as far as the floor's bend needs
@@ -1489,15 +1410,9 @@ src/tunnels.ts
   a boardwalk lies on the ground, though it has a deck
 
 src/underbridges.test.ts
-  the deck's 1 m and the people's 2.7 m of room under its top
-  the bottom under the deck and its edges, the ramps up 1.7 m at 8 %
   ramps at the grade end 21 m past the bottom, eased ones 34 m
-  a road's 4.2 m of room and the deck's 1 m would take it to 94.8
-  the deck's underside is 0.5 m over the ground
   the bottom ends 4 m from the deck's middle; 8 m on the ramp still eases into its grade
   the deck's underside is 4 m over the ground, less than a road's 4.2 m
-  8 m: half the road's width, half the deck's and its edge
-  6.5 m: half the road's width, half the ballast's and its edge
   the ending road's cut under the other bridge would reach back into the through road's
 
 src/underbridges.ts
@@ -1520,7 +1435,6 @@ src/underpasses.ts
   The elevation model may have an underpass as an open gully through the embankment, into which the ways over it would dip: over a short tunnel for people the ground is spanned from one rim of the gully to the other.
   Steeper than any way over a gully
   A copy: later stages add points to the way's own
-  The height between the gully's rims, s meters in the direction from a point on the tunnel's line; undefined past them
   Where the line through p in a direction meets the tunnel's, s meters from p, t meters along the tunnel
 
 src/waterRoutes.ts
@@ -1541,14 +1455,10 @@ src/waterRoutes.ts
   an edge between two water areas is no shore
   `margin` is at most OPEN_CLEARANCE_M: no segments are found farther off
   How far p is clear all round, at most OPEN_CLEARANCE_M; 0 out of the water
-  the map's edge as clear() looks at it
   A part is the nodes that edges join, directly or through others (a union-find)
   Known by one of its nodes, until the next join
-  Nearest first
-  Each part's nodes, the smallest part first
   A pier to moor at that is in no harbour is one of its own
   Adds the shortest path through narrow water from the sources to a node `goal` takes; whether there was one
-  Without `key` itself
   Straightened: from each turn on to the farthest point it sees
 
 src/waterways.test.ts
@@ -1568,8 +1478,6 @@ src/waterways.ts
   A line coming out of a tunnel starts at its level past the mouth: nearer, the elevation model has the walls and the embankment over the mouth rather than the water
   A surface that spreads more than this over its middle half is a slope, not a still water with banks
   Areas may be tagged as waterways too: they are left out
-  A still water's
-  A flowing water's
   The way it flows there, a unit vector
   Lines in tunnels, and dry ones, join waterways but have no water of their own
   polygonTest, fast for a lake of many islands too
@@ -1577,7 +1485,6 @@ src/waterways.ts
   The non-increasing sequence nearest to `values` in absolute differences: runs that would rise are pooled at their median, so a few high points (a dam's crest, a bank) do not lift the water.
   No line starts higher than the lines flowing into it end, through tunnels too
   one within the square may still be nearer than one found at its corner
-  The indices of the points to keep
 
 src/ways.ts
   People: on foot, by bicycle or on horseback

@@ -43,8 +43,8 @@ test("a passage up a slope over the building's base opens its walls and has its 
   const heightAt = (e: number) => 84 + e / 6;
   openPassages([building], [{ line: [[-3, 0], [15, 0]], width: 2.5, height: 2.7 }]);
   openPassages([building], [{ line: [[0.2, -8], [0.2, 8]], width: 1, height: 0 }]);
-  // the east wall's opening and the room
-  assert.equal(raisePassagesUpSlopes([building], heightAt), 2);
+  const [eastOpenings, rooms] = [1, 1];
+  assert.equal(raisePassagesUpSlopes([building], heightAt), eastOpenings + rooms);
   const grounds = (building.passages ?? []).map((o) => (o.ground === undefined ? undefined : Math.round(o.ground * 100) / 100));
   assert.deepEqual(grounds.filter((g) => g !== undefined), [86]);
   assert.equal(grounds.filter((g) => g === undefined).length, 3);

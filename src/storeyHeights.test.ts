@@ -35,14 +35,14 @@ test("storeySamples measures whole buildings with one register point, a year, st
     osm, kind: "apartments", part: false, hasParts: false, height: 9, minHeight: 0,
     polygon: { outer: [[x, 0], [x + 10, 0], [x + 10, 10], [x, 10]], holes: [] }, ...fields,
   });
+  const withTwoRegisterPoints = square(60, "w4", { levels: 3, year: 1930 });
+  const withTooHighTop = square(80, "w5", { levels: 3, year: 1930 });
   const buildings = [
     square(0, "w1", { levels: 3, year: 1930 }),
     square(20, "w2"),
     square(40, "w3", { kind: "industrial", levels: 1, year: 1930 }),
-    // with two register points
-    square(60, "w4", { levels: 3, year: 1930 }),
-    // with a top too high for its storeys
-    square(80, "w5", { levels: 3, year: 1930 }),
+    withTwoRegisterPoints,
+    withTooHighTop,
   ];
   const register: RegisterPoint[] = [
     { point: [5, 5] },

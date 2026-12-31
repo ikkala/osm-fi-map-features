@@ -14,8 +14,7 @@ const MIN_CUT_SHARE = 0.5;
 const SAMPLE_M = 2;
 /** In a step: where the ground rises less, it is the cut's rim */
 const RIM_RISE_M = 0.2;
-/** From edge to edge */
-const BESIDE_M = 2;
+const MAX_GAP_BESIDE_M = 2;
 const FLOOR_REACH_M = 4;
 const AT_PORTAL_M = 1;
 
@@ -138,18 +137,18 @@ export function cutFloor(line: Point[], width: number, heightAt: (e: number, n: 
 
 function besideCut(line: Point[], width: number, cuts: { way: Way; width: number }[]): { lid: number[]; floor: number[] } | undefined {
   const nearest = (p: Point) => {
-    let best: { d: number; way: Way; at: Point } | undefined;
+    let best: { gap: number; way: Way; at: Point } | undefined;
     for (const cut of cuts) {
       const { distance, at } = nearestOnLine(p, cut.way.line);
-      const d = distance - cut.width / 2 - width / 2;
-      if (!best || d < best.d) {
-        best = { d, way: cut.way, at };
+      const gap = distance - cut.width / 2 - width / 2;
+      if (!best || gap < best.gap) {
+        best = { gap, way: cut.way, at };
       }
     }
     return best;
   };
   const samples = stepMiddles(line);
-  const beside = samples.filter(({ p }) => (nearest(p)?.d ?? Infinity) <= BESIDE_M).length;
+  const beside = samples.filter(({ p }) => (nearest(p)?.gap ?? Infinity) <= MAX_GAP_BESIDE_M).length;
   if (samples.length === 0 || beside < samples.length * MIN_CUT_SHARE) {
     return undefined;
   }

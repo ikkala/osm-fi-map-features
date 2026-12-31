@@ -9,8 +9,8 @@ export const ORTHO_ATTRIBUTION = "Orthophoto © Maanmittauslaitos (CC BY 4.0)";
 const WCS_URL = "https://avoin-karttakuva.maanmittauslaitos.fi/ortokuvat-ja-korkeusmallit/wcs/v2";
 const COVERAGE = "ortokuva_vari";
 const PIXEL_SIZE_M = 0.5;
-/** The WCS gives at most 4000 pixels a side */
-const MAX_SIDE_M = 4000 * PIXEL_SIZE_M;
+const WCS_MAX_SIDE_PX = 4000;
+const MAX_SIDE_M = WCS_MAX_SIDE_PX * PIXEL_SIZE_M;
 /** For roofs crossing the edges of the square their centre is in */
 const SQUARE_MARGIN_M = 100;
 const SQUARE_M = MAX_SIDE_M - 2 * SQUARE_MARGIN_M;
@@ -56,8 +56,8 @@ export function parseTiff(bytes: Uint8Array): { width: number; height: number; r
     if (size === 0) {
       continue;
     }
-    // values that fit in 4 bytes are in the entry itself
-    const at = size * count <= 4 ? entry + 8 : u32(entry + 8);
+    const fitsInEntry = size * count <= 4;
+    const at = fitsInEntry ? entry + 8 : u32(entry + 8);
     tags.set(u16(entry), Array.from({ length: count }, (_, k) => (size === 2 ? u16(at + k * 2) : u32(at + k * 4))));
   }
   const tag = (id: number) => tags.get(id) ?? [];
@@ -174,11 +174,11 @@ export async function fetchOrtho(box: TmBox, apiKey: string, coarser = 1): Promi
 export interface RoofColourResult {
   /** By the index of the outline; one the photo has no colour for is missing */
   colours: Map<number, string>;
-  /** Of outlines */
-  cached: number;
-  /** Of squares */
-  fetched: number;
+  cachedOutlines: number;
+  fetchedSquares: number;
 }
+
+const NO_COLOUR_IN_PHOTO = "";
 
 /** The outlines in TM35FIN */
 export async function fetchRoofColours(
@@ -186,7 +186,7 @@ export async function fetchRoofColours(
   options: CacheOptions & { apiKey: string; log?: (message: string) => void },
 ): Promise<RoofColourResult> {
   const keys = outlines.map(outlineKey);
-  const result: RoofColourResult = { colours: new Map(), cached: 0, fetched: 0 };
+  const result: RoofColourResult = { colours: new Map(), cachedOutlines: 0, fetchedSquares: 0 };
   const squares = new Map<string, number[]>();
   outlines.forEach((outline, index) => {
     const box = ringBox(outline.outer);
@@ -217,18 +217,17 @@ export async function fetchRoofColours(
       };
       options.log?.(`fetching the orthophoto for ${missing.length} roofs in ${box.minE}..${box.maxE} E, ${box.minN}..${box.maxN} N`);
       const raster = await fetchOrtho(box, options.apiKey);
-      result.fetched++;
+      result.fetchedSquares++;
       const dark = darkPoint(raster);
       for (const index of missing) {
-        known.set(keys[index], roofColour(raster, outlines[index], dark) ?? "");
+        known.set(keys[index], roofColour(raster, outlines[index], dark) ?? NO_COLOUR_IN_PHOTO);
       }
       changed = true;
     }
-    result.cached += indices.length - missing.length;
+    result.cachedOutlines += indices.length - missing.length;
     for (const index of indices) {
       const colour = known.get(keys[index]);
-      // "" is a roof the photo had no colour for
-      if (colour) {
+      if (colour !== undefined && colour !== NO_COLOUR_IN_PHOTO) {
         result.colours.set(index, colour);
       }
     }

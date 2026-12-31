@@ -73,14 +73,13 @@ export function isVessel(building: Building): boolean {
   return VESSEL_KINDS.has(building.kind);
 }
 
-/** `tileSize` in meters */
-export function farTile(tile: Tile, tileSize: number, options: FarOptions = {}): FarTile {
+export function farTile(tile: Tile, tileSizeM: number, options: FarOptions = {}): FarTile {
   const far: FarTile = {
-    cover: cover(tile, tileSize, options.coverSize ?? COVER_SIZE),
+    cover: cover(tile, tileSizeM, options.coverSize ?? COVER_SIZE),
     boxes: boxes(tile, options.minArea ?? MIN_AREA_M2),
   };
   if (tile.heights) {
-    far.heights = coarseHeights(tile.heights, tileSize, options.heightCount ?? HEIGHT_COUNT);
+    far.heights = coarseHeights(tile.heights, tileSizeM, options.heightCount ?? HEIGHT_COUNT);
   }
   return far;
 }
@@ -89,10 +88,10 @@ function classIndex(name: FarClass): number {
   return FAR_CLASSES.indexOf(name);
 }
 
-function cover(tile: Tile, tileSize: number, size: number): { size: number; cells: string } {
+function cover(tile: Tile, tileSizeM: number, size: number): { size: number; cells: string } {
   const cells = new Uint8Array(size * size);
-  const rect = tileRect(tile, tileSize);
-  const scale = size / tileSize;
+  const rect = tileRect(tile, tileSizeM);
+  const scale = size / tileSizeM;
   const toCell = ([e, n]: Point): Point => [(e - rect.minX) * scale, (rect.maxY - n) * scale];
 
   if (tile.openGround) {
@@ -200,8 +199,8 @@ function widthAcross(ring: Ring, center: Point, angle: number, alongM: number): 
   return high >= low ? high - low : 0;
 }
 
-function coarseHeights(heights: Heights, tileSize: number, count: number): Heights {
-  const step = tileSize / (count - 1);
+function coarseHeights(heights: Heights, tileSizeM: number, count: number): Heights {
+  const step = tileSizeM / (count - 1);
   const values: number[] = [];
   for (let row = 0; row < count; row++) {
     for (let col = 0; col < count; col++) {
@@ -211,11 +210,10 @@ function coarseHeights(heights: Heights, tileSize: number, count: number): Heigh
   return { step, count, values };
 }
 
-/** At e, n meters from the grid's south-west corner */
-function heightDmAt(heights: Heights, e: number, n: number): number {
+function heightDmAt(heights: Heights, fromWestM: number, fromSouthM: number): number {
   const last = heights.count - 1;
-  const fc = Math.min(last, Math.max(0, e / heights.step));
-  const fr = Math.min(last, Math.max(0, n / heights.step));
+  const fc = Math.min(last, Math.max(0, fromWestM / heights.step));
+  const fr = Math.min(last, Math.max(0, fromSouthM / heights.step));
   const c0 = Math.min(Math.floor(fc), last - 1);
   const r0 = Math.min(Math.floor(fr), last - 1);
   const [tc, tr] = [fc - c0, fr - r0];

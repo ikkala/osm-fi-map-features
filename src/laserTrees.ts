@@ -57,10 +57,9 @@ export interface TreeToMeasure {
 export interface LaserTreeResult {
   /** By the index of the tree; one the points do not tell is missing */
   trees: Map<number, MeasuredTree>;
-  /** The counts are of sheets */
-  cached: number;
-  fetched: number;
-  failed: number;
+  cachedSheets: number;
+  fetchedSheets: number;
+  failedSheets: number;
 }
 
 function sheetCorner([e, n]: Point): Point {
@@ -129,13 +128,13 @@ async function canopies(
     const cells = field(json, "cells");
     if (field(json, "version") === CACHE_VERSION && typeof cells === "string") {
       found.set(sheet, new Uint8Array(gunzipSync(Buffer.from(cells, "base64"))));
-      result.cached++;
+      result.cachedSheets++;
     } else {
       toFetch.push([sheet, corner]);
     }
   }
   if (toFetch.length > 0) {
-    options.log?.(`the laser scanning for the trees: ${sheets.size} sheets, ${result.cached} cached, ${toFetch.length} to fetch`);
+    options.log?.(`the laser scanning for the trees: ${sheets.size} sheets, ${result.cachedSheets} cached, ${toFetch.length} to fetch`);
   }
   for (const [i, [sheet, corner]] of toFetch.entries()) {
     try {
@@ -144,9 +143,9 @@ async function canopies(
       const canopy = bytes ? await canopyOf((visit) => readLaz(bytes, visit), corner) : new Uint8Array(CELLS * CELLS).fill(UNSEEN);
       await options.cache.put(`${CACHE_PREFIX}${sheet}.json`, JSON.stringify({ version: CACHE_VERSION, cells: gzipSync(canopy, { level: 9 }).toString("base64") }));
       found.set(sheet, canopy);
-      result.fetched++;
+      result.fetchedSheets++;
     } catch (err) {
-      result.failed++;
+      result.failedSheets++;
       options.log?.(`the laser scanning of sheet ${sheet} failed, its trees left out: ${messageOf(err)}`);
     }
   }
@@ -298,7 +297,7 @@ export async function fetchLaserTrees(
   buildings: readonly { outline: Polygon; height: number }[],
   options: CacheOptions & { apiKey: string; log?: (message: string) => void },
 ): Promise<LaserTreeResult> {
-  const result: LaserTreeResult = { trees: new Map(), cached: 0, fetched: 0, failed: 0 };
+  const result: LaserTreeResult = { trees: new Map(), cachedSheets: 0, fetchedSheets: 0, failedSheets: 0 };
   const sheets = new Map<string, Point>();
   const sheetsOf = new Map<string, number[]>();
   trees.forEach(({ at: [e, n], neighbourOnly }, index) => {

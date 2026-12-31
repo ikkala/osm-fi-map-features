@@ -44,8 +44,8 @@ test("a ridge from side to side bends with the wing: its slopes rise from the ea
   assert.equal(shareAt(faces, [5, 0.001])?.toFixed(2), "1.00");
   assert.equal(shareAt(faces, [4.5, 10])?.toFixed(2), "0.50");
   assert.equal(shareAt(faces, [9.5, 10])?.toFixed(2), "0.50");
-  // here the eaves are at 1 m and the ridge at 6 m
-  assert.equal(shareAt(faces, [2.5, 5])?.toFixed(2), "0.30");
+  const [eavesE, ridgeE] = [1, 6];
+  assert.equal(shareAt(faces, [2.5, 5])?.toFixed(2), ((2.5 - eavesE) / (ridgeE - eavesE)).toFixed(2));
   assert.equal(faces.triangles.length / 3, 8);
   assert.equal(wing.roofShape, undefined);
 });

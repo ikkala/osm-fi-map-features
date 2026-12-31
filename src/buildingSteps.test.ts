@@ -86,8 +86,8 @@ test("a wall is not stepped where a way goes through it, nor where another build
   const inFront = building("w2", [[18, -6], [22, -6], [22, 0], [18, 0]], { height: 3 });
   const steps = buildingSteps([building("w1", box), inFront], [passage, endingAtWall], hill).filter((s) => s.wall === "w1" && s.a[1] === 0 && s.b[1] === 0);
   const middles = steps.map((s) => (s.a[0] + s.b[0]) / 2);
-  // the passage's half width and the margin either way
-  assert.ok(middles.every((e) => Math.abs(e - 10) >= 3 && (e < 18 || e > 22)));
+  const marginM = 1;
+  assert.ok(middles.every((e) => Math.abs(e - 10) >= passage.width / 2 + marginM && (e < 18 || e > 22)));
   assert.ok(middles.some((e) => e > 29 && e < 31));
   const buildingOnLeft = steps.every((s) => s.a[0] < s.b[0]);
   assert.ok(buildingOnLeft && steps.every((s) => s.low === -1));

@@ -41,7 +41,6 @@ function yearsAllowed(value: string): [earliest: number, latest: number] | undef
   return undefined;
 }
 
-/** The year a start_date names, when it names one */
 export function exactYear(startDate: string | undefined): number | undefined {
   const b = startDate === undefined ? undefined : yearsAllowed(startDate);
   return b && b[0] === b[1] ? b[0] : undefined;

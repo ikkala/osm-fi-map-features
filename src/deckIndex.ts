@@ -7,6 +7,7 @@ import { DECK_EDGE_M, LID_EDGE_M, widthOf, type Way } from "./ways.ts";
 import { inTunnel, isBridge } from "./profile.ts";
 
 const OUTLINE_REACH_M = 30;
+const LEAST_BRIDGE_LAYER = 1;
 /** The bottom of a cut under a deck reaches this far past the deck's edge */
 export const UNDER_SIDE_M = 1;
 
@@ -60,7 +61,7 @@ export class DeckIndex {
   constructor(ways: readonly Way[], outlines: readonly BridgeOutline[] = [], built?: readonly BridgeDeck[]) {
     this.#spans = ways
       .filter((b) => isBridge(b) && b.line.length >= 2)
-      .map((b) => ({ osm: b.osm, line: b.line, deck: b.deck ?? [], box: bounds(b.line), half: widthOf(b) / 2 + DECK_EDGE_M, layer: Math.max(b.layer, 1), ...(b.roomUnder !== undefined && { taggedRoom: b.roomUnder }) }));
+      .map((b) => ({ osm: b.osm, line: b.line, deck: b.deck ?? [], box: bounds(b.line), half: widthOf(b) / 2 + DECK_EDGE_M, layer: Math.max(b.layer, LEAST_BRIDGE_LAYER), ...(b.roomUnder !== undefined && { taggedRoom: b.roomUnder }) }));
     const reaches = this.#spans.map(({ box }) => grow(box, OUTLINE_REACH_M));
     this.#nearSpans = reaches.length > 0 ? indexBoxes(reaches, around(reaches)) : () => [];
     this.#outlines = outlines.map((o) => ({
@@ -155,8 +156,7 @@ export class DeckIndex {
       }
     }
     if (this.#built) {
-      // an outline's deck is over the ways under its layer, as a bridge's is
-      const piece = layer < 1 ? this.built(p) : undefined;
+      const piece = layer < LEAST_BRIDGE_LAYER ? this.built(p) : undefined;
       return piece && (!within || piece.deck < within.deck) ? { ...within, ...piece } : within;
     }
     if (!nearest || nearest.d > OUTLINE_REACH_M) {

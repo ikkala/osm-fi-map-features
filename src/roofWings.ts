@@ -16,8 +16,7 @@ export interface WingRidges {
   run: number;
 }
 
-/** 0 along u, the box's long side, 1 along v, across it */
-type Axis = 0 | 1;
+type Axis = "u" | "v";
 
 interface Wing {
   u0: number;
@@ -38,11 +37,11 @@ function squaredCorners(ring: Ring, toLocal: (p: Point) => Point): Point[] | und
       continue;
     }
     const angle = Math.atan2(Math.abs(dv), Math.abs(du));
-    const axis: Axis | undefined = angle <= SQUARE_TOLERANCE_RAD ? 0 : angle >= Math.PI / 2 - SQUARE_TOLERANCE_RAD ? 1 : undefined;
+    const axis: Axis | undefined = angle <= SQUARE_TOLERANCE_RAD ? "u" : angle >= Math.PI / 2 - SQUARE_TOLERANCE_RAD ? "v" : undefined;
     if (axis === undefined) {
       return undefined;
     }
-    const at = axis === 0 ? (a[1] + b[1]) / 2 : (a[0] + b[0]) / 2;
+    const at = axis === "u" ? (a[1] + b[1]) / 2 : (a[0] + b[0]) / 2;
     const last = edges[edges.length - 1];
     if (last && last.axis === axis) {
       last.at = (last.at + at) / 2;
@@ -61,7 +60,7 @@ function squaredCorners(ring: Ring, toLocal: (p: Point) => Point): Point[] | und
   }
   return edges.map((edge, i) => {
     const next = edges[(i + 1) % edges.length];
-    return edge.axis === 0 ? [next.at, edge.at] : [edge.at, next.at];
+    return edge.axis === "u" ? [next.at, edge.at] : [edge.at, next.at];
   });
 }
 
@@ -186,7 +185,8 @@ function wingsBetween(nu: number, nv: number, cell: (i: number, j: number) => bo
       }
       const [i0, i1] = [Math.min(...members.map(([a]) => a)), Math.max(...members.map(([a]) => a))];
       const [j0, j1] = [Math.min(...members.map(([, b]) => b)), Math.max(...members.map(([, b]) => b))];
-      if (members.length !== (i1 - i0 + 1) * (j1 - j0 + 1)) {
+      const isRectangle = members.length === (i1 - i0 + 1) * (j1 - j0 + 1);
+      if (!isRectangle) {
         return undefined;
       }
       wings.push({ u0: us[i0], u1: us[i1 + 1], v0: vs[j0], v1: vs[j1 + 1] });
@@ -198,11 +198,11 @@ function wingsBetween(nu: number, nv: number, cell: (i: number, j: number) => bo
 function onOutline(corners: Point[], axis: Axis, at: number, a: number, b: number): boolean {
   const covered = corners.flatMap((c, i) => {
     const d = corners[(i + 1) % corners.length];
-    const edgeAxis = Math.abs(c[1] - d[1]) < 1e-6 ? 0 : 1;
-    if (edgeAxis !== axis || Math.abs((axis === 0 ? c[1] : c[0]) - at) > MERGE_M) {
+    const edgeAxis: Axis = Math.abs(c[1] - d[1]) < 1e-6 ? "u" : "v";
+    if (edgeAxis !== axis || Math.abs((axis === "u" ? c[1] : c[0]) - at) > MERGE_M) {
       return [];
     }
-    const [x, y] = axis === 0 ? [c[0], d[0]] : [c[1], d[1]];
+    const [x, y] = axis === "u" ? [c[0], d[0]] : [c[1], d[1]];
     return [[Math.min(x, y), Math.max(x, y)]];
   });
   return [a + (b - a) * 0.05, (a + b) / 2, a + (b - a) * 0.95].every((p) => covered.some(([x, y]) => p >= x - MERGE_M && p <= y + MERGE_M));
@@ -219,12 +219,12 @@ function ridgesOf(wings: Wing[], corners: Point[]): { gabled: Point[][]; hipped:
   if (Math.max(mu, mv) < MIN_LENGTH_TO_WIDTH * Math.min(mu, mv)) {
     return undefined;
   }
-  main.axis = mu >= mv ? 0 : 1;
+  main.axis = mu >= mv ? "u" : "v";
   const ridges = new Map<Wing, { axis: Axis; from: number; to: number; hipFrom: boolean; hipTo: boolean }>();
   const placed: Wing[] = [main];
   {
-    const [from, to] = main.axis === 0 ? [main.u0, main.u1] : [main.v0, main.v1];
-    const ends = [from, to].map((at) => (main.axis === 0 ? onOutline(corners, 1, at, main.v0, main.v1) : onOutline(corners, 0, at, main.u0, main.u1)));
+    const [from, to] = main.axis === "u" ? [main.u0, main.u1] : [main.v0, main.v1];
+    const ends = [from, to].map((at) => (main.axis === "u" ? onOutline(corners, "v", at, main.v0, main.v1) : onOutline(corners, "u", at, main.u0, main.u1)));
     if (!ends[0] || !ends[1]) {
       return undefined;
     }
@@ -240,17 +240,17 @@ function ridgesOf(wings: Wing[], corners: Point[]): { gabled: Point[][]; hipped:
         if (!shared || !pr || shared.axis !== pr.axis) {
           continue;
         }
-        const axis: Axis = shared.axis === 0 ? 1 : 0;
-        const pRidge = pr.axis === 0 ? (p.v0 + p.v1) / 2 : (p.u0 + p.u1) / 2;
-        const [lo, hi] = axis === 0 ? [w.u0, w.u1] : [w.v0, w.v1];
+        const axis: Axis = shared.axis === "u" ? "v" : "u";
+        const pRidge = pr.axis === "u" ? (p.v0 + p.v1) / 2 : (p.u0 + p.u1) / 2;
+        const [lo, hi] = axis === "u" ? [w.u0, w.u1] : [w.v0, w.v1];
         const outer = Math.abs(lo - shared.at) < Math.abs(hi - shared.at) ? hi : lo;
-        const outerOnOutline = axis === 0 ? onOutline(corners, 1, outer, w.v0, w.v1) : onOutline(corners, 0, outer, w.u0, w.u1);
+        const outerOnOutline = axis === "u" ? onOutline(corners, "v", outer, w.v0, w.v1) : onOutline(corners, "u", outer, w.u0, w.u1);
         if (!outerOnOutline) {
           continue;
         }
         // a wing flush with an end of the one it joins (an L's corner) ends that one's ridge where the two meet
-        const [wLo, wHi] = pr.axis === 0 ? [w.u0, w.u1] : [w.v0, w.v1];
-        const [pLo, pHi] = pr.axis === 0 ? [p.u0, p.u1] : [p.v0, p.v1];
+        const [wLo, wHi] = pr.axis === "u" ? [w.u0, w.u1] : [w.v0, w.v1];
+        const [pLo, pHi] = pr.axis === "u" ? [p.u0, p.u1] : [p.v0, p.v1];
         const meet = (wLo + wHi) / 2;
         if (Math.abs(wHi - pHi) < MERGE_M && Math.abs(pr.to - pHi) < MERGE_M) {
           Object.assign(pr, { to: meet, hipTo: false });
@@ -274,10 +274,10 @@ function ridgesOf(wings: Wing[], corners: Point[]): { gabled: Point[][]; hipped:
   const gabled: Point[][] = [];
   const hipped: Point[][] = [];
   for (const [w, { axis, from, to, hipFrom, hipTo }] of ridges) {
-    const across = axis === 0 ? (w.v0 + w.v1) / 2 : (w.u0 + w.u1) / 2;
-    const half = (axis === 0 ? w.v1 - w.v0 : w.u1 - w.u0) / 2;
+    const across = axis === "u" ? (w.v0 + w.v1) / 2 : (w.u0 + w.u1) / 2;
+    const half = (axis === "u" ? w.v1 - w.v0 : w.u1 - w.u0) / 2;
     const [a, b] = [from + (hipFrom ? Math.sign(to - from) * half : 0), to - (hipTo ? Math.sign(to - from) * half : 0)];
-    const line = (s: number, t: number): Point[] => (axis === 0 ? [[s, across], [t, across]] : [[across, s], [across, t]]);
+    const line = (s: number, t: number): Point[] => (axis === "u" ? [[s, across], [t, across]] : [[across, s], [across, t]]);
     gabled.push(line(from, to));
     hipped.push(line(a, b));
   }
@@ -287,10 +287,10 @@ function ridgesOf(wings: Wing[], corners: Point[]): { gabled: Point[][]; hipped:
 function sharedSide(a: Wing, b: Wing): { axis: Axis; at: number } | undefined {
   const overlap = (x0: number, x1: number, y0: number, y1: number) => Math.min(x1, y1) - Math.max(x0, y0) > MERGE_M;
   if ((Math.abs(a.v1 - b.v0) < MERGE_M || Math.abs(a.v0 - b.v1) < MERGE_M) && overlap(a.u0, a.u1, b.u0, b.u1)) {
-    return { axis: 0, at: Math.abs(a.v1 - b.v0) < MERGE_M ? a.v1 : a.v0 };
+    return { axis: "u", at: Math.abs(a.v1 - b.v0) < MERGE_M ? a.v1 : a.v0 };
   }
   if ((Math.abs(a.u1 - b.u0) < MERGE_M || Math.abs(a.u0 - b.u1) < MERGE_M) && overlap(a.v0, a.v1, b.v0, b.v1)) {
-    return { axis: 1, at: Math.abs(a.u1 - b.u0) < MERGE_M ? a.u1 : a.u0 };
+    return { axis: "v", at: Math.abs(a.u1 - b.u0) < MERGE_M ? a.u1 : a.u0 };
   }
   return undefined;
 }

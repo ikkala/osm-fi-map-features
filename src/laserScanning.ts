@@ -19,10 +19,9 @@ const MIN_POINTS = 8;
 const MIN_ABOVE_SHARE = 0.8;
 /** Not all: a chimney or a lantern stands on a small part of a roof */
 const ROOF_HEIGHT_QUANTILE = 0.98;
-/** LAS classes: ground and water */
-export const GROUND_CLASSES = new Set([2, 9]);
-/** LAS classes: low and high noise */
-export const NOISE_CLASSES = new Set([7, 18]);
+const LAS_CLASSES = { ground: 2, lowNoise: 7, water: 9, highNoise: 18 };
+export const GROUND_CLASSES = new Set([LAS_CLASSES.ground, LAS_CLASSES.water]);
+export const NOISE_CLASSES = new Set([LAS_CLASSES.lowNoise, LAS_CLASSES.highNoise]);
 const CELL_M = 25;
 const CACHE_PREFIX = "mml-laser-roofs-";
 /** Bump when the roofs' or the fits' computation changes; the shape is chosen from the cached fits, and needs none */
@@ -95,9 +94,9 @@ export async function readLaz(bytes: Uint8Array, visit: (easting: number, northi
     const count = reader.getCount();
     const format = reader.getPointFormat();
     const point = laz._malloc(reader.getPointLength());
-    // from format 6 on the class has a whole byte of its own
-    const classAt = format >= 6 ? 16 : 15;
-    const classMask = format >= 6 ? 0xff : 0x1f;
+    const classHasOwnByte = format >= 6;
+    const classAt = classHasOwnByte ? 16 : 15;
+    const classMask = classHasOwnByte ? 0xff : 0x1f;
     for (let i = 0; i < count; i++) {
       reader.getPoint(point);
       const heap = laz.HEAPU8;
@@ -248,12 +247,9 @@ export interface LaserRoofResult {
   /** m above sea level */
   roofs: Map<number, number>;
   shapes: Map<number, LaserRoofShape>;
-  /** Outlines */
-  cached: number;
-  /** Sheets */
-  fetched: number;
-  /** Sheets */
-  failed: number;
+  cachedOutlines: number;
+  fetchedSheets: number;
+  failedSheets: number;
 }
 
 /** The outlines in TM35FIN */
@@ -263,7 +259,7 @@ export async function fetchLaserRoofs(
 ): Promise<LaserRoofResult> {
   const keys = outlines.map(outlineKey);
   const boxes = outlines.map((outline) => ringBox(outline.outer));
-  const result: LaserRoofResult = { roofs: new Map(), shapes: new Map(), cached: 0, fetched: 0, failed: 0 };
+  const result: LaserRoofResult = { roofs: new Map(), shapes: new Map(), cachedOutlines: 0, fetchedSheets: 0, failedSheets: 0 };
   const groups = new Map<string, number[]>();
   boxes.forEach((box, index) => {
     const sheet = mapSheet((box.minE + box.maxE) / 2, (box.minN + box.maxN) / 2);
@@ -273,7 +269,7 @@ export async function fetchLaserRoofs(
   for (const [sheet, indices] of groups) {
     const known = await readRoofs(`${CACHE_PREFIX}${sheet}.json`, options);
     const missing = indices.filter((index) => !known.has(keys[index]));
-    result.cached += indices.length - missing.length;
+    result.cachedOutlines += indices.length - missing.length;
     for (const index of indices) {
       const measured = known.get(keys[index]);
       if (measured) {
@@ -340,7 +336,7 @@ export async function fetchLaserRoofs(
       }
       continue;
     }
-    result.fetched++;
+    result.fetchedSheets++;
     if (bytes !== undefined) {
       await readLaz(bytes, (e, n, z, cls) => {
         if (NOISE_CLASSES.has(cls)) {
@@ -401,7 +397,7 @@ export async function fetchLaserRoofs(
       pending.splice(pending.indexOf(group), 1);
     }
   }
-  result.failed = failed.size;
+  result.failedSheets = failed.size;
   return result;
 }
 

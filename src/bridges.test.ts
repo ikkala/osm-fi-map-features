@@ -7,6 +7,7 @@ import { defined } from "./testing.ts";
 import { leastDecks } from "./underbridges.ts";
 import { DECK_THICKNESS_M, GRADE, userOf, type Way } from "./ways.ts";
 
+const RISER_M = 0.16;
 const heightAt = (e: number) => (e > 10 && e < 30 ? 90 : e <= 10 ? 100 : 104);
 
 test("a bridge deck runs straight from the ground at one end to the other", () => {
@@ -114,20 +115,20 @@ test("a bridge's end meeting only ways indoors (going into a building) takes no 
 test("steps from a bridge down to the ground give the deck its height there, the deck rising to it and down again", () => {
   const ground = () => 100;
   const bridge: BridgeLine = { bridge: true, line: [[0, 0], [30, 0], [60, 0], [100, 0]] };
-  // 32 steps are 5.12 m
   const steps: BridgeLine = { bridge: false, line: [[60, 0], [60, 20]], stepCount: 32, incline: "down" };
+  const stepsTop = 100 + 32 * RISER_M;
   setBridgeDecks([bridge, steps], ground);
   const at = (e: number) => Math.round(deckAt(bridge.line, bridge.deck ?? [], [e, 0]) * 100) / 100;
   // the crest's curve rounds the deck a little under the steps' height
   assert.deepEqual([at(0), at(30), at(100)], [100, 102.56, 100]);
-  assert.ok(at(60) > 105.12 - 1.1 && at(60) < 105.12);
+  assert.ok(at(60) > stepsTop - 1.1 && at(60) < stepsTop);
 });
 
 test("steps drawn up to a bridge count the same, and a height under the line through the others does not bend the deck down", () => {
   const ground = (e: number) => (e >= 100 ? 110 : 100);
   const bridge: BridgeLine = { bridge: true, line: [[0, 0], [50, 0], [100, 0]] };
-  // 12 steps are 1.92 m
   const steps: BridgeLine = { bridge: false, line: [[50, 20], [50, 0]], stepCount: 12, incline: "up" };
+  assert.ok(100 + 12 * RISER_M < 105);
   setBridgeDecks([bridge, steps], ground);
   assert.deepEqual(bridge.deck, [100, 105, 110]);
 });
@@ -154,15 +155,15 @@ test("steps without a count or a way they climb give no height", () => {
 
 test("a deck's crest is rounded, so it bends no more than 0.2 m over 10 m either way, and stays near the steps' height", () => {
   const bridge: BridgeLine = { bridge: true, line: [[0, 0], [50, 0], [100, 0]] };
-  // 10 steps are 1.6 m
   const steps: BridgeLine = { bridge: false, line: [[50, 0], [50, 20]], stepCount: 10, incline: "down" };
+  const stepsTop = 100 + 10 * RISER_M;
   setBridgeDecks([bridge, steps], () => 100);
   const deck = bridge.deck ?? [];
   const at = (e: number) => deckAt(bridge.line, deck, [e, 0]);
   for (let e = 10; e <= 90; e += 1) {
     assert.ok(Math.abs(at(e) - (at(e - 10) + at(e + 10)) / 2) <= 0.2 + 1e-6, `bends at ${e}`);
   }
-  assert.ok(at(50) > 101.6 - 0.3 && at(50) <= 101.6);
+  assert.ok(at(50) > stepsTop - 0.3 && at(50) <= stepsTop);
   assert.deepEqual([deck[0], deck[deck.length - 1]], [100, 100]);
 });
 
@@ -215,11 +216,12 @@ test("steps up to a way above the ground do not lift it where a way on the groun
 });
 
 test("steps lift a way above the ground only from a way on the ground or a dead end: not a landing two flights tell apart", () => {
-  // the flights tell the landing's ends 141.3 m and 146.2 m
   const ground = (e: number) => (e < 0 ? 137 : e > 20 ? 152.6 : 140);
   const lower: BridgeLine = { bridge: false, layer: 1, line: [[-5, 0], [0, 0]], stepCount: 27, incline: "up" };
   const landing: BridgeLine = { bridge: false, layer: 1, line: [[0, 0], [7, 0]] };
   const upper: BridgeLine = { bridge: false, layer: 1, line: [[7, 0], [25, 0]], stepCount: 40, incline: "up" };
+  const [toldByLower, toldByUpper] = [137 + 27 * RISER_M, 152.6 - 40 * RISER_M];
+  assert.ok(toldByUpper - toldByLower > 4);
   setBridgeDecks([lower, landing, upper], ground);
   assert.deepEqual([lower.deck, landing.deck, upper.deck], [undefined, undefined, undefined]);
 });
@@ -265,7 +267,7 @@ test("a bridge way ending on another bridge's inner point takes the deck's heigh
 });
 
 test("steps up to a landing beside a bridge give the bridge's deck its height there and lie level with it, but not over a long way to it", () => {
-  // 30 steps are 4.8 m
+  const stepsTop = 100 + 30 * RISER_M;
   const decks = (length: number) => {
     const bridge: BridgeLine = { bridge: true, line: [[0, 0], [50, 0], [100, 0]] };
     const landing: BridgeLine = { bridge: true, line: [[50, length], [50, 0]] };
@@ -275,7 +277,7 @@ test("steps up to a landing beside a bridge give the bridge's deck its height th
   };
   // the crest's curve rounds the deck a little under what the steps tell
   const near = decks(8);
-  assert.ok(near.middle !== undefined && near.middle > 103 && near.middle <= 104.8, String(near.middle));
+  assert.ok(near.middle !== undefined && near.middle > 103 && near.middle <= stepsTop, String(near.middle));
   assert.ok(near.landing !== undefined && Math.abs(near.landing - near.middle) < 1e-9, String(near.landing));
   assert.equal(decks(40).middle, 100);
 });
@@ -360,18 +362,18 @@ test("a deck high enough over the way under it stays as it is", () => {
 });
 
 test("a landing rises no more than its embankment can come down at the grade by a way of other users it crosses", () => {
-  // the street crosses the west approach 5 m out, so the west landing may rise 0.5 m
+  const [crossedM, grade] = [5, 0.1];
   const flat = () => 100;
-  const west: BridgeLine = { bridge: false, line: [[-100, 0], [-5, 0], [0, 0]] };
-  const street: BridgeLine = { bridge: false, line: [[-5, -20], [-5, 0], [-5, 20]] };
+  const west: BridgeLine = { bridge: false, line: [[-100, 0], [-crossedM, 0], [0, 0]] };
+  const street: BridgeLine = { bridge: false, line: [[-crossedM, -20], [-crossedM, 0], [-crossedM, 20]] };
   const bridge: BridgeLine = { bridge: true, line: [[0, 0], [60, 0]] };
   const east: BridgeLine = { bridge: false, line: [[60, 0], [160, 0]] };
   const least = (l: BridgeLine) => (l === bridge ? [48, 49, 50, 51, 52].map((e) => ({ p: [e, 0] satisfies Point, h: 106 })) : []);
-  const crosses = (l: BridgeLine, [e, n]: Point) => l === west && e === -5 && n === 0;
-  setBridgeDecks([west, street, bridge, east], flat, undefined, undefined, { least, grade: () => 0.1, crosses });
+  const crosses = (l: BridgeLine, [e, n]: Point) => l === west && e === -crossedM && n === 0;
+  setBridgeDecks([west, street, bridge, east], flat, undefined, undefined, { least, grade: () => grade, crosses });
   const deck = defined(bridge.deck);
   const at = (e: number) => deckAt(bridge.line, deck, [e, 0]);
-  assert.ok(Math.abs(at(0) - 100.5) < 1e-9);
+  assert.ok(Math.abs(at(0) - (100 + crossedM * grade)) < 1e-9);
   // short of the room, as the deck is no steeper than the grade from there
   assert.ok(Math.abs(at(48) - 105.3) < 1e-9 && at(50) < 106);
   assert.deepEqual(street.deck, undefined);

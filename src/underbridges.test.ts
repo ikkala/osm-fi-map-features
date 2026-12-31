@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { Point } from "./geometry.ts";
 import type { BridgeDeck, BridgeOutline, Rail, Road } from "./osm.ts";
 import { leastDecks, lowerUnderBridges } from "./underbridges.ts";
-import { DECK_THICKNESS_M } from "./ways.ts";
+import { DECK_EDGE_M, DECK_THICKNESS_M, FIXED_COVER_CLEARANCE_M, GRADE, RAIL_WIDTH_M } from "./ways.ts";
 
 function road(osm: string, line: Point[], extra: Partial<Road> = {}): Road {
   return { osm, kind: "residential", width: 6, layer: 0, bridge: false, tunnel: false, line, ...extra };
@@ -17,15 +17,15 @@ test("a way under a bridge too low over it goes down into a cut under it, the de
   const ways = [deck, path];
   assert.equal(lowerUnderBridges(ways, [deck], [], () => 98), 1);
   assert.deepEqual(deck.deck, [100, 100]);
-  // the deck's 1 m and the people's 2.7 m of room under its top
   const cut = ways.find((w) => w.osm === "w2" && w.floor);
   assert.ok(cut?.floor);
-  assert.ok(Math.abs(Math.min(...cut.floor) - 96.3) < 1e-9);
-  assert.equal(cut.room, 2.7);
+  const bottom = 100 - DECK_THICKNESS_M - FIXED_COVER_CLEARANCE_M.people;
+  assert.ok(Math.abs(Math.min(...cut.floor) - bottom) < 1e-9);
+  assert.equal(cut.room, FIXED_COVER_CLEARANCE_M.people);
   assert.ok(Math.abs(cut.floor[0] - 98) < 0.05 && Math.abs(cut.floor[cut.floor.length - 1] - 98) < 0.05);
-  // the bottom under the deck and its edges, the ramps up 1.7 m at 8 %
   const n = cut.line.map(([, y]) => y);
-  assert.ok(Math.min(...n) < -5 - 1.7 / 0.08 + 2 && Math.max(...n) > 5 + 1.7 / 0.08 - 2);
+  const [halfBottomM, rampM] = [5, (98 - bottom) / GRADE.people];
+  assert.ok(Math.min(...n) < -halfBottomM - rampM + 2 && Math.max(...n) > halfBottomM + rampM - 2);
   assert.equal(ways.filter((w) => w.osm === "w2").length, 3);
 });
 
@@ -88,7 +88,8 @@ test("a way whose room would need a cut deeper than 3 m goes down 3 m even where
   const deep = road("w2", [[0, -60], [0, 60]], { kind: "primary" });
   const ending = road("w3", [[10, -60], [10, 1]], { kind: "footway", width: 2.5 });
   const ways = [deck, deep, ending];
-  // a road's 4.2 m of room and the deck's 1 m would take it to 94.8
+  const neededDepth = 99 - (100 - DECK_THICKNESS_M - FIXED_COVER_CLEARANCE_M.vehicles);
+  assert.ok(neededDepth > 3);
   assert.equal(lowerUnderBridges(ways, [deck], [], () => 99), 1);
   const cut = ways.find((w) => w.osm === "w2" && w.floor);
   assert.ok(cut?.floor && cut.room !== undefined);
@@ -101,8 +102,8 @@ test("a way whose room would need a cut deeper than 3 m goes down 3 m where that
   const deck = bridge();
   const road2 = road("w2", [[0, -80], [0, 80]], { kind: "primary" });
   const ways = [deck, road2];
-  // the deck's underside is 0.5 m over the ground
-  assert.equal(lowerUnderBridges(ways, [deck], [], () => 98.5), 1);
+  const underside = 100 - DECK_THICKNESS_M;
+  assert.equal(lowerUnderBridges(ways, [deck], [], () => underside - 0.5), 1);
   const cut = ways.find((w) => w.osm === "w2" && w.floor);
   assert.ok(cut?.floor);
   assert.ok(Math.abs(Math.min(...cut.floor) - 95.5) < 1e-9);
@@ -195,22 +196,22 @@ test("leastDecks: the deck's least top over a way under it, its room over the wa
   const tagged = road("w2", [[0, -60], [0, 60]], { kind: "primary", width: 9, clearance: 5 });
   const untagged = road("w3", [[20, -60], [20, 60]], { kind: "primary", width: 9 });
   const least = leastDecks([deck, tagged, untagged], () => 98).get(deck) ?? [];
-  // 8 m: half the road's width, half the deck's and its edge
   const es = least.map(({ p }) => p[0]);
-  assert.ok(Math.min(...es) >= -8 - 1e-9 && Math.min(...es) < -7 && Math.max(...es) <= 8 + 1e-9 && Math.max(...es) > 7);
+  const reach = tagged.width / 2 + deck.width / 2 + DECK_EDGE_M;
+  assert.ok(Math.min(...es) >= -reach - 1e-9 && Math.min(...es) < -reach + 1 && Math.max(...es) <= reach + 1e-9 && Math.max(...es) > reach - 1);
   assert.ok(least.every(({ h }) => Math.abs(h - (98 + 5 + DECK_THICKNESS_M)) < 1e-9));
   const leading = road("w4", [[30, 0], [90, 0]], { kind: "primary", clearance: 4 });
   const ending = road("w5", [[40, -1], [31, 0]], { kind: "primary", clearance: 4 });
   const beside = road("w6", [[-20, 5], [20, 5]], { kind: "primary", clearance: 4 });
   assert.equal(leastDecks([deck, leading, ending, beside], () => 98).get(deck), undefined);
-  // 6.5 m: half the road's width, half the ballast's and its edge
   const railway: Rail = { osm: "w7", kind: "rail", layer: 1, bridge: true, tunnel: false, line: [[-30, 0], [30, 0]], deck: [100, 100] };
   const rail = leastDecks([railway, tagged], () => 98).get(railway) ?? [];
-  assert.ok(rail.length > 0 && rail.every(({ p, h }) => Math.abs(p[0]) <= 6.5 + 1e-9 && Math.abs(h - (98 + 5 + DECK_THICKNESS_M)) < 1e-9));
+  const railReach = tagged.width / 2 + RAIL_WIDTH_M / 2 + DECK_EDGE_M;
+  assert.ok(rail.length > 0 && rail.every(({ p, h }) => Math.abs(p[0]) <= railReach + 1e-9 && Math.abs(h - (98 + 5 + DECK_THICKNESS_M)) < 1e-9));
   assert.equal(leastDecks([railway, untagged], () => 98).get(railway), undefined);
   const high = road("w1", [[-30, 0], [30, 0]], { layer: 1, bridge: true, roomUnder: 4.5 });
   const room = leastDecks([high, untagged], () => 98).get(high) ?? [];
-  assert.ok(room.length > 0 && room.every(({ p, h }) => Math.abs(p[0] - 20) <= 8 + 1e-9 && Math.abs(h - (98 + 4.5 + DECK_THICKNESS_M)) < 1e-9));
+  assert.ok(room.length > 0 && room.every(({ p, h }) => Math.abs(p[0] - 20) <= reach + 1e-9 && Math.abs(h - (98 + 4.5 + DECK_THICKNESS_M)) < 1e-9));
 });
 
 test("a way of a group whose cut is left out does not cost another way of the group, under another bridge, its cut", () => {
