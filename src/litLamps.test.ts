@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Point } from "./geometry.ts";
 import { fillLitWays } from "./litLamps.ts";
-import type { Rail, Road, StreetLamp } from "./osm.ts";
+import type { BridgeOutline, Rail, Road, StreetLamp } from "./osm.ts";
 import { ROOM_SIDE_M, widthOf } from "./ways.ts";
 
 function road(kind: string, line: Point[], extra: Partial<Road> = {}): Road {
@@ -85,4 +85,22 @@ test("a lit way by the water gets its lamps on its other side, none between two 
   const over: StreetLamp[] = [];
   assert.equal(fillLitWays(over, [path], [], [shore(-40, 40)]), free);
   assert.ok(over.every((l) => Math.abs(l.point[1] + 1.5) < 1e-6), "on its right as elsewhere");
+});
+
+test("a lit way on a wider bridge outline gets its lamps at the deck's edge, on the deck, not beside itself in its middle", () => {
+  const outline = (south: number): BridgeOutline => ({ osm: "w2", polygon: { outer: [[-5, south], [305, south], [305, 4], [-5, 4]], holes: [] } });
+  const path = road("cycleway", [[0, 0], [300, 0]], { width: 2.5, bridge: true, layer: 1, deck: [10, 13] });
+  const lamps: StreetLamp[] = [];
+  const count = fillLitWays(lamps, [path], [], [], [outline(-4)]);
+  assert.equal(count, fillLitWays([], [path]));
+  for (const lamp of lamps) {
+    assert.ok(lamp.point[1] > -4 && lamp.point[1] < -3.5, `at the edge: ${lamp.point}`);
+    assert.ok(Math.abs((lamp.base ?? 0) - (10 + lamp.point[0] / 100)) < 1e-6, "at the deck's height there");
+  }
+  // a deck hardly wider than the way, and a way under the bridge: beside the way as elsewhere
+  for (const [way, over] of [[path, outline(-1.5)], [{ ...path, bridge: false, layer: 0, deck: undefined }, outline(-4)]] as const) {
+    const beside: StreetLamp[] = [];
+    fillLitWays(beside, [way], [], [], [over]);
+    assert.ok(beside.length > 0 && beside.every((l) => Math.abs(l.point[1] + 1.75) < 1e-6));
+  }
 });

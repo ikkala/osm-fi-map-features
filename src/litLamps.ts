@@ -4,10 +4,12 @@
 // way's room (its width and ROOM_SIDE_M past its sides) at its way's layer or above: a tram's track beside the
 // street, on the ground or on the bridge they share, a carriageway beside a lit path, a railway's or a road's bridge
 // over the lit way, which the pole would stand through. Where its place beside a way on land is in the water, the lamp
-// stands on the way's left, or is left out where that is no better. The lamps get their heights and facing as OSM's do (lamps.ts).
-import { distancesAlong, distanceToSegment, grownRect, pointAt, polygonTest, RectGrid, type Point, type Polygon } from "./geometry.ts";
-import { bounds, DEFAULT_LAMP_HEIGHTS, type Rail, type Road, type StreetLamp } from "./osm.ts";
-import { inTunnel } from "./profile.ts";
+// stands on the way's left, or is left out where that is no better. On a bridge whose outline OSM has, wider than the
+// way, it stands at the deck's edge, not beside the way in the middle of the deck. The lamps get their heights and facing as OSM's do (lamps.ts).
+import { deckAt } from "./bridges.ts";
+import { distancesAlong, distanceToSegment, grownRect, pointAt, polygonTest, RectGrid, ringEdges, type Point, type Polygon } from "./geometry.ts";
+import { bounds, DEFAULT_LAMP_HEIGHTS, type BridgeOutline, type Rail, type Road, type StreetLamp } from "./osm.ts";
+import { inTunnel, isBridge } from "./profile.ts";
 import { ROOM_SIDE_M, widthOf } from "./ways.ts";
 
 /** Meters along a lit way between two lamps put by it, and how near a lamp (m) to a point of it already lights it */
@@ -15,13 +17,31 @@ const LIT_SPACING_M = 30;
 const LAMP_NEAR_M = 20;
 /** Meters past the way's edge a lamp stands */
 const KERB_M = 0.5;
+/** Meters in from its deck's edge a lamp on a bridge's outline stands, by the railing */
+const DECK_INSET_M = 0.3;
 /** Meters a side of the grid the ways' segments are looked up in */
 const GRID_M = 50;
 /** Ways no lamp is put by */
 const UNLIT_KINDS = new Set(["steps", "corridor", "elevator", "platform", "proposed", "via_ferrata", "bus_stop"]);
 
+/** How far (m) from a point in a polygon its outer edge is in a direction (a unit vector) */
+function toEdge(from: Point, [dx, dy]: Point, polygon: Polygon): number {
+  let nearest = Infinity;
+  for (const [a, b] of ringEdges(polygon.outer)) {
+    const [ex, ey] = [b[0] - a[0], b[1] - a[1]];
+    const [ax, ay] = [a[0] - from[0], a[1] - from[1]];
+    const across = dx * ey - dy * ex;
+    const distance = (ax * ey - ay * ex) / across;
+    const along = (ax * dy - ay * dx) / across;
+    if (distance >= 0 && along >= 0 && along <= 1) {
+      nearest = Math.min(nearest, distance);
+    }
+  }
+  return nearest;
+}
+
 /** Puts lamps along the lit ways where OSM has none near, out of the other ways' and the rails' rooms and the water; returns how many */
-export function fillLitWays(lamps: StreetLamp[], roads: Road[], rails: Rail[] = [], water: Polygon[] = []): number {
+export function fillLitWays(lamps: StreetLamp[], roads: Road[], rails: Rail[] = [], water: Polygon[] = [], outlines: BridgeOutline[] = []): number {
   const lit = roads.filter((road) => road.lit && !inTunnel(road) && !UNLIT_KINDS.has(road.kind) && road.line.length >= 2);
   if (lit.length === 0) {
     return 0;
@@ -44,6 +64,10 @@ export function fillLitWays(lamps: StreetLamp[], roads: Road[], rails: Rail[] = 
     waters.add(bounds(polygon.outer), polygonTest(polygon));
   }
   const inWater = (p: Point) => waters.at(p).some((test) => test(p));
+  const decks = new RectGrid<{ polygon: Polygon; has: (point: Point) => boolean }>(GRID_M, grownRect(over, GRID_M));
+  for (const { polygon } of outlines) {
+    decks.add(bounds(polygon.outer), { polygon, has: polygonTest(polygon) });
+  }
   const cells = new Map<string, Point[]>();
   const key = (x: number, y: number) => `${x},${y}`;
   const add = (p: Point) => {
@@ -85,7 +109,11 @@ export function fillLitWays(lamps: StreetLamp[], roads: Road[], rails: Rail[] = 
       if (step < 1e-6) {
         continue;
       }
-      const out = road.width / 2 + KERB_M;
+      const deck = isBridge(road) ? decks.at(middle).find(({ has }) => has(middle)) : undefined;
+      const edge = deck ? toEdge(middle, [ey / step, -ex / step], deck.polygon) - DECK_INSET_M : 0;
+      const beyond = road.width / 2 + KERB_M;
+      const wider = Number.isFinite(edge) && edge > beyond;
+      const out = wider ? edge : beyond;
       const beside = (side: number): Point => [middle[0] + (ey / step) * out * side, middle[1] - (ex / step) * out * side];
       // a way over the water itself, on a bridge or a pier, has its lamps at its edge
       const onLand = !inWater(middle);
@@ -93,7 +121,7 @@ export function fillLitWays(lamps: StreetLamp[], roads: Road[], rails: Rail[] = 
       if (inAnother(point, road) || (onLand && inWater(point))) {
         continue;
       }
-      lamps.push({ point, height: DEFAULT_LAMP_HEIGHTS.unknown, heightEstimated: true, implied: true });
+      lamps.push({ point, height: DEFAULT_LAMP_HEIGHTS.unknown, heightEstimated: true, implied: true, ...(wider && road.deck && { base: deckAt(road.line, road.deck, middle) }) });
       add(middle);
       count++;
     }
