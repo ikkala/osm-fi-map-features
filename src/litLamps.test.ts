@@ -97,8 +97,12 @@ test("a lit way on a wider bridge outline gets its lamps at the deck's edge, on 
     assert.ok(lamp.point[1] > -4 && lamp.point[1] < -3.5, `at the edge: ${lamp.point}`);
     assert.ok(Math.abs((lamp.base ?? 0) - (10 + lamp.point[0] / 100)) < 1e-6, "at the deck's height there");
   }
-  // a deck hardly wider than the way, and a way under the bridge: beside the way as elsewhere
-  for (const [way, over] of [[path, outline(-1.5)], [{ ...path, bridge: false, layer: 0, deck: undefined }, outline(-4)]] as const) {
+  // over water past the deck's end on land, too
+  const byWater: StreetLamp[] = [];
+  fillLitWays(byWater, [path], [], [{ outer: [[20, -40], [310, -40], [310, 40], [20, 40]], holes: [] }, { outer: [[-10, -40], [20, -40], [20, -3], [-10, -3]], holes: [] }], [outline(-4)]);
+  assert.deepEqual(byWater, lamps);
+  // a deck hardly wider than the way, one whose edge is far from it, and a way under the bridge: beside the way as elsewhere
+  for (const [way, over] of [[path, outline(-1.5)], [path, outline(-20)], [{ ...path, bridge: false, layer: 0, deck: undefined }, outline(-4)]] as const) {
     const beside: StreetLamp[] = [];
     fillLitWays(beside, [way], [], [], [over]);
     assert.ok(beside.length > 0 && beside.every((l) => Math.abs(l.point[1] + 1.75) < 1e-6));

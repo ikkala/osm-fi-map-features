@@ -19,6 +19,8 @@ const LAMP_NEAR_M = 20;
 const KERB_M = 0.5;
 /** Meters in from its deck's edge a lamp on a bridge's outline stands, by the railing */
 const DECK_INSET_M = 0.3;
+/** An edge farther (m) from the way than this is too far for a lamp there to light it: the lamp stands beside the way */
+const DECK_REACH_M = 8;
 /** Meters a side of the grid the ways' segments are looked up in */
 const GRID_M = 50;
 /** Ways no lamp is put by */
@@ -112,11 +114,11 @@ export function fillLitWays(lamps: StreetLamp[], roads: Road[], rails: Rail[] = 
       const deck = isBridge(road) ? decks.at(middle).find(({ has }) => has(middle)) : undefined;
       const edge = deck ? toEdge(middle, [ey / step, -ex / step], deck.polygon) - DECK_INSET_M : 0;
       const beyond = road.width / 2 + KERB_M;
-      const wider = Number.isFinite(edge) && edge > beyond;
+      const wider = edge > beyond && edge <= DECK_REACH_M;
       const out = wider ? edge : beyond;
       const beside = (side: number): Point => [middle[0] + (ey / step) * out * side, middle[1] - (ex / step) * out * side];
-      // a way over the water itself, on a bridge or a pier, has its lamps at its edge
-      const onLand = !inWater(middle);
+      // a way over the water itself, on a bridge or a pier, has its lamps at its edge, and so has a deck's end on land
+      const onLand = !wider && !inWater(middle);
       const point = onLand && inWater(beside(1)) ? beside(-1) : beside(1);
       if (inAnother(point, road) || (onLand && inWater(point))) {
         continue;
