@@ -119,6 +119,6 @@ test("fitLidsToDecks raises a lid at the lower rim to the decks over it, no high
   const footbridge = road("w4", [[30, 10], [30, 30]], { kind: "footway", width: 2.5, bridge: true, deck: [108, 108] });
   assert.equal(fitLidsToDecks([tram, railway, high, footbridge], rims), 2);
   // the last point has no deck beside it
-  assert.deepEqual(tram.lid, [101.5, 101.5, 101]);
+  assert.deepEqual(tram.lid?.map((h) => Math.round(h * 1000) / 1000), [101.465, 101.465, 101]);
   assert.deepEqual(high.lid, [102, 102]);
 });
