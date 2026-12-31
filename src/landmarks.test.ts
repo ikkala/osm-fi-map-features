@@ -38,7 +38,7 @@ test("the query asks for each kind of landmark in the box", () => {
   }
 });
 
-test("seamarks, and masts, flagpoles, stones, fountains, artworks, memorials and power supports as landmarks, but none indoors or drawn as a building", () => {
+test("seamarks, and masts, flagpoles, stones, fountains, artworks, memorials and power supports as landmarks, but none indoors or drawn as a building or its part", () => {
   const elements: OverpassResponse["elements"] = [
     node(1, [10, 20], { man_made: "lighthouse", "seamark:type": "light_major", "seamark:light:colour": "yellow", "seamark:light:character": "Fl", "seamark:light:period": "5" }),
     node(2, [0, 0], { man_made: "mast", "tower:type": "Communication", "tower:construction": "lattice", height: "36" }),
@@ -52,6 +52,7 @@ test("seamarks, and masts, flagpoles, stones, fountains, artworks, memorials and
     node(10, [7, 7], { power: "pole" }),
     node(11, [8, 8], { tourism: "artwork", indoor: "yes" }),
     way(12, square(50, 50, 6), { tourism: "artwork", building: "yes" }),
+    way(14, square(60, 60, 6), { man_made: "tower", "tower:type": "church", "building:part": "church" }),
     node(13, [9, 9], { man_made: "tower", "tower:type": "bell_tower" }),
   ];
   const found = parseLandmarks(elements, ORIGIN);

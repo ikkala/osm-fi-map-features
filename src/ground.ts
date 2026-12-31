@@ -2,7 +2,7 @@
 // has wrong or adding what the map builds into the ground. A stage lays its layer once and asks for the ground as of
 // the layer it needs, so that every stage after it sees the same ground.
 import { bounds } from "./osm.ts";
-import { distanceToSegment, grownRect, indexBoxes, RectGrid, simplifyLine, type Point } from "./geometry.ts";
+import { distanceToSegment, grownRect, indexBoxes, indexOwnBoxes, RectGrid, simplifyLine, type Point, type Rect } from "./geometry.ts";
 import { BUILDING_WALL_REACH_M, type GroundStep } from "./retainingWalls.ts";
 import { latticeProjection, tileName, type Heights, type Tile } from "./tiles.ts";
 
@@ -104,32 +104,41 @@ export function stepLines(steps: readonly GroundStep[], leftSide: "high" | "low"
  * them, steps where the neighbours' does
  */
 export function cutGroundSteps(tiles: Map<string, Tile>, lines: readonly Point[][], size: number): void {
+  const grounds = [...tiles.values()].flatMap((tile) => groundBoxes(tile, size).map((box) => ({ tile, box })));
+  const groundsNear = indexOwnBoxes(grounds.map(({ box }) => box));
   for (const line of lines) {
     const pieces = new Map<Tile, Point[][]>();
     line.slice(1).forEach((b, i) => {
       const a = line[i];
-      const box = bounds([a, b]);
-      for (let y = Math.floor((box.minY - BUILDING_WALL_REACH_M) / size); y <= Math.floor((box.maxY + BUILDING_WALL_REACH_M) / size); y++) {
-        for (let x = Math.floor((box.minX - BUILDING_WALL_REACH_M) / size); x <= Math.floor((box.maxX + BUILDING_WALL_REACH_M) / size); x++) {
-          const tile = tiles.get(tileName({ x, y }));
-          if (!tile) {
-            continue;
-          }
-          const own = pieces.get(tile) ?? [];
-          const piece = own[own.length - 1];
-          if (piece && piece[piece.length - 1] === a) {
-            piece.push(b);
-          } else {
-            own.push([a, b]);
-          }
-          pieces.set(tile, own);
+      const segment = bounds([a, b]);
+      const near = groundsNear(segment).filter((k) => boxesMeet(grounds[k].box, segment));
+      for (const tile of new Set(near.map((k) => grounds[k].tile))) {
+        const own = pieces.get(tile) ?? [];
+        const piece = own[own.length - 1];
+        if (piece && piece[piece.length - 1] === a) {
+          piece.push(b);
+        } else {
+          own.push([a, b]);
         }
+        pieces.set(tile, own);
       }
     });
     for (const [tile, own] of pieces) {
       (tile.groundSteps ??= []).push(...own);
     }
   }
+}
+
+function groundBoxes({ x, y, buildings }: Tile, size: number): Rect[] {
+  const nearTile = grownRect({ minX: x * size, minY: y * size, maxX: (x + 1) * size, maxY: (y + 1) * size }, BUILDING_WALL_REACH_M);
+  const reachingFarther = buildings
+    .map(({ polygon }) => bounds(polygon.outer))
+    .filter((box) => box.minX < nearTile.minX || box.minY < nearTile.minY || box.maxX > nearTile.maxX || box.maxY > nearTile.maxY);
+  return [nearTile, ...reachingFarther.map((box) => grownRect(box, BUILDING_WALL_REACH_M))];
+}
+
+function boxesMeet(a: Rect, b: Rect): boolean {
+  return a.minX < b.maxX && b.minX < a.maxX && a.minY < b.maxY && b.minY < a.maxY;
 }
 
 /**

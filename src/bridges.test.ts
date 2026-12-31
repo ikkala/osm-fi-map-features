@@ -53,6 +53,18 @@ test("a bridge's end at the bottom of a hollow reaching past it takes its height
   assert.deepEqual(west.line, [[-60, 0], [-18, 0]]);
 });
 
+test("a bridge ending short of its outline's edge takes its end's height from the ground past the edge", () => {
+  const ground = (e: number) => (e > -10 ? 98.4 + Math.min(0.3, Math.max(0, -e) * 0.1) : 100);
+  const deckEndHeight = (outlineEdge: number | undefined) => {
+    const west: BridgeLine = { bridge: false, line: [[-60, 0], [0, 0]] };
+    const bridge: BridgeLine = { bridge: true, line: [[0, 0], [10, 0]] };
+    setBridgeDecks([west, bridge], ground, undefined, undefined, { least: () => [], grade: () => 0, inOutline: ([e]) => outlineEdge !== undefined && e > outlineEdge });
+    return { height: defined(bridge.deck)[0], roadFrom: west.line[1][0] };
+  };
+  assert.deepEqual(deckEndHeight(-9), { height: 100, roadFrom: -10 });
+  assert.deepEqual(deckEndHeight(-60), deckEndHeight(undefined));
+});
+
 test("the ground falling away from a bridge's end leaves the ways leading on as they are", () => {
   const road: BridgeLine = { bridge: false, line: [[0, 0], [10, 0]] };
   const bridge: BridgeLine = { bridge: true, line: [[10, 0], [20, 0], [30, 0]] };

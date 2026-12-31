@@ -134,10 +134,6 @@ function centre(geometry: { lat: number; lon: number }[]): { lat: number; lon: n
   return { lat, lon };
 }
 
-/**
- * `addNew` adds the new elements, and the nodes the edits tag that the data lacks: a way's vertex, untagged before, is
- * in no response of tagged nodes. A response of centres keeps them, moved with the geometry.
- */
 export function applyOsmEdits(elements: OsmElement[], edits: OsmEdit[], addNew: boolean): AppliedEdits {
   const key = (e: OsmElement) => `${e.type}/${e.id}`;
   const changes = new Map(edits.filter((edit) => edit.action !== "create").map((edit) => [key(edit.element), edit]));
@@ -167,16 +163,23 @@ export function applyOsmEdits(elements: OsmElement[], edits: OsmEdit[], addNew: 
     }
   }
   if (addNew) {
-    result.push(...edits.filter((edit) => edit.action === "create").map(({ element }) => (element.type === "way" && element.geometry ? { ...element, center: centre(element.geometry) } : element)));
-    for (const [k, edit] of changes) {
-      const node = edit.element;
-      if (edit.action === "modify" && !found.has(k) && node.type === "node" && node.lat !== undefined && Object.keys(node.tags ?? {}).length > 0) {
-        result.push(node);
+    result.push(...edits.filter(({ action }) => action === "create").flatMap(({ element }) => asFetched(element) ?? []));
+    for (const [k, { action, element }] of changes) {
+      const firstTaggedHere = action === "modify" && !found.has(k) && Object.keys(element.tags ?? {}).length > 0 ? asFetched(element) : undefined;
+      if (firstTaggedHere) {
+        result.push(firstTaggedHere);
         found.add(k);
       }
     }
   }
   return { elements: result, missing: changes.size - found.size };
+}
+
+function asFetched(element: OsmElement): OsmElement | undefined {
+  if (element.type === "way") {
+    return element.geometry && { ...element, center: centre(element.geometry) };
+  }
+  return element.type === "node" && element.lat !== undefined ? element : undefined;
 }
 
 function movedMembers(members: RelationMember[], changes: Map<string, OsmEdit>): RelationMember[] {

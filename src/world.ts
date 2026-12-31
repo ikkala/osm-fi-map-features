@@ -23,7 +23,7 @@ import { mergeTrees, moveTreesOffWays, plantForests } from "./forests.ts";
 import type { Ground, HeightAt } from "./ground.ts";
 import { drawTaggedGambrels } from "./gambrelRoofs.ts";
 import { drawTaggedRounds } from "./roundRoofs.ts";
-import { grownRect, pointKey, simplifyLine, type Point, type Polygon, type Rect } from "./geometry.ts";
+import { grownRect, inRect, pointInPolygon, pointKey, simplifyLine, type Point, type Polygon, type Rect } from "./geometry.ts";
 import { placeLamps } from "./lamps.ts";
 import { fillLitWays } from "./litLamps.ts";
 import { landmarkQuery, moveLandmarksOffWays, parseLandmarks } from "./landmarks.ts";
@@ -199,7 +199,8 @@ export function spanStage(world: OsmWorld, covered: Covered, logger: Logger): Sp
       outlineOf.set(way, on.osm);
     }
   }
-  const room = { least: (l: Way) => least.get(l) ?? [], grade: (l: Way) => GRADE[userOf(l)], crosses, raised: (l: Way) => raised.add(l), outline: (l: Way) => outlineOf.get(l) };
+  const inOutline = (p: Point) => outlines.some(({ polygon, box }) => inRect(p, box) && pointInPolygon(p, polygon));
+  const room = { least: (l: Way) => least.get(l) ?? [], grade: (l: Way) => GRADE[userOf(l)], crosses, raised: (l: Way) => raised.add(l), outline: (l: Way) => outlineOf.get(l), inOutline };
   const stepped = setBridgeDecks(features.roads, heightAt, indoors, throughBuildings, room) + setBridgeDecks(features.rails, heightAt, indoors, undefined, room);
   logger.log(`${ramps(features.roads) + ramps(features.rails)} bridge approaches raised out of the hollows under bridges, ${stepped} decks' heights told by steps, ${raised.size} bridge ways raised for the room OSM tells under them: ${[...new Set([...raised].map((w) => w.osm))].join(", ")}`);
   return { ground };

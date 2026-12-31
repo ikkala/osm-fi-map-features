@@ -4,7 +4,8 @@ import { cutGroundSteps, Ground, latticed, stepLines, stepReach, tileGroundAt } 
 import type { Point } from "./geometry.ts";
 import type { GroundStep } from "./retainingWalls.ts";
 import { BUILDING_WALL_REACH_M } from "./retainingWalls.ts";
-import { cutIntoTiles, tileName } from "./tiles.ts";
+import { cutIntoTiles, tileName, type Tile } from "./tiles.ts";
+import type { Building } from "./osm.ts";
 
 test("a ground's layers lie over those under them, in their order, and each stays as it was laid", () => {
   const ground = new Ground((e) => e);
@@ -164,4 +165,14 @@ test("a tile gets the pieces of the step lines within reach of it", () => {
   assert.deepEqual(tiles.get("0_0")?.groundSteps, [line.slice(0, 3)]);
   assert.deepEqual(tiles.get("1_0")?.groundSteps, [line.slice(1)]);
   assert.equal(tiles.get("0_1")?.groundSteps, undefined);
+});
+
+test("a tile gets the step lines under a building of its own that reaches far past its edge, not those beside it", () => {
+  const outer: Point[] = [[20, 40], [190, 40], [190, 60], [20, 60]];
+  const longBuilding: Building = { osm: "w1", kind: "yes", part: false, hasParts: false, height: 10, minHeight: 0, polygon: { outer, holes: [] } };
+  const [own, beside] = [0, 1].map((x): Tile => ({ x, y: 0, roads: [], rails: [], buildings: x === 0 ? [longBuilding] : [], areas: [], trees: [], lamps: [], crossings: [], signals: [], gates: [], barriers: [], playEquipment: [], bridgeDecks: [] }));
+  const [under, farFromBuilding]: Point[][] = [[[180, 45], [180, 55]], [[180, 80], [180, 90]]];
+  cutGroundSteps(new Map([["0_0", own], ["1_0", beside]]), [under, farFromBuilding], 100);
+  assert.deepEqual(own.groundSteps, [under]);
+  assert.deepEqual(beside.groundSteps, [under, farFromBuilding]);
 });

@@ -42,7 +42,8 @@ async function replaceFile(from: string, to: string): Promise<void> {
     try {
       return await rename(from, to);
     } catch (err) {
-      if (field(err, "code") !== "EPERM" || attempt === REPLACE_ATTEMPTS) {
+      const maybeOpenOnWindows = process.platform === "win32" && field(err, "code") === "EPERM";
+      if (!maybeOpenOnWindows || attempt === REPLACE_ATTEMPTS) {
         throw err;
       }
       await setTimeout(REPLACE_RETRY_MS);

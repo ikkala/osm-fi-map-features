@@ -255,6 +255,16 @@ test("a way on the ground from one ramp to another meets both", () => {
   assert.deepEqual([heightsAt([-5, 5]), heightsAt([105, 5])], [[99.6, 99.6], [99.6, 99.6]]);
 });
 
+test("a way between two decks too short to come down to the ground and up again runs straight from deck to deck", () => {
+  const [west, east] = [[0, 40], [42, 80]].map(([from, to]): BridgeOutline => ({ osm: `w${from}`, polygon: { outer: [[from, 0], [to, 0], [to, 10], [from, 10]], holes: [] } }));
+  const westBridge: DeckLine = { bridge: true, line: [[0, 5], [40, 5]], deck: [100, 100] };
+  const eastBridge: DeckLine = { bridge: true, line: [[42, 5], [80, 5]], deck: [101, 101] };
+  const between: DeckLine = { bridge: false, line: [[40, 5], [41, 5], [42, 5]] };
+  setOutlineDecks([west, east], [westBridge, eastBridge, between], () => 98, () => 0.08);
+  assert.deepEqual(between.line, [[40, 5], [41, 5], [42, 5]]);
+  assert.deepEqual(between.deck, [100, 100.5, 101]);
+});
+
 test("a way on the ground ending under a ramp, with a node of its own just beside the ramp's line, stays on the ground", () => {
   const { road, footway } = ways();
   const stairs: DeckLine = { bridge: false, line: [[-30, 5], [0, 5]] };

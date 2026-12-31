@@ -432,8 +432,8 @@ function addElement(result: Landmarks, tags: Record<string, string>, shape: Shap
     }
     return;
   }
-  // drawn as buildings already
-  if (tags.building && tags.building !== "no") {
+  const drawnAsBuilding = [tags.building, tags["building:part"]].some((value) => value && value !== "no");
+  if (drawnAsBuilding) {
     return;
   }
   const landmark = landmarkKind(tags);

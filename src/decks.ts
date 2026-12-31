@@ -295,6 +295,15 @@ function meetDecks<T extends DeckLine>(
   };
   let a = reach(start, l.line[0]);
   let b = reach(end, l.line[l.line.length - 1]);
+  const isOverGround = (target: number, p: Point) => target > (heightAt(...p) ?? Infinity);
+  const tooShortForBothRamps = a > 0 && b > 0 && a + b > length;
+  if (tooShortForBothRamps && start !== undefined && end !== undefined && isOverGround(start, l.line[0]) && isOverGround(end, l.line[l.line.length - 1]) && !crosses(l.line)) {
+    const line = part(l.line, along, 0, length, RAMP_STEP_M);
+    const heights = distancesAlong(line).map((d, i) => Math.max(start + ((end - start) * d) / length, heightAt(...line[i]) ?? -Infinity));
+    l.line = line;
+    l.deck = heights;
+    return [{ line, heights }];
+  }
   if (a + b > length) {
     // too short for both ramps at the grade: they are steeper
     [a, b] = [(length * a) / (a + b), (length * b) / (a + b)];

@@ -318,7 +318,6 @@ src/docs.test.ts
   0 and 1 are let pass: too common to tell
 
 src/edits.test.ts
-  way 13 is not in the data
   the deleted node is still missing
 
 src/edits.ts
@@ -326,7 +325,6 @@ src/edits.ts
   A way's geometry is that of its nodes in the file, unset when some of them are not there
   Edits of elements the data does not have (modified or deleted ones)
   An untagged node is a vertex, whose ways are edited in its place. A relation's edit changes only its tags, or deletes it; a new relation throws, and so does a new way without all its nodes.
-  `addNew` adds the new elements, and the nodes the edits tag that the data lacks: a way's vertex, untagged before, is in no response of tagged nodes. A response of centres keeps them, moved with the geometry.
   Each file numbers its new elements from -1: this keeps several files' apart
 
 src/elevation.test.ts
@@ -607,7 +605,6 @@ src/landmarks.ts
   OSM maps an artwork at a stop on the platform's edge by the street, and a road's width is often only guessed from its kind: a landmark's node may be on the road
   The node, or the middle of the way or the outline
   its loop is a line, no area
-  drawn as buildings already
   direction=* (degrees clockwise from north, or a point of the compass) as degrees counter-clockwise from east
   The first match decides: a fountain that is an artwork is a fountain
 

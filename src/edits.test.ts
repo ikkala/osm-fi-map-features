@@ -104,10 +104,9 @@ test("applyOsmEdits changes, leaves out and adds elements", () => {
   ];
   const edits = parseOsmEdits(FILE);
   const { elements, missing } = applyOsmEdits(fetched, edits, true);
-  // way 13 is not in the data
-  assert.equal(missing, 1);
+  assert.equal(missing, 0);
   const ids = elements.map((e) => `${e.type}/${e.id}`);
-  assert.deepEqual(ids, ["way/10", "way/14", "node/4", "node/5", "way/-5"]);
+  assert.deepEqual(ids, ["way/10", "way/14", "node/4", "node/5", "way/-5", "way/13"]);
   const office = elements[0];
   assert.deepEqual(office.tags, { building: "office", "building:levels": "2", name: "A & B" });
   assert.equal(office.type === "way" ? office.geometry?.[1].lon : undefined, 23.701);
@@ -130,6 +129,18 @@ test("applyOsmEdits adds, with the new elements, the nodes the edits tag that th
   // the deleted node is still missing
   assert.equal(missing, 1);
   assert.equal(applyOsmEdits(fetched, edits, false).elements.length, 1);
+});
+
+test("applyOsmEdits adds a building whose first shop tag is an edit's, which the response of shops lacks, but not one without its nodes", () => {
+  const edits = parseOsmEdits(`<osm>
+    <node id='1' lat='61' lon='23' /><node id='2' lat='61' lon='25' />
+    <way id='20' action='modify'><nd ref='1' /><nd ref='2' /><tag k='building' v='yes' /><tag k='shop' v='bakery' /></way>
+    <way id='21' action='modify'><nd ref='1' /><nd ref='99' /><tag k='shop' v='bakery' /></way>
+  </osm>`);
+  const { elements, missing } = applyOsmEdits([], edits, true);
+  assert.deepEqual(elements, [{ type: "way", id: 20, tags: { building: "yes", shop: "bakery" }, geometry: [{ lat: 61, lon: 23 }, { lat: 61, lon: 25 }], center: { lat: 61, lon: 24 } }]);
+  assert.equal(missing, 1);
+  assert.deepEqual(applyOsmEdits([], edits, false).elements, []);
 });
 
 test("applyOsmEdits moves the centre of a response of centres", () => {

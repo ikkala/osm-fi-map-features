@@ -28,6 +28,7 @@ export interface DeckRoom<T> {
   raised?: (line: T) => void;
   /** The bridge outline a line is on: the spans on one rise together */
   outline?: (line: T) => string | undefined;
+  inOutline?: (p: Point) => boolean;
 }
 const EMBANKMENT_STEP_M = 1;
 const APPROACH_STEP_M = 2;
@@ -189,7 +190,7 @@ export function setBridgeDecks<T extends BridgeLine>(
       }
       const leading = onward.get(key(end)) ?? [];
       const lifting = (byEnd.get(key(end)) ?? []).some((b) => elevated.has(b));
-      const approaches = lifting ? [] : leading.filter((l) => l.deck === undefined).map((l) => approach(l, key(l.line[0]) === key(end), heightAt));
+      const approaches = lifting ? [] : leading.filter((l) => l.deck === undefined).map((l) => approach(l, key(l.line[0]) === key(end), heightAt, room.inOutline));
       const through = (atPoint.get(key(end)) ?? []).filter((o) => !spanned(o));
       // an end going into a building is at whatever floor, not at the ground
       const free = (indoors(end) && leading.length === 0) || (lifting && through.length === 0);
@@ -585,12 +586,13 @@ function embankment<T extends BridgeLine>(a: Approach<T>, height: number, grade:
   return { ...a, length: total };
 }
 
-function approach<T extends BridgeLine>(line: T, atStart: boolean, heightAt: (e: number, n: number) => number | undefined): Approach<T> {
+function approach<T extends BridgeLine>(line: T, atStart: boolean, heightAt: (e: number, n: number) => number | undefined, inOutline: (p: Point) => boolean = () => false): Approach<T> {
   const points = atStart ? line.line : [...line.line].reverse();
   let length = 0;
   let top = heightAt(...points[0]);
-  for (let d = APPROACH_STEP_M; d <= APPROACH_REACH_M; d += APPROACH_STEP_M) {
-    const p = pointAlong(points, d);
+  const steps = Array.from({ length: APPROACH_REACH_M / APPROACH_STEP_M }, (_, i) => (i + 1) * APPROACH_STEP_M).map((d) => ({ d, p: pointAlong(points, d) }));
+  const pastOutlines = steps.filter(({ p }) => !p || !inOutline(p));
+  for (const { d, p } of pastOutlines.some(({ p }) => p) ? pastOutlines : steps) {
     const h = p && heightAt(...p);
     if (h === undefined || top === undefined) {
       break;
