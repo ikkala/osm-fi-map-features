@@ -92,6 +92,17 @@ test("fitLidsToDecks lowers a lid to the decks of the bridges over it, leaving r
   assert.deepEqual(low.lid, [100.8 + FITTED_LID_CLEARANCE_M.people + LID_THICKNESS_M, 100.8 + FITTED_LID_CLEARANCE_M.people + LID_THICKNESS_M]);
 });
 
+test("fitLidsToDecks lowers a road's lid to a street over it where a car still fits under, and not to one too low for that", () => {
+  const underpass = (osm: string, n: number) => road(osm, [[0, n], [20, n]], { layer: -1, tunnel: true, lid: [105.3, 105.3], floor: [100.8, 100.8] });
+  const [tight, tooLow] = [underpass("w1", 0), underpass("w2", 20)];
+  const street = road("w3", [[10, -5], [10, 5]], { bridge: true, deck: [104.5, 104.5] });
+  const lowPath = road("w4", [[10, 15], [10, 25]], { kind: "path", width: 1.5, bridge: true, deck: [101, 101] });
+  fitLidsToDecks([tight, tooLow, street, lowPath], () => 105.3);
+  assert.deepEqual(tight.lid, [104.5, 104.5]);
+  const kept = 100.8 + FITTED_LID_CLEARANCE_M.vehicles + LID_THICKNESS_M;
+  assert.deepEqual(tooLow.lid, [kept, kept]);
+});
+
 test("fitLidsToDecks leaves the room over a boardwalk's deck in the cut, not over the floor under it", () => {
   const boardwalk = road("w1", [[0, 0], [20, 0]], { kind: "path", width: 1.5, layer: -1, bridge: true, tunnel: true, deck: [101.1, 101.1], lid: [105.3, 105.3], floor: [100.8, 100.8] });
   const lowStreet = road("w2", [[10, -5], [10, 5]], { bridge: true, deck: [102, 102] });

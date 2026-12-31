@@ -30,6 +30,7 @@ export const BORED_TUNNEL_CLEARANCE_M: Readonly<Record<WayUser, number>> = { peo
 export const FIXED_COVER_CLEARANCE_M: Readonly<Record<WayUser, number>> = { people: 2.7, vehicles: 4.2, trams: 4, trains: 5.5 };
 /** The room under a cut's lid fitted down to the decks over it: a person's, a bus's, a tram's, a train's */
 export const FITTED_LID_CLEARANCE_M: Readonly<Record<WayUser, number>> = { people: 2.2, vehicles: 3.5, trams: FIXED_COVER_CLEARANCE_M.trams, trains: 4.8 };
+export const MIN_ROAD_CLEARANCE_M = 2.2;
 /**
  * A tramway goes down into a cut where a deck leaves it less than this. More than its least room, with which one of
  * two tracks side by side under a deck could stay up beside the other's cut
