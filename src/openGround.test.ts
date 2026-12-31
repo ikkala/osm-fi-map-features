@@ -58,12 +58,17 @@ test("a square of the photo is fetched once", async (t) => {
     asked.push(url);
     return new Response(Buffer.from(tiff(2000, 2000, new Uint8Array(2000 * 2000 * 3).fill(200), 2000)), { headers: { "content-type": "image/tiff" } });
   });
-  const options = { apiKey: "key", cache: memoryCache(), refresh: false };
+  const logged: string[] = [];
+  const options = { apiKey: "key", cache: memoryCache(), refresh: false, log: (message: string) => logged.push(message) };
   const box = { minX: 2100, minY: 4100, maxX: 2200, maxY: 4200 };
   const first = await fetchGround([box], options);
   assert.deepEqual([first.fetched, first.cached, first.telling(2150, 4150), first.telling(150, 4150)], [1, 0, HARD, 0]);
+  // what is to fetch told first, then each square as it is done
+  assert.deepEqual(logged, ["the ground of the orthophoto: 1 squares, 0 cached, 1 to fetch", "the ground of the orthophoto's square 1_2 fetched (1 of 1)"]);
   const again = await fetchGround([box], options);
   assert.deepEqual([again.fetched, again.cached, again.telling(2150, 4150)], [0, 1, HARD]);
+  // nothing to fetch, nothing told
+  assert.equal(logged.length, 2);
   assert.equal(asked.length, 1);
   assert.match(asked[0], /SCALEFACTOR=0\.5.*E\(2000,4000\).*N\(4000,6000\)/);
 });

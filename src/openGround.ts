@@ -100,6 +100,9 @@ export async function fetchGround(
     }
   }
   const fetched = left.length;
+  if (fetched > 0) {
+    options.log?.(`the ground of the orthophoto: ${names.size} squares, ${cached} cached, ${fetched} to fetch`);
+  }
   let done = 0;
   const fetchInTurn = async () => {
     for (let name = left.pop(); name !== undefined; name = left.pop()) {
