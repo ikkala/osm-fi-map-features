@@ -1,4 +1,3 @@
-// Helpers for the tests.
 import assert from "node:assert/strict";
 import { parseOsm, type OsmElement, type ParseResult } from "./osm.ts";
 import { openBuildings, type ThroughBuildings } from "./passages.ts";
@@ -16,7 +15,7 @@ export function parseWorld(elements: OsmElement[], origin: GeoPoint): ParseResul
   return { ...parsed, ...openBuildings(parsed) };
 }
 
-/** A little-endian uncompressed RGB TIFF in strips of stripRows rows */
+/** A little-endian uncompressed RGB TIFF */
 export function tiff(width: number, height: number, rgb: ArrayLike<number>, stripRows: number): Uint8Array {
   const strips = Math.ceil(height / stripRows);
   const entries: [tag: number, type: number, values: number[]][] = [

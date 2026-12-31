@@ -195,7 +195,6 @@ export async function fetchRoofColours(
 ): Promise<RoofColourResult> {
   const keys = outlines.map(outlineKey);
   const result: RoofColourResult = { colours: new Map(), cached: 0, fetched: 0 };
-  // the outlines by the square their box's centre is in
   const squares = new Map<string, number[]>();
   outlines.forEach((outline, index) => {
     const box = ringBox(outline.outer);

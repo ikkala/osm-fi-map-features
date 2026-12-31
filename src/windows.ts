@@ -73,7 +73,7 @@ function woodenHouse(b: Building): boolean {
 /** Kinds that say nothing of what a building is: its use in the register, or the outline around a part, decides */
 export const GENERIC_KINDS: ReadonlySet<string> = new Set(["yes", "building"]);
 
-/** A building (or part) this many times taller than its longest side is a tower, a chimney or a mast: no windows */
+/** A building this many times taller than its longest side is a tower, a chimney or a mast: no windows */
 const SLENDER = 5;
 
 /**
@@ -101,7 +101,6 @@ export function assignWindows(buildings: Building[]): number {
     const outline = b.part ? around(b) : undefined;
     let windows: WindowStyle | undefined;
     if (!b.hasParts && !unusual(b) && !(outline ? outline.tower : tower(b))) {
-      // a part that says nothing of itself takes after its building
       windows = b.part && GENERIC_KINDS.has(b.kind) && b.use === undefined ? outline?.windows : own(b);
     }
     if (windows !== undefined) {

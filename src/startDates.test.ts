@@ -12,7 +12,6 @@ test("exactYear is the year a start_date names, and none for one that names no s
 test("builtBefore answers from the year, else from what the start_date tells", () => {
   assert.equal(builtBefore({ year: 1897 }, 1920), true);
   assert.equal(builtBefore({ year: 1920 }, 1920), false);
-  // the year wins over start_date
   assert.equal(builtBefore({ year: 1950, startDate: "C19" }, 1920), false);
   const before1920 = (startDate: string) => builtBefore({ startDate }, 1920);
   assert.deepEqual(["1890s", "1910s", "1920s", "C19", "C20", "early C20", "late C19", "C21"].map(before1920), [true, true, false, true, undefined, undefined, true, false]);

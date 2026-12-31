@@ -48,7 +48,6 @@ const WALL_CELL_M = 20;
 const LEVEL_REACH_M = 10;
 const LEVEL_STEP_M = 1;
 
-/** A tunnel's point */
 export interface TunnelNode {
   p: Point;
   next: { key: string; length: number }[];
@@ -427,7 +426,6 @@ function findPortals(features: MapFeatures, tunnels: Way[], nodes: Map<string, T
     }
   }
 
-  // stairs' feet are portals only in tunnels with no other way out
   const fromPortal = spread(nodes, [...nodes].filter(([, node]) => node.portal !== undefined && !node.stairs).map(([k]) => [k, 0]), (length) => length);
   for (const [k, node] of nodes) {
     if (node.stairs && fromPortal.has(k)) {
@@ -564,7 +562,6 @@ export function setTunnelRooms(roads: Road[]): number {
       }
     }
   }
-  // a walkway's tunnel meeting one of them, or beside it in one hall, is no taller
   let walkways = 0;
   for (const way of roads.filter((r) => inTunnel(r) && WALKWAYS.has(r.kind) && r.line.length >= 2)) {
     const keys = new Set(way.line.map(pointKey));

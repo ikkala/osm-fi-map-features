@@ -284,7 +284,6 @@ export async function fetchLaserRoofs(
   const keys = outlines.map(outlineKey);
   const boxes = outlines.map((outline) => ringBox(outline.outer));
   const result: LaserRoofResult = { roofs: new Map(), shapes: new Map(), cached: 0, fetched: 0, failed: 0 };
-  // the outlines by the sheet their box's centre is in
   const groups = new Map<string, number[]>();
   boxes.forEach((box, index) => {
     const sheet = mapSheet((box.minE + box.maxE) / 2, (box.minN + box.maxN) / 2);

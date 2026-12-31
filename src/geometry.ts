@@ -65,7 +65,6 @@ export function lineStretch(line: Point[], along: number[], from: number, to: nu
   return points.filter((p, i) => i === 0 || Math.hypot(p[0] - points[i - 1][0], p[1] - points[i - 1][1]) > 1e-6);
 }
 
-/** A line's length */
 export function lineLength(line: Point[]): number {
   let length = 0;
   for (let i = 1; i < line.length; i++) {
@@ -119,12 +118,10 @@ export function rectsMeet(a: Rect, b: Rect, margin = 0): boolean {
   return a.minX <= b.maxX + margin && a.maxX >= b.minX - margin && a.minY <= b.maxY + margin && a.maxY >= b.minY - margin;
 }
 
-/** A rectangle grown by `by` on every side */
 export function grownRect(box: Rect, by: number): Rect {
   return { minX: box.minX - by, minY: box.minY - by, maxX: box.maxX + by, maxY: box.maxY + by };
 }
 
-/** Adds a value to the list a map keeps at a key */
 export function pushTo<K, V>(map: Map<K, V[]>, key: K, value: V): void {
   const list = map.get(key);
   if (list) {
@@ -287,7 +284,6 @@ export function polygonArea(polygon: Polygon): number {
   return Math.abs(ringArea(polygon.outer)) - polygon.holes.reduce((sum, hole) => sum + Math.abs(ringArea(hole)), 0);
 }
 
-/** A ring's edges, each from a vertex to the next, the last back to the first */
 export function ringEdges<P>(ring: readonly P[]): [P, P][] {
   return ring.map((p, i) => [p, ring[(i + 1) % ring.length]]);
 }
@@ -637,7 +633,6 @@ function squaredDistance(a: Point, b: Point): number {
   return (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2;
 }
 
-/** The point on the segment from a to c nearest to p */
 export function nearestOnSegment(p: Point, a: Point, c: Point): Point {
   const dx = c[0] - a[0];
   const dy = c[1] - a[1];
@@ -747,7 +742,6 @@ export class MinHeap<T> {
 /** A way crossing a wall at a slant opens it at most this much wider than the way */
 const MAX_PASSAGE_SLANT = 3;
 
-/** Where two lines cross */
 export function lineCrossings(a: Point[], b: Point[]): Point[] {
   const found: Point[] = [];
   for (let i = 0; i + 1 < a.length; i++) {

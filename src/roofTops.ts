@@ -176,7 +176,6 @@ export function applyRoofTops(buildings: Building[], parts: MeasuredPart[], lase
       result.rejected++;
       continue;
     }
-    // a top that fits comes down to the laser scanning's roof where that fits the storeys known
     const roof = laserRoof?.(b);
     const lowered = roof !== undefined && b.levels !== undefined && roof - base >= lowest && median(fitting) > roof - base + OVER_ROOF_M;
     const top = lowered ? roof - base : median(fitting);

@@ -127,9 +127,7 @@ export function solveFloors(
 
 /**
  * The floors at the least cost of the bounds they miss (FloorBounds, by the priorities' costs), one linear program for
- * each group of tunnels that meet, share a hall or cross: a floor no steeper than TUNNEL_GRADE between a way's points,
- * bending no more than MAX_BEND_M from the line between its heights BEND_SPAN_M before and after along a way (on a
- * curve as gentle near its ends), and a car park's no lower than its level. A group with no bound gets no floors.
+ * each group of tunnels that meet, share a hall or cross
  */
 function optimize(network: TunnelNetwork, groups: { keys: string[]; ways: Way[] }[], bounds: FloorBound[], lp: SolveLp): { floors: Map<string, number>; conflicts: FloorConflict[] } {
   const { nodes, through } = network;
@@ -466,10 +464,6 @@ function holdKnown(nodes: Map<string, TunnelNode>, through: Map<string, Way[]>, 
   return { count, straight: new Map([...straight].filter(([k]) => !nodes.get(k)?.known)) };
 }
 
-/**
- * Fits the lids of tunnels in cuts to the decks of the bridges over them, which run from the ground at their ends: a
- * lid point under the lowest deck crossing its line beside it, within its width, goes down to it, or up to it but no
- * higher than the cut's higher rim there, and keeps its users' LEAST_CLEARANCE_M over its way's surface (a deck in the
 /**
  * The floors the ways over tunnels need at the tunnels' points either side of where a way passes over: the
  * room and roof under the ground there. A way is over a tunnel where its width and the tunnel's room overlap,

@@ -50,7 +50,7 @@ interface Flight {
 /**
  * Sets `deck` on the flights of staircases whose landings the elevation model puts out of line: ways of steps joined
  * end to end at points no other way has, each telling its count and the way it climbs (`stepCount`, `incline`), all
- * climbing the same way. Where a flight climbs less than a quarter of its share of the staircase's rise (by its
+ * climbing the same way. Where a flight climbs less than LANDING_SHARE of its share of the staircase's rise (by its
  * count) between the ground at its ends, or goes down (a landing beside a wall or a cliff the model has lower), the
  * landings are at the heights the counts share out between the staircase's ends (the ground there, or a deck's
  * height): one riser all the way, each flight straight along its line. A staircase with a flight on a bridge, on a
@@ -76,7 +76,6 @@ export function setStaircaseDecks(roads: Road[], heightAt: (e: number, n: number
   // a flight's ends in the order the staircase runs
   const entry = (f: Flight) => (f.reversed ? last(f.road) : first(f.road));
   const exit = (f: Flight) => (f.reversed ? first(f.road) : last(f.road));
-  // at a staircase's end, a deck's height there, else the ground's
   const endHeight = (p: Point) => {
     for (const r of atPoint.get(pointKey(p)) ?? []) {
       const i = r.line.findIndex((q) => pointKey(q) === pointKey(p));
@@ -114,7 +113,6 @@ export function setStaircaseDecks(roads: Road[], heightAt: (e: number, n: number
         }
       }
     }
-    // each flight telling its count and the way it climbs, all the same way along the staircase
     const telling = flights.every(
       ({ road: r }) => offStructures(r) && (r.stepCount ?? 0) > 0 && r.incline !== undefined,
     );

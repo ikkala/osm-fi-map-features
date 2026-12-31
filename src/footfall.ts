@@ -66,7 +66,7 @@ const ALLOWED = new Set(["yes", "designated", "permissive"]);
 /** Businesses draw people from this far (m), and homes' doors send them this far */
 const BUSINESS_REACH_M = 200;
 const DOOR_REACH_M = 120;
-/** How much a business draws by its category; others 0.7 */
+/** How much a business draws by its category */
 const BUSINESS_WEIGHTS: Record<string, number> = { shop: 1, amenity: 1.5, office: 0.5 };
 /** A door draws this much of a business */
 const DOOR_WEIGHT = 0.15;
@@ -191,7 +191,6 @@ function besideSidewalks(road: Road, sidewalks: SegmentGrid): boolean {
   return samples > 0 && beside / samples >= SEPARATE_SIDEWALK_SHARE;
 }
 
-/** The draw of the businesses and doors around a point */
 function drawField(buildings: Building[]): (p: Point) => number {
   const sources: { point: Point; weight: number; reach: number }[] = [];
   for (const building of buildings) {

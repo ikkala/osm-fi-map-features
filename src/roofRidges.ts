@@ -245,7 +245,6 @@ export function ridgeRoofs(buildings: Building[], ridges: Point[][]): number {
       const index = rings.findIndex((ring) => pointInRing(at, ring.map(({ point }) => point)));
       const halves = index >= 0 ? split(rings[index], ridge) : undefined;
       if (halves) {
-        // a slope split again is two new ones
         slopes = [...slopes.filter((slope) => slope.ring !== rings[index]), ...halves];
         rings = [...rings.slice(0, index), ...halves.map((slope) => slope.ring), ...rings.slice(index + 1)];
       }

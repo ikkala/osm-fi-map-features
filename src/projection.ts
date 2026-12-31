@@ -17,7 +17,6 @@ export function isValidGeoPoint(point: GeoPoint): boolean {
   return Number.isFinite(latitude) && Number.isFinite(longitude) && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180;
 }
 
-/** The points inside the box */
 export function inGeoBox<T extends GeoPoint>(points: T[], box: GeoBox): T[] {
   return points.filter(
     (p) => p.latitude >= box.south && p.latitude <= box.north && p.longitude >= box.west && p.longitude <= box.east,

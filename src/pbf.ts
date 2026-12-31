@@ -202,7 +202,6 @@ function readHeader(data: Uint8Array): string | undefined {
   return timestamp;
 }
 
-/** Reads an OSM PBF file whole into memory. */
 export function readOsmPbf(file: Uint8Array): OsmData {
   const nodeIds = new Column();
   const lat = new Column();

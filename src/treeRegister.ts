@@ -56,7 +56,6 @@ export interface RegisterTree {
   genus?: string;
   /** Meters around the trunk at chest height, when measured */
   trunk?: number;
-  /** It forks into several stems by the ground */
   manyStemmed?: true;
   /** Meters across the crown, when measured (laserTrees.ts) */
   crown?: number;
@@ -109,7 +108,6 @@ export function parseTreeRegister(response: unknown): RegisterTree[] {
   return result;
 }
 
-/** Whether two boxes overlap */
 export function overlaps(a: GeoBox, b: GeoBox): boolean {
   return a.south <= b.north && b.south <= a.north && a.west <= b.east && b.west <= a.east;
 }

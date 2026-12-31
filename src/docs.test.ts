@@ -1,7 +1,6 @@
 // The README says nothing that goes stale as the code changes (CLAUDE.md, "Docs"): no count of the code's own things
 // ("the five modules"), no constant's value beside its name, and no constant or setting named that the code does not
-// have (one renamed or gone). It names the constant, or says it in words that stay true when it is tuned. Each line of
-// ALLOWED lets one finding pass, with why.
+// have (one renamed or gone). It names the constant, or says it in words that stay true when it is tuned.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";

@@ -4,7 +4,6 @@ import { ringArea, ringCentroid, type Point, type Ring } from "./geometry.ts";
 import { shapeOf, unionQuery, type GeoBox, type OverpassResponse } from "./osm.ts";
 import { latLonMeters, type GeoPoint } from "./projection.ts";
 
-/** Bicycle parking: at a point, or an area with its outline */
 export interface BicycleParking {
   /** OSM element, e.g. "n123" */
   osm: string;

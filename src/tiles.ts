@@ -59,7 +59,6 @@ export function tileName(tile: TileKey): string {
   return `${tile.x}_${tile.y}`;
 }
 
-/** The rectangle around the tiles */
 export function tilesRect(tiles: TileKey[], size: number): Rect {
   return {
     minX: Math.min(...tiles.map((key) => key.x)) * size,

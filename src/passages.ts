@@ -77,8 +77,7 @@ const RAIL_HALL_HEIGHT_M = 6;
 
 /**
  * Opens the walls of the buildings a railway runs into (depots, halls) where the track crosses them, and makes a
- * lower one RAIL_HALL_HEIGHT_M tall: OSM seldom maps their doors, and a hall of one storey is taken as 3 m. Returns
- * how many buildings were opened.
+ * lower one RAIL_HALL_HEIGHT_M tall: OSM seldom maps their doors. Returns how many buildings were opened.
  */
 export function openRailHalls(buildings: Building[], rails: Rail[]): number {
   const before = new Map(buildings.map((b) => [b, b.passages?.length ?? 0]));
@@ -254,7 +253,6 @@ function joinNearRooms(rooms: PassageRoom[]): void {
     return [a[0] + de * k, a[1] + dn * k];
   }
 
-  // a corner halfway to the nearest other room within NEAR_ROOMS_M, unless it is in one
   function toward(p: Point, r: number): Point {
     let nearest: Point | undefined;
     let distance = NEAR_ROOMS_M;
@@ -357,7 +355,6 @@ function setRoomWalls(rooms: PassageRoom[]): void {
   });
 }
 
-/** A piece of wall CORNER_LAP_M longer at both its ends */
 function lapped([a, b]: [Point, Point]): [Point, Point] {
   const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
   const [de, dn] = [((b[0] - a[0]) / length) * CORNER_LAP_M, ((b[1] - a[1]) / length) * CORNER_LAP_M];
@@ -538,7 +535,6 @@ function openAlong(ring: Ring, i: number, at: number, half: number): { from: Poi
   const back = Math.min(at, half / first.length);
   const ahead = Math.min(1 - at, half / first.length);
   const stretches = [{ from: along(i, at - back), to: along(i, at + ahead) }];
-  // backwards through the edges before
   let left = half - back * first.length;
   for (let j = i; left > 1e-6 && j > i - count + 1 && turn(j) < STRAIGHT_ON; j--) {
     const previous = edge(j - 1);
@@ -546,7 +542,6 @@ function openAlong(ring: Ring, i: number, at: number, half: number): { from: Poi
     stretches.push({ from: along(j - 1, 1 - k), to: along(j - 1, 1) });
     left -= k * previous.length;
   }
-  // and forwards through the edges after
   left = half - ahead * first.length;
   for (let j = i + 1; left > 1e-6 && j < i + count && turn(j) < STRAIGHT_ON; j++) {
     const next = edge(j);

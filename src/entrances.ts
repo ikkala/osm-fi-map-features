@@ -146,7 +146,6 @@ function farthestOnRing(ring: Ring, from: Point, dir: Point): Point | undefined 
   return best === undefined ? undefined : [from[0] + dir[0] * best, from[1] + dir[1] * best];
 }
 
-/** The point on the rings' edges nearest to p */
 function nearestOnRings(rings: Ring[], p: Point): Point | undefined {
   let best: Point | undefined;
   let bestDistance = Infinity;

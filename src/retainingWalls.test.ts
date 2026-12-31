@@ -46,7 +46,6 @@ test("a retaining wall's step eases in toward its free ends, not where another w
 });
 
 test("a retaining wall's stretch with no step leaves the ground beside it as it is, though the stretch on has one", () => {
-  // the step ends at e = 20
   const ending = (e: number, n: number) => (e < 20 ? blurred(e, n) : 82);
   const ground = stepAtWalls(ending, groundSteps([wall("w1", [[0, 0], [40, 0]])], ending));
   assert.equal(round(ground(10, -2)), 80);
@@ -72,7 +71,6 @@ test("on the high side, the ground is taken up to the highest top of the stretch
 });
 
 test("a retaining wall with a bank going on up past it, not flattening within reach, leaves the ground as it is", () => {
-  // the ground climbs 0.5 m a meter north of the wall for 20 m
   const bank = (_e: number, n: number) => (n <= -2 ? 80 : 81 + Math.min(n, 20) / 2);
   const ground = stepAtWalls(bank, groundSteps([wall("w1", [[0, 0], [40, 0]])], bank));
   assert.deepEqual([-1, 1, 3].map((n) => round(ground(20, n))), [-1, 1, 3].map((n) => round(bank(20, n))));

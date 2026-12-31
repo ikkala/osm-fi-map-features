@@ -10,8 +10,8 @@ rides, power lines and ski tracks), and ground areas from
 
 - the ground heights of the [National Land Survey of Finland](https://www.maanmittauslaitos.fi/en)'s
   (Maanmittauslaitos, MML) 2 m elevation model, for tile heights, bridge decks and where buildings stand, roof
-  colours from its orthophoto and roofs from its laser scanning (needs a free API key from
-  https://omatili.maanmittauslaitos.fi)
+  colours and the ground outside the mapped areas from its orthophoto, and roofs and the register trees' sizes from
+  its laser scanning (needs a free API key from https://omatili.maanmittauslaitos.fi)
 - storeys, facades, frames, uses and completion years from the Finnish building register, which the Finnish
   Environment Institute (Syke) publishes for the whole country in
   [Ryhti](https://ryhti.syke.fi/palvelut/palvelut-tiedon-hyodyntajille/)
@@ -36,13 +36,11 @@ import { fileCache, MapBuilder } from "osm-fi-map-features";
 
 const builder = new MapBuilder({
   origin: { latitude: 61.4981, longitude: 23.7610 },
-  // south, west, north, east: every tile touching this box is part of the map; or a list of boxes, overlapping or not,
-  // for a map of another shape: every tile touching one of them
+  // every tile touching this box is part of the map; or a list of boxes, for a map of another shape
   area: { south: 61.488, west: 23.725, north: 61.512, east: 23.795 },
   tileSizeM: 250,
   // optional: fetch the sources in pieces of up to this many tiles a side (see below)
   // fetchPieceTiles: 20,
-  // the sources' responses are kept here, one file each
   cache: fileCache(".cache"),
   mmlApiKey: process.env.MML_API_KEY,
   // optional: the tree registers to use, of those whose area the map reaches into (TREE_REGISTERS by default)
@@ -50,7 +48,7 @@ const builder = new MapBuilder({
   // and the 3D building parts to take roof heights from (ROOF_TOP_SOURCES by default)
   // roofTops: [TAMPERE_ROOF_TOPS],
   // and a correction of the elevation model's heights where the ground has changed since it was scanned (a building
-  // site's heap levelled): everything that takes heights from the model takes the corrected ones
+  // site's heap levelled)
   // groundCorrection: await readLevelledGround(createReadStream("ground.osm"), origin),
   // and tunnels' floors known at points, from plans or surveys (the way's surface, m in N2000)
   // tunnelFloors: await readTunnelFloors(createReadStream("tunnels.json")),
@@ -61,10 +59,7 @@ const builder = new MapBuilder({
 });
 const info = await builder.info(); // tiles, OSM timestamp, attributions
 for (const key of info.tiles) {
-  const tile = await builder.tile(key); // roads, rails, buildings, areas, trees, lamps, crossings, signals, gates, barriers, playEquipment, bridgeDecks,
-  // kerbs, seamarks, landmarks, piers, dams, rides, powerLines, pistes, moorings, boatStorages, bicycleParkings, pitches, streetFurniture, waterways, heights,
-  // groundSteps (the ground read from heights and groundSteps by tileGroundAt)
-
+  const tile = await builder.tile(key); // the features (MapFeatures) and the ground, its heights read by tileGroundAt
 }
 ```
 
@@ -74,8 +69,7 @@ Coordinates are meters east (first) and north (second) of the origin, kept in a 
 building belongs whole to the tile its centroid is in, a tree to the tile of its trunk, a lamp to the tile of
 its foot and a piece of playground equipment, a bicycle parking, a piece of street furniture, a landmark or a pitch's box to the tile of its middle; landmarks drawn as lines
 (piers, moorings, boat storages, dams, rides' courses, power lines, pistes) are cut at tile edges. The types are in
-`src/osm.ts` (`MapFeatures`, `Building`, ...), `src/landmarks.ts`, `src/seamarks.ts`, `src/rides.ts`, `src/pitches.ts`, `src/streetFurniture.ts` and
-`src/tiles.ts` (`Tile`, `Heights`).
+`src/tiles.ts` (`Tile`, `Heights`), `src/osm.ts` (`MapFeatures`, `Building`, ...) and the modules they name.
 
 `mapSheet` (of a `toTm35fin` point), `fetchLaserSheet` and `readLaz` give a map sheet's laser points.
 
@@ -84,12 +78,13 @@ its foot and a piece of playground equipment, a bicycle parking, a piece of stre
 Each source's responses are cached apart from the others in a `SourceCache` (`get` and `put` of text by key),
 and the map is only combined from them when it is built. `fileCache(dir)` keeps a file per key and
 `memoryCache()` keeps them in memory; anything else (e.g. object storage) is a `SourceCache` of your own.
-`refresh: true` fetches everything again. The keys name the source and a hash of the request:
+`refresh: true` fetches everything again. The keys name the source and a hash of the request, or the square or map
+sheet the file is of:
 `overpass-*.json`, `mml-elevation-*.asc`, `ryhti-buildings-*.json` (a page each), `tampere-trees-*.json` (a tree
 register's `name`), `tampere-roof-tops-*.json` (a layer of 3D building parts by its `name`), and
-`mml-roof-colours-<e>_<n>.json` (the colours from the orthophoto by outline, a file per square of the photo),
-`mml-laser-roofs-<sheet>.json` (the roofs from the laser scanning by outline, a file per map sheet) and
-`mml-laser-canopy-<sheet>.json` (for trees); neither the images nor the point clouds are kept. `parseAsciiGrid` reads
+`mml-roof-colours-<e>_<n>.json` (the colours from the orthophoto by outline),
+`mml-ground-<e>_<n>.json` (the ground from it), `mml-laser-roofs-<sheet>.json` (the roofs from the laser scanning by
+outline) and `mml-laser-canopy-<sheet>.json` (for trees); neither the images nor the point clouds are kept. `parseAsciiGrid` reads
 a cached elevation response and `sampleElevation` a height from it.
 
 `edits` (`readOsmEdits` or `parseOsmEdits` of OSM XML files) shows edits of the OSM data in the map before they are
@@ -98,13 +93,13 @@ uploaded (`src/edits.ts`). Once uploaded, the edits are in the fetched data anyw
 The sources are asked for a box around all the map's tiles, unless `fetchPieceTiles` is given: then in pieces of the
 map that many tiles a side, so that no request grows with the map; the map comes out as from one request.
 
-The Overpass server is `https://overpass-api.de/api/interpreter` unless `overpassUrl` is given; mind its
+The Overpass server is the public one (`DEFAULT_OVERPASS_URL`) unless `overpassUrl` is given; mind its
 [usage policy](https://wiki.openstreetmap.org/wiki/Overpass_API#Public_Overpass_API_instances). With `osmData`
 (`readOsmPbf` of an `.osm.pbf` extract, its multipolygons complete, as `osmium extract -s smart` cuts them) the
 queries are answered from it instead, as Overpass would (`src/pbf.ts`, `src/localOverpass.ts`).
 
-The first tile asked for builds the whole area and the rest come from memory (`src/builder.ts`). The API is a tile
-at a time so that this can change without changing its users.
+The first call, `info()` too, builds the whole area and the rest come from memory (`src/builder.ts`). The API is a
+tile at a time so that this can change without changing its users.
 
 `part` builds only some of the tiles, much faster, to try a change on a few of them, from the same requests as the
 whole map (so the cached responses serve) and the features within `marginM` of them. `info().tiles` still lists the
@@ -127,22 +122,20 @@ Where to look:
   (an outline split into the measured parts' heights), `src/ortho.ts` (roof
   colours), `src/windows.ts`, `src/entrances.ts` and `src/businesses.ts` (the businesses in a building and where
   each shows), `src/raisedPassages.ts` (passages on a bridge's deck).
-- The ground, one model in layers each stage asks for: `src/ground.ts`; under bridges `src/bareGround.ts`,
-  over underpasses `src/underpasses.ts`, outside areas `src/openGround.ts`.
+- The ground, one model in layers each stage asks for: `src/ground.ts`, over the elevation model `src/elevation.ts`,
+  corrected by `src/levelledGround.ts`; under bridges `src/bareGround.ts`, over underpasses `src/underpasses.ts`; what
+  it is outside areas `src/openGround.ts`, read from a tile by `growingCells` (`src/cells.ts`).
   Where the elevation model's 2 m grid smooths a step: `src/retainingWalls.ts`, `src/flights.ts` (steps up an edge)
   and `src/buildingSteps.ts` (a building cut into a slope).
-- A way's vertical profile in the tiles (`profile`: what its surface lies on, its heights the field it names), and
-  whether the map builds it as a bridge or in a tunnel where the stages differ from OSM (`isBridge`, `inTunnel`):
-  `src/profile.ts`.
-- Ways' users and dimensions (widths, clearances, the decks', lids' and roofs' thickness and reach, grades), which
-  the modules building around them share: `src/ways.ts`, exported as data in `WAY_DIMENSIONS`; beside parked cars `src/parkedWidths.ts`.
+- What a way's surface lies on (`profileOf`), and whether the map builds it as a bridge or in a tunnel where that
+  differs from OSM (`isBridge`, `inTunnel`): `src/profile.ts`.
+- Ways' users and dimensions: `src/ways.ts`, exported as data in `WAY_DIMENSIONS`; beside parked cars `src/parkedWidths.ts`.
 - Tunnels: `src/tunnels.ts` (the tunnels' points and portals, rooms, ramps at the portals), `src/floors.ts` (the
-  floors, a linear program for each group of tunnels that touch, solved by `src/lp.ts` with [HiGHS](https://highs.dev),
-  and floors known at points: `tunnelFloors`) and `src/cuts.ts` (a shallow tunnel the model has as an open cut, under a
-  lid).
+  floors, solved by `src/lp.ts` with [HiGHS](https://highs.dev)), `src/tunnelFloors.ts` (floors known at points) and
+  `src/cuts.ts` (a shallow tunnel the model has as an open cut, under a lid).
 - Bridges: `src/bridges.ts` (decks of spans and boardwalks, and steps telling a deck's height), `src/decks.ts`
   (bridge outlines as decks), `src/deckIndex.ts` (the decks' heights, and what is under or on one),
-  `src/underbridges.ts` (ways under), `src/stairs.ts` (landings), `src/pierDecks.ts` (piers').
+  `src/underbridges.ts` (ways under), `src/stairs.ts` (staircases), `src/pierDecks.ts` (piers').
 - Railways and tramways: `src/trackbeds.ts`; platforms `src/platforms.ts`; pitches and level paved areas
   `src/pitches.ts`.
 - Trees `src/forests.ts`, `src/treeRegister.ts`, `src/laserTrees.ts`, street lamps `src/lamps.ts` (and along lit ways `src/litLamps.ts`), crossings, traffic signals and
@@ -187,15 +180,8 @@ point is in, and `districtKindOf` the kind a city's districts are mapped as.
 Some constants could only be measured from one city's open data, Tampere's. They are kept together in
 `FINNISH_DEFAULTS_MEASURED_IN_TAMPERE` (`src/measuredDefaults.ts`, exported) and used on purpose for every Finnish
 city, until there is data of another city's own to measure them from. Each field's meaning and what it was measured
-from are in the module:
-
-- `footfallModels` and `vehiclesByRoadKind`, from the city's pedestrian, cycling and motor traffic counts
-- `stairSpacingM`, from the staircases mapped in OSM
-- `officeLevels`, from the city's own building register
-- `pitchedRoofsBefore` and `flatRoofRiseM`, from the city's 3D building parts (`src/roofTops.ts`)
-- `chimneyHeight` and `chimneyMaterial`, from the city's chimneys
-- `oldStoreys`, from the city's building register and 3D building parts: `npm run measure-storeys -- <cache dir>
-  [<year> ...]` (`scripts/measureStoreys.ts`, `src/storeyHeights.ts`) measures it from a map's cached sources
+from are in the module. `npm run measure-storeys -- <cache dir> [<year> ...]` (`scripts/measureStoreys.ts`,
+`src/storeyHeights.ts`) measures `oldStoreys` from a map's cached sources.
 
 ## Licences
 

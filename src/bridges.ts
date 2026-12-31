@@ -212,7 +212,6 @@ export function setBridgeDecks<T extends BridgeLine>(
     extend(true);
     extend(false);
 
-    // the span's points in order, and each one's distance along it
     const points: { p: Point; owner: T; index: number }[] = [];
     for (const { bridge, reversed } of span) {
       const indices = bridge.line.map((_, i) => i);

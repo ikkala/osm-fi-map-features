@@ -95,7 +95,6 @@ export function parseDistricts(elements: OsmElement[], origin: GeoPoint): { dist
   return { districts, warnings };
 }
 
-/** The districts in the box, from Overpass or the cache */
 export async function fetchDistricts(box: GeoBox, origin: GeoPoint, options: FetchOptions): Promise<{ districts: District[]; warnings: string[]; cached: boolean }> {
   const { response, cached } = await fetchOverpass(districtsQuery(box), options);
   return { ...parseDistricts(response.elements, origin), cached };

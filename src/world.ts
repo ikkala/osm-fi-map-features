@@ -159,10 +159,6 @@ export interface Tunnelled {
   ground: Ground;
 }
 
-/**
- * The tunnels' rooms and floors, those in cuts under lids first (the ways over them become bridges), and their
- * portals into basements; the floors deep enough under the bridges' decks as those will be set
- */
 /** The tunnels' rooms, those in cuts with lids (the ways over them bridges), and those at the ground under buildings */
 export interface Covered {
   ground: Ground;
@@ -184,7 +180,6 @@ export function coverStage(world: OsmWorld, stepped: SteppedGround, logger: Logg
   return { ground };
 }
 
-/** The bridges with their decks set */
 export interface Spanned {
   ground: Ground;
 }
@@ -402,7 +397,6 @@ export async function openGroundStage(
   }
 }
 
-/** The buildings' windows */
 export interface Windowed {
   windowed: number;
 }

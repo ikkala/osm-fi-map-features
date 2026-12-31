@@ -2,8 +2,7 @@
 // Fitted to the laser scanning's points (laserScanning.ts) over an outline near its box, the ridge along the box or
 // across it: the points out to the eaves count, where the lower slopes are, and the ridge may lie a little off the
 // box's middle line, as an outline drawn on an aerial photograph lies a little off the roof. For each offset of the
-// ridge and each place of the knee, z = top - slope * min(d, knee) - lowerSlope * max(d - knee, 0) with d the
-// distance from the ridge is fitted by least squares, the far points left out a few rounds over, and so a gabled roof
+// ridge and each place of the knee the two slopes are fitted (fitProfile), and so a gabled roof
 // on the same points; the best is the one the points lie nearest, each counted at most MISS_CAP_M, so that a
 // chimney's or a tree's do not outweigh the lower slopes' few. It is a gambrel roof (isGambrel) where its slopes bend
 // as one's do and its lower slopes' points, on both sides, lie much nearer it than a gabled roof: dormers on them

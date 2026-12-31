@@ -210,12 +210,10 @@ export function lowerUnderBridges<T extends Way>(
         continue;
       }
       const underside = deck.deck - DECK_THICKNESS_M;
-      // where the deck leaves the room OSM tells (raised for it, leastDecks), the way stays on the ground
       const told = line.way.clearance ?? deck.room;
       if (told !== undefined && underside - ground >= told - 1e-6) {
         continue;
       }
-      // the floor the room needs, no deeper than MAX_DEPTH_M
       const floor = Math.max(underside - line.room, ground - MAX_DEPTH_M);
       const id = nodeId(w, i);
       if (ground - floor > MIN_DEPTH_M && floor < (needs.get(id)?.floor ?? Infinity)) {
@@ -395,7 +393,6 @@ export function lowerUnderBridges<T extends Way>(
       }
     }
   }
-  // each way split at its cuts
   const added: T[] = [];
   for (const [w, samples] of kept) {
     const { way, along, length, ds, pointOf } = lines[w];

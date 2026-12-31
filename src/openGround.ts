@@ -23,11 +23,9 @@ const COARSER = 2;
 /** The photo is fetched in squares of this side; the most a request may have */
 const SQUARE_M = 2000;
 const SQUARE_CELLS = SQUARE_M / CELL_M;
-/** Followed by the square, "<e>_<n>.json" */
 const CACHE_PREFIX = "mml-ground-";
 /** Bump when what a photo's cell tells changes */
 const CACHE_VERSION = 1;
-/** Squares fetched at once */
 const FETCHES_AT_ONCE = 4;
 
 /** What a cell of the photo tells */
@@ -74,7 +72,7 @@ export function groundOf(raster: Raster): Uint8Array {
 /** The photo's cells over the squares fetched: what the one at a TM35FIN point tells */
 export type Telling = (e: number, n: number) => number;
 
-/** The photo's squares touching the boxes (TM35FIN), from the cache or fetched, FETCHES_AT_ONCE at a time */
+/** The photo's squares touching the boxes (TM35FIN), from the cache or fetched */
 export async function fetchGround(
   boxes: Rect[],
   options: CacheOptions & { apiKey: string; log?: (message: string) => void },

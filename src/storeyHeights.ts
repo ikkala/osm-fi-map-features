@@ -136,7 +136,6 @@ export function storeySamples(buildings: Building[], register: RegisterPoint[], 
       const points: RegisterPoint[] = [];
       return { b, box: bounds(b.polygon.outer), points, top: -Infinity };
     });
-  // the buildings by the cells of a grid their boxes reach into
   const cells = new RectGrid<(typeof whole)[number]>(CELL_M);
   for (const w of whole) {
     cells.add(w.box, w);

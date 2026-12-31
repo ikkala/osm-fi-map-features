@@ -230,7 +230,7 @@ export function mergeGrids(box: TmBox, cellSize: number, parts: ElevationGrid[])
   return { west: box.minE, south: box.minN, cellSize, cols, rows, values, noData: undefined };
 }
 
-/** One WCS request's worth (at most 10 km a side), cached by box */
+/** One WCS request's worth, cached by box */
 async function fetchPiece(snapped: TmBox, options: ElevationFetchOptions): Promise<{ grid: ElevationGrid; cached: boolean }> {
   const query = new URLSearchParams({
     service: "WCS",

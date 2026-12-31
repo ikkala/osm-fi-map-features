@@ -39,7 +39,6 @@ export function setPierDecks(roads: Road[], piers: Pier[], heightAt: (e: number,
     if (!whole && lineLength(line) > GANGWAY_M) {
       continue;
     }
-    // a gangway runs straight from the deck to the ground at its other end
     const ends = [line[0], line[line.length - 1]].map((p) => (pier.on(p) ? pier.top : heightAt(...p)));
     const [first, last] = ends;
     if (first === undefined || last === undefined) {

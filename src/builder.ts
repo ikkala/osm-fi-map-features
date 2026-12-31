@@ -452,7 +452,6 @@ function uniques<T>(pieces: T[][]): T[] {
   return [...most].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).flatMap(([, items]) => items);
 }
 
-/** The box around the points */
 function geoBoxOf(points: GeoPoint[]): GeoBox {
   return {
     south: Math.min(...points.map((p) => p.latitude)),

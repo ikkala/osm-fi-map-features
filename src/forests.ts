@@ -86,7 +86,6 @@ class PointGrid {
     pushTo(this.#cells, key, point);
   }
 
-  /** Whether a point lies within distance of the point */
   near(point: Point, distance: number): boolean {
     return this.at(point, distance) !== undefined;
   }

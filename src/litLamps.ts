@@ -42,7 +42,7 @@ function toEdge(from: Point, [dx, dy]: Point, polygon: Polygon): number {
   return nearest;
 }
 
-/** Puts lamps along the lit ways where OSM has none near, out of the other ways' and the rails' rooms and the water; returns how many */
+/** Puts lamps along the lit ways where OSM has none near; returns how many */
 export function fillLitWays(lamps: StreetLamp[], roads: Road[], rails: Rail[] = [], water: Polygon[] = [], outlines: BridgeOutline[] = []): number {
   const lit = roads.filter((road) => road.lit && !inTunnel(road) && !UNLIT_KINDS.has(road.kind) && road.line.length >= 2);
   if (lit.length === 0) {

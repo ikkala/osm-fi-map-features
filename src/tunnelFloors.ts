@@ -16,7 +16,6 @@ export interface TunnelFloor {
   source: string;
 }
 
-/** The floors of a file's `floors`, each with its tunnel's name, a latitude, a longitude, a floor and a source */
 export function parseTunnelFloors(text: string): TunnelFloor[] {
   const json: unknown = JSON.parse(text);
   return items(field(json, "floors")).map((entry, i) => {
@@ -36,7 +35,6 @@ export function parseTunnelFloors(text: string): TunnelFloor[] {
   });
 }
 
-/** The floors of a file, a text or a stream */
 export async function readTunnelFloors(source: TextSource): Promise<TunnelFloor[]> {
   return parseTunnelFloors(await readText(source));
 }

@@ -21,7 +21,6 @@ const CELLS = SHEET_M / CELL_M;
 const STEP_M = 0.25;
 const UNSEEN = 255;
 const HIGHEST = 254;
-/** Followed by the sheet, "<sheet>.json" */
 const CACHE_PREFIX = "mml-laser-canopy-";
 /** Bump when the canopy's computation changes, so cached ones are computed again */
 const CACHE_VERSION = 1;

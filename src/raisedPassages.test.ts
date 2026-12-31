@@ -75,7 +75,6 @@ test("rooms meeting at an opening between two parts take the higher ceiling ther
       assert.ok(Math.abs((room.grounds?.[k] ?? 0) - heightAt((l[0] + r[0]) / 2)) < 1e-9);
     }
   }
-  // where the rooms meet, the same ceiling
   const at = (room: (typeof rooms)[number], x: number) => {
     const k = room.sections.findIndex(([l]) => Math.abs(l[0] - x) < 1e-6);
     return (room.grounds?.[k] ?? 0) + room.height;
@@ -104,7 +103,6 @@ test("a room up a slope meets a level one beside its low end at its ceiling ther
   passagesUpSlopes([building], heightAt);
   const [way, walk] = building.passageRooms ?? [];
   assert.ok(way.grounds && walk.grounds === undefined);
-  // the walk's room rises to the way's ceiling beside it, not to the way's highest
   const ceiling = (walk.ground ?? 84) + walk.height;
   assert.ok(ceiling > 87.5 && ceiling < 88, `the walk's ceiling at ${ceiling}`);
   // the way's ceiling stays 3 m over its ground at its west end

@@ -3,7 +3,6 @@
 
 export type TextSource = string | Uint8Array | AsyncIterable<string | Uint8Array>;
 
-/** The whole text of the source, its bytes read as UTF-8 */
 export async function readText(source: TextSource): Promise<string> {
   if (typeof source === "string") {
     return source;

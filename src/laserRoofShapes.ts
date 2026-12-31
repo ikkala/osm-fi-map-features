@@ -105,7 +105,6 @@ function trimmedFit<F extends object>(points: RoofPoint[], fit: (kept: RoofPoint
 /** Fits z = top - slope * d(u, v) to the points, leaving out the far ones; undefined with too few left */
 function fitDown(points: RoofPoint[], d: (u: number, v: number) => number): { top: number; slope: number; miss: number } | undefined {
   const fit = (kept: RoofPoint[]) => {
-    // least squares of z = top - slope * d
     let [n, sd, sz, sdd, sdz] = [0, 0, 0, 0, 0];
     for (const [u, v, z] of kept) {
       const x = d(u, v);
@@ -235,7 +234,7 @@ export function chooseRoofShape(fits: readonly RoofFit[], gambrel?: GambrelFit, 
 
 /** Roofs at least this big (m²) take the shape the laser scanning tells */
 export const MIN_SHAPED_AREA_M2 = 40;
-/** A gambrel roof's rise is at most this share of its building's height, other roofs' at most half */
+/** A gambrel roof's rise is at most this share of its building's height */
 const MAX_GAMBREL_SHARE = 0.7;
 
 export interface LaserShapeMatch {

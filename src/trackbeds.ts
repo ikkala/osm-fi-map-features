@@ -53,7 +53,6 @@ export function setTrackBeds(
     }
   }
   const meets = (p: Point) => (used.get(key(p)) ?? 0) > 1;
-  // lines ending on a deck or tunnel floor end at its height
   const decks = new Map<string, number>();
   for (const rail of rails) {
     const heights = rail.deck ?? rail.floor;
@@ -200,7 +199,6 @@ function setChainBed(
   }
   const along = distancesAlong(line);
   const length = along[along.length - 1];
-  // the ground every SAMPLE_M along the line
   const samples: { d: number; h: number }[] = [];
   const steps = Math.max(1, Math.ceil(length / SAMPLE_M));
   for (let k = 0; k <= steps; k++) {
@@ -287,7 +285,6 @@ function round(heights: number[], along: number[], ceiling: number[]): boolean {
       if (excess === 0) {
         continue;
       }
-      // the ends stay where they are
       const [wb, wa] = [i - 1 > 0 ? before : 0, i + 1 < last ? after : 0];
       const norm = wb * wb + 1 + wa * wa;
       heights[i - 1] += (excess * wb) / norm;

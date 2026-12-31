@@ -42,7 +42,6 @@ export function pointFeatures(response: unknown): { properties: unknown; longitu
   });
 }
 
-/** A caught error's message */
 export function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }

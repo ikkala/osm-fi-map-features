@@ -15,7 +15,6 @@ export const BUILDING_REGISTER_ATTRIBUTION = "Building register © Finnish Envir
 const ITEMS_URL = "https://paikkatiedot.ymparisto.fi/geoserver/ryhti_building/ogc/features/v1/collections/avoimet_rakennukset/items";
 /** Features asked for a page; the server gives up to this many */
 const PAGE_SIZE = 10000;
-/** Pages to follow at most */
 const MAX_PAGES = 10;
 
 /**
@@ -140,7 +139,6 @@ export async function fetchBuildingRegister(box: GeoBox, options: CacheOptions):
   return { buildings: inGeoBox(buildings, box), cached };
 }
 
-/** The link to a page's next page, if there is one */
 function nextPage(page: unknown): string | undefined {
   for (const link of items(field(page, "links"))) {
     if (field(link, "rel") === "next") {
@@ -299,7 +297,6 @@ export function applyRegister(buildings: Building[], register: RegisterBuilding[
   return result;
 }
 
-/** The outlines at each point of theirs */
 function outlinesByPoint(outlines: Building[]): Map<string, Building[]> {
   const byPoint = new Map<string, Building[]>();
   for (const b of outlines) {

@@ -641,7 +641,7 @@ const STRUCTURES = new Set(["chimney", "ventilation_shaft", "storage_tank", "sil
 const LATTICES = new Set(["lattice", "guyed_lattice"]);
 /**
  * Guessed height of an untagged structure (man_made=*, else building=*) or church: perWidth times its base's
- * longest side, at most max meters. Fitted to tagged heights in OSM, a chimney's measured in Tampere.
+ * longest side, at most max meters. Fitted to tagged heights in OSM.
  */
 const HEIGHTS_BY_TYPE = new Map<string, { perWidth: number; max: number }>([
   ["chimney", FINNISH_DEFAULTS_MEASURED_IN_TAMPERE.chimneyHeight],
@@ -1000,7 +1000,6 @@ export interface ParseResult {
   through: Set<Road>;
 }
 
-/** A way's surface=*; steps tagged only with what they are made of (material=*) are of that */
 function surfaceOf(tags: Record<string, string>): { surface?: string } {
   const surface = tags.surface ?? (tags.highway === "steps" ? tags.material : undefined);
   return surface ? { surface } : {};
@@ -1026,17 +1025,13 @@ export function parseOsm(elements: OsmElement[], origin: GeoPoint): ParseResult 
   const pitches: PitchOutline[] = [];
   const floodlit: Polygon[] = [];
   const passages: Passage[] = [];
-  // tunnels and covered ways (arcades too) that may be passages through buildings tagged otherwise
   const maybePassages: { road: Road; passage: Passage; arcade: boolean }[] = [];
-  // the building passages tagged so, for those that stop short of their building's wall (passagesOnToWalls)
   const tagged: { road: Road; passage: Passage }[] = [];
   const covered: Road[] = [];
   const levels = new Map<Road | Rail, number[]>();
-  // the roads through buildings: building passages, and tunnels and covered ways found to be
   const through = new Set<Road>();
   // ways indoors, kept where they come out of a tunnel's end (the stairs up out of an underpass)
   const indoors: Road[] = [];
-  // roof lines along roofs' ridges (roofRidges.ts)
   const ridges: Point[][] = [];
 
   for (const element of elements) {
@@ -1315,7 +1310,6 @@ function forVehicles(highway: string | undefined): boolean {
 
 const PARKING_OFF_THE_GROUND = new Set(["underground", "multi-storey", "rooftop"]);
 
-/** A car park in the open: amenity=parking not under the ground, in a parking garage or on a roof */
 function openParking(tags: Tags): boolean {
   const layer = number(tags.layer);
   return (
@@ -1334,7 +1328,6 @@ function flowingWater(tags: Tags): boolean {
   return tags.waterway === "riverbank" || FLOWING_WATERS.has(tags.water ?? "") || FLOWING_WATERS.has(tags.waterway ?? "");
 }
 
-/** What grows in an area: trees in woods, shrubs in scrub */
 function areaCover(tags: Tags): Area["cover"] {
   if (tags.natural === "wood" || tags.landuse === "forest") {
     return "trees";
@@ -1342,7 +1335,6 @@ function areaCover(tags: Tags): Area["cover"] {
   return tags.natural === "scrub" ? "shrubs" : undefined;
 }
 
-/** Woods of conifers or of broadleaved trees alone; none for mixed or untagged woods, or other areas */
 function woodsLeafType(tags: Tags): Area["leafType"] {
   const leafType = tags.leaf_type;
   return areaCover(tags) === "trees" && (leafType === "needleleaved" || leafType === "broadleaved") ? leafType : undefined;
@@ -1603,7 +1595,6 @@ function optionalAddress(tags: Tags): { address?: Address } {
   return street && number ? { address: { street, number } } : {};
 }
 
-/** A building's wall material: building:material or material, guessed for an untagged chimney */
 function wallMaterial(tags: Tags, chimney: boolean): { material?: string; materialEstimated?: boolean } {
   const tagged = tags["building:material"] ?? tags.material;
   if (tagged) {
@@ -1770,7 +1761,6 @@ function bridgeLooks(tags: Tags): { bridgeStructure?: string; bridgeColour?: str
   return { ...(structure && { bridgeStructure: structure }), ...(tags.colour && { bridgeColour: tags.colour }), ...(tags.bridge === "boardwalk" && !tunnel && { boardwalk: true }) };
 }
 
-/** The room OSM tells over a way under a structure (maxheight:physical=*, else maxheight=*) and under a bridge's deck (min_height=*), in meters */
 function clearances(tags: Tags): { clearance?: number; roomUnder?: number } {
   const clearance = meters(tags["maxheight:physical"]) ?? meters(tags.maxheight);
   const roomUnder = layering(tags).bridge ? meters(tags.min_height) : undefined;
@@ -1859,7 +1849,7 @@ function lanesOf(tags: Tags): { lanes?: number } {
   return lanes !== undefined && Number.isInteger(lanes) && lanes > 0 ? { lanes } : {};
 }
 
-/** On which side of a one-way road's other lanes the one designated to buses is (bus:lanes=*, else psv:lanes=*, from the left) */
+/** bus:lanes=*, else psv:lanes=*, from the left */
 function busLaneOf(tags: Tags): { busLane?: "left" | "right" } {
   const lanes = (tags["bus:lanes"] ?? tags["psv:lanes"])?.split("|").map((lane) => lane.trim() === "designated");
   if (!lanes || oneway(tags).oneway === undefined || lanes[0] === lanes[lanes.length - 1]) {
@@ -1868,7 +1858,6 @@ function busLaneOf(tags: Tags): { busLane?: "left" | "right" } {
   return { busLane: lanes[0] ? "left" : "right" };
 }
 
-/** A road's maxheight=* in meters, when OSM tells one */
 function maxHeight(tags: Tags): { maxHeight?: number } {
   const height = meters(tags.maxheight);
   return height === undefined ? {} : { maxHeight: height };
@@ -1902,7 +1891,6 @@ function parkingSide(tags: Tags, side: "left" | "right"): ParkingSide | undefine
   return { kind: beside ? "street_side" : "lane", orientation: older };
 }
 
-/** A road's parked cars on each side, from parking:*=* */
 function parkingOf(tags: Tags): { parking?: { left?: ParkingSide; right?: ParkingSide } } {
   const left = parkingSide(tags, "left");
   const right = parkingSide(tags, "right");
@@ -1967,7 +1955,6 @@ export function shapeOf(element: OsmElement, toPoint: (at: LatLon) => Point): { 
   return points.length < 2 ? undefined : { osm: `w${element.id}`, points, closed: isClosed(element.geometry) && points.length >= 3 };
 }
 
-/** Whether a way's geometry closes back on its start */
 export function isClosed(geometry: LatLon[]): boolean {
   return geometry.length >= 4 && sameLatLon(geometry[0], geometry[geometry.length - 1]);
 }

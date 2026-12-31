@@ -87,7 +87,6 @@ export function pitchBoxes(outlines: PitchOutline[], areas: Area[], buildings: B
     }
   }
   const pitches: Pitch[] = [];
-  // a floodlit outline lights a pitch within FLOODLIT_REACH_M of it
   const lights = floodlit.map((polygon) => ({ polygon, box: grownRect(bounds(polygon.outer), FLOODLIT_REACH_M) }));
   const lit = (point: Point) => lights.some(({ polygon, box }) => inRect(point, box) && (pointInPolygon(point, polygon) || distanceToRing(point, polygon.outer) <= FLOODLIT_REACH_M));
   for (const { osm, sports, surface, indoor, floodlit: tagged, polygon } of outlines) {
