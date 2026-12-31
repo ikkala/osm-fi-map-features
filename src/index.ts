@@ -66,6 +66,7 @@ export {
   type PowerLine,
 } from "./landmarks.ts";
 export { fetchLaserSheet, LASER_ATTRIBUTION, mapSheet, readLaz } from "./laserScanning.ts";
+export { growingCells, type OpenGround } from "./cells.ts";
 export { ORTHO_ATTRIBUTION } from "./ortho.ts";
 export { readOsmPbf, type OsmData } from "./pbf.ts";
 export { answerLocally } from "./localOverpass.ts";

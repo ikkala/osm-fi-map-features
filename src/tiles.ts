@@ -20,6 +20,7 @@ import {
   type TrafficSignal,
   type Tree,
 } from "./osm.ts";
+import type { OpenGround } from "./cells.ts";
 import type { Waterway } from "./waterways.ts";
 
 export interface TileKey {
@@ -47,6 +48,8 @@ export interface Tile extends TileKey, MapFeatures {
    * wall's top, a building's outside): read the ground by tileGroundAt
    */
   groundSteps?: Point[][];
+  /** What the ground outside every area is, where the orthophoto was there to tell (openGround.ts) */
+  openGround?: OpenGround;
 }
 
 /** Areas are simplified to this many meters before cutting. */

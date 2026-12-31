@@ -1,12 +1,16 @@
 // A tile seen from afar: a coarse ground cover picture, coarse heights and every building as a box, a vessel's marked.
-import { boxCentre, orientedBox, triangulate, type Point, type Ring } from "./geometry.ts";
+import { fillPolygon, fillSegment, growingCells } from "./cells.ts";
+import { boxCentre, orientedBox, type Point, type Ring } from "./geometry.ts";
 import type { AreaKind, Building } from "./osm.ts";
 import { tileRect, type Heights, type Tile } from "./tiles.ts";
 import { inTunnel } from "./profile.ts";
 import { RAIL_WIDTH_M } from "./ways.ts";
 
-/** What a cell of the cover shows, by its index (see FarTile.cover); new classes go at the end, so the indices stay. */
-export const FAR_CLASSES = ["ground", "grass", "forest", "sand", "rock", "pitch", "paved", "water", "road", "path", "rail", "field"] as const;
+/**
+ * What a cell of the cover shows, by its index (see FarTile.cover); new classes go at the end, so the indices stay.
+ * Outside every area it is "growing" or "hard" where the tile tells (openGround), else "ground".
+ */
+export const FAR_CLASSES = ["ground", "grass", "forest", "sand", "rock", "pitch", "paved", "water", "road", "path", "rail", "field", "growing", "hard"] as const;
 export type FarClass = (typeof FAR_CLASSES)[number];
 
 /** A building as the box around its outline, with a side along one of its edges. */
@@ -101,17 +105,22 @@ function cover(tile: Tile, tileSize: number, size: number): { size: number; cell
   // cell coordinates: x east from the west edge, y south from the north edge
   const toCell = ([e, n]: Point): Point => [(e - rect.minX) * scale, (rect.maxY - n) * scale];
 
+  if (tile.openGround) {
+    const growing = growingCells(tile.openGround);
+    const { size: open } = tile.openGround;
+    const [growingClass, hardClass] = [classIndex("growing"), classIndex("hard")];
+    for (let i = 0; i < cells.length; i++) {
+      const row = Math.floor(((size - 0.5 - Math.floor(i / size)) * open) / size);
+      cells[i] = growing[row * open + Math.floor((((i % size) + 0.5) * open) / size)] ? growingClass : hardClass;
+    }
+  }
   for (const kind of AREA_ORDER) {
     const value = classIndex(AREA_CLASS[kind]);
     for (const area of tile.areas) {
       if (area.kind !== kind) {
         continue;
       }
-      const points = [area.polygon.outer, ...area.polygon.holes].flat().map(toCell);
-      const triangles = triangulate(area.polygon);
-      for (let i = 0; i + 2 < triangles.length; i += 3) {
-        fillTriangle(cells, size, value, points[triangles[i]], points[triangles[i + 1]], points[triangles[i + 2]]);
-      }
+      fillPolygon(cells, size, value, area.polygon, toCell);
     }
   }
   const line = (value: number, points: Point[], widthM: number) => {
@@ -137,51 +146,6 @@ function cover(tile: Tile, tileSize: number, size: number): { size: number; cell
     text += value.toString(36);
   }
   return { size, cells: text };
-}
-
-/** Sets the cells whose centre is in the triangle. */
-function fillTriangle(cells: Uint8Array, size: number, value: number, a: Point, b: Point, c: Point): void {
-  const area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-  if (Math.abs(area) < 1e-12) {
-    return;
-  }
-  const x0 = Math.max(0, Math.floor(Math.min(a[0], b[0], c[0])));
-  const x1 = Math.min(size - 1, Math.ceil(Math.max(a[0], b[0], c[0])));
-  const y0 = Math.max(0, Math.floor(Math.min(a[1], b[1], c[1])));
-  const y1 = Math.min(size - 1, Math.ceil(Math.max(a[1], b[1], c[1])));
-  for (let y = y0; y <= y1; y++) {
-    const py = y + 0.5;
-    for (let x = x0; x <= x1; x++) {
-      const px = x + 0.5;
-      const w0 = (b[0] - px) * (c[1] - py) - (b[1] - py) * (c[0] - px);
-      const w1 = (c[0] - px) * (a[1] - py) - (c[1] - py) * (a[0] - px);
-      const w2 = (a[0] - px) * (b[1] - py) - (a[1] - py) * (b[0] - px);
-      if ((w0 >= 0 && w1 >= 0 && w2 >= 0) || (w0 <= 0 && w1 <= 0 && w2 <= 0)) {
-        cells[y * size + x] = value;
-      }
-    }
-  }
-}
-
-/** Sets the cells whose centre is within half of the segment. */
-function fillSegment(cells: Uint8Array, size: number, value: number, a: Point, b: Point, half: number): void {
-  const x0 = Math.max(0, Math.floor(Math.min(a[0], b[0]) - half));
-  const x1 = Math.min(size - 1, Math.ceil(Math.max(a[0], b[0]) + half));
-  const y0 = Math.max(0, Math.floor(Math.min(a[1], b[1]) - half));
-  const y1 = Math.min(size - 1, Math.ceil(Math.max(a[1], b[1]) + half));
-  const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
-  const lengthSq = dx * dx + dy * dy;
-  for (let y = y0; y <= y1; y++) {
-    const py = y + 0.5;
-    for (let x = x0; x <= x1; x++) {
-      const px = x + 0.5;
-      const t = lengthSq > 0 ? Math.min(1, Math.max(0, ((px - a[0]) * dx + (py - a[1]) * dy) / lengthSq)) : 0;
-      const [ex, ey] = [a[0] + dx * t - px, a[1] + dy * t - py];
-      if (ex * ex + ey * ey <= half * half) {
-        cells[y * size + x] = value;
-      }
-    }
-  }
 }
 
 function boxes(tile: Tile, minArea: number): FarBox[] {
