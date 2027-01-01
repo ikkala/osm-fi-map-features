@@ -32,7 +32,6 @@ export function districtsQuery(box: GeoBox): string {
   return unionQuery(box, 180, selectors);
 }
 
-/** Undefined for an element that is no district */
 export function districtKind(tags: Record<string, string>): string | undefined {
   const kinds: readonly string[] = DISTRICT_KINDS;
   if (tags.boundary === "administrative" && kinds.includes(`admin_level=${tags.admin_level}`)) {

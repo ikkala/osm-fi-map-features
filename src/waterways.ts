@@ -244,7 +244,6 @@ export function insideTest(polygon: Polygon): (point: Point) => boolean {
     outer(p) && !holes.at(p).some(({ box, inside }) => inRect(p, box) && inside(p));
 }
 
-/** Undefined off the elevation model */
 function surfaceOf(water: Water, heightAt: (e: number, n: number) => number | undefined): { median: number; spread: number } | undefined {
   const { box } = water;
   const step = Math.max(STEP_M, Math.sqrt(Math.abs(ringArea(water.area.polygon.outer)) / MAX_LEVEL_SAMPLES));

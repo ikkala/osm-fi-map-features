@@ -675,7 +675,6 @@ function raiseApproach<T extends BridgeLine>(lines: T[], a: Approach<T>, height:
   lines.push({ ...a.line, line: a.atStart ? ramp : [...ramp].reverse(), deck: a.atStart ? deck : [...deck].reverse() });
 }
 
-/** Undefined past the line's end */
 export function pointAlong(points: Point[], d: number): Point | undefined {
   let left = d;
   for (let i = 1; i < points.length; i++) {

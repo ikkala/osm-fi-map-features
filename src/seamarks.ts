@@ -172,7 +172,6 @@ export function lightPhases(character: string | undefined, group?: number, perio
   return [];
 }
 
-/** Undefined when the sequence cannot be read */
 function sequencePhases(sequence: string, period: number | undefined): number[] | undefined {
   const phases: number[] = [];
   let lit = true;

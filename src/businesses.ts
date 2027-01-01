@@ -12,13 +12,12 @@ const AMENITIES = [
 ];
 const TOURISM = ["hotel", "hostel", "guest_house", "motel", "apartment", "museum", "gallery"];
 const LEISURE = ["fitness_centre", "sports_centre", "bowling_alley", "escape_game", "amusement_arcade", "adult_gaming_centre", "sauna", "dance"];
-/** The first match decides the category; undefined takes any value */
-const CATEGORIES: [BusinessCategory, string[] | undefined][] = [
-  ["shop", undefined],
-  ["office", undefined],
-  ["craft", undefined],
+const CATEGORIES_BY_PRECEDENCE: [BusinessCategory, string[] | "any value"][] = [
+  ["shop", "any value"],
+  ["office", "any value"],
+  ["craft", "any value"],
   ["amenity", AMENITIES],
-  ["healthcare", undefined],
+  ["healthcare", "any value"],
   ["tourism", TOURISM],
   ["leisure", LEISURE],
 ];
@@ -37,7 +36,7 @@ const CORNER_M = 1.5;
 const CELL_M = 50;
 
 export function businessQuery(box: GeoBox): string {
-  const selectors = CATEGORIES.map(([key, values]) => (values ? `nwr["${key}"~"^(${values.join("|")})$"]` : `nwr["${key}"]`));
+  const selectors = CATEGORIES_BY_PRECEDENCE.map(([key, values]) => (values === "any value" ? `nwr["${key}"]` : `nwr["${key}"~"^(${values.join("|")})$"]`));
   return unionQuery(box, 90, selectors, "tags center");
 }
 
@@ -46,7 +45,7 @@ export function parseBusinesses(elements: OverpassResponse["elements"], origin: 
   const result: Business[] = [];
   for (const element of elements) {
     const tags = element.tags ?? {};
-    const category = CATEGORIES.find(([key, values]) => tags[key] !== undefined && tags[key] !== "no" && (!values || values.includes(tags[key])));
+    const category = CATEGORIES_BY_PRECEDENCE.find(([key, values]) => tags[key] !== undefined && tags[key] !== "no" && (values === "any value" || values.includes(tags[key])));
     const at = element.type === "node" ? (element.lat !== undefined && element.lon !== undefined ? { lat: element.lat, lon: element.lon } : undefined) : element.center;
     if (!category || !at) {
       continue;

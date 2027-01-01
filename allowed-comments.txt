@@ -93,7 +93,6 @@ src/bridges.ts
   From the bridge's end to where the ground stops rising steeply
   The ground there
   How far along a line its nearest point to p is, `at` the distances of the line's points by their index
-  Undefined past the line's end
 
 src/browser.test.ts
   A web page that loads these modules has a stand-in for the imports allowed here alone, and none of them loads there with one more. Put what needs Node in a module these do not import (as openGround.ts, apart from cells.ts).
@@ -191,7 +190,6 @@ src/businesses.test.ts
   nearest to the wall against b, then to the yard's
 
 src/businesses.ts
-  The first match decides the category; undefined takes any value
   A business deeper inside, as in a large building, has no front
   Of a level=* value such as "-1", "0;1" or "1-2"
   Run after entrances are assigned. OSM has most businesses as points without their own door, so their fronts are guessed
@@ -280,7 +278,6 @@ src/districts.ts
   Outer rings counter-clockwise, holes clockwise
   The area-weighted centroid of its largest ring, or its label node when it has one inside it
   m²
-  Undefined for an element that is no district
   From the answer to districtsQuery, in meters around `origin`
   The smallest that has the point in it, of any kind without `kind`
   The kind the city's districts are mapped as: of those with at least `least` districts, the one whose districts have the most of the points in them, the earlier in DISTRICT_KINDS on a tie
@@ -1236,7 +1233,6 @@ src/seamarks.ts
   From seamark:light:*, or from the numbered lights seamark:light:<n>:*
   where one of the lights is lit all round, there are no sectors
   Light.phases. A sequence such as "0.2+(0.8)+0.2+(2.8)" (lit seconds, dark ones in brackets) wins; else the character (F, Fl, LFl, Q, VQ, UQ, IQ, IVQ, IUQ, Iso, Oc, Mo, with "Al." and a group in brackets allowed) with its group and its period in seconds.
-  Undefined when the sequence cannot be read
   a sequence starting dark goes round to start lit
 
 src/stairs.test.ts
@@ -1481,7 +1477,6 @@ src/waterways.ts
   The way it flows there, a unit vector
   Lines in tunnels, and dry ones, join waterways but have no water of their own
   polygonTest, fast for a lake of many islands too
-  Undefined off the elevation model
   The non-increasing sequence nearest to `values` in absolute differences: runs that would rise are pooled at their median, so a few high points (a dam's crest, a bank) do not lift the water.
   No line starts higher than the lines flowing into it end, through tunnels too
   one within the square may still be nearer than one found at its corner
