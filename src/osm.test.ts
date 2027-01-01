@@ -89,6 +89,30 @@ test("parseOsm leaves out buildings and parts wholly under the ground", () => {
   assert.deepEqual(features.areas.map((a) => [a.osm, a.kind]), [["w6", "sand"]]);
 });
 
+test("parseOsm takes ground of rubber as paved, in its colour: a playground's and an area's of nothing else told", () => {
+  const surfaced = (id: number, tags: Record<string, string>) => ({ type: "way" as const, id, tags, geometry: square(id * 30, 0, 20) });
+  const { features } = parseWorld(
+    [
+      surfaced(1, { leisure: "playground", surface: "rubber", colour: "#aa4433" }),
+      surfaced(2, { area: "yes", surface: "tartan" }),
+      surfaced(3, { surface: "rubber" }),
+      surfaced(4, { area: "yes", surface: "asphalt", colour: "red" }),
+      surfaced(5, { leisure: "pitch", area: "yes", surface: "tartan", colour: "red" }),
+      surfaced(6, { leisure: "playground", surface: "sand", colour: "yellow" }),
+    ],
+    origin,
+  );
+  assert.deepEqual(
+    features.areas.map(({ osm, kind, surface, colour }) => [osm, kind, surface, colour]),
+    [
+      ["w1", "paved", "rubber", "#aa4433"],
+      ["w2", "paved", "tartan", undefined],
+      ["w5", "pitch", "tartan", undefined],
+      ["w6", "sand", "sand", undefined],
+    ],
+  );
+});
+
 test("parseOsm reads a road's maxheight in meters, not a walkway's", () => {
   const { features } = parseWorld(
     [

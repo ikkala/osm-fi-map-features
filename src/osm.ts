@@ -334,6 +334,7 @@ export interface Area {
   slope?: { ends: [Point, Point]; tops: [number, number] };
   /** surface=* (artificial_turf, sand, asphalt, paving_stones, ...), when OSM tells */
   surface?: string;
+  colour?: string;
   /** Water that flows: a river, canal or stream mapped as an area, not a lake or pond */
   flowing?: boolean;
   /** A car park in the open: amenity=parking on the ground, not under it, in a parking garage or on a roof */
@@ -566,6 +567,8 @@ const AREA_RULES: [key: string, values: Record<string, AreaKind>][] = [
   ["landuse", { grass: "grass", meadow: "grass", village_green: "grass", flowerbed: "grass", allotments: "grass", cemetery: "grass", orchard: "grass" }],
   ["landuse", { farmland: "field" }],
 ];
+
+export const RUBBER_SURFACES: ReadonlySet<string | undefined> = new Set(["rubber", "tartan"]);
 
 /** By highway=* value; a way of any other value is no road */
 const DEFAULT_ROAD_WIDTHS_M: Record<string, number> = {
@@ -1207,7 +1210,8 @@ function addPolygonFeature(features: MapFeatures, bridgeOutlines: BridgeOutline[
     }
     return;
   }
-  const tagged = areaKind(tags);
+  const rubber = rubberGround(tags);
+  const tagged = rubber ? "paved" : areaKind(tags);
   // a river's bed that is dry most of the time is its stones
   const kind = tagged === "water" && flowingWater(tags) && tags.intermittent === "yes" ? "rock" : tagged;
   if (kind) {
@@ -1215,6 +1219,7 @@ function addPolygonFeature(features: MapFeatures, bridgeOutlines: BridgeOutline[
       cover: areaCover(tags),
       leafType: woodsLeafType(tags),
       surface: tags.surface,
+      colour: rubber && tags.colour,
       flowing: kind === "water" && flowingWater(tags),
       parking: kind === "paved" && openParking(tags),
       carriageway: kind === "paved" && forVehicles(tags["area:highway"]),
@@ -1222,9 +1227,9 @@ function addPolygonFeature(features: MapFeatures, bridgeOutlines: BridgeOutline[
   }
 }
 
-function addArea(features: MapFeatures, osm: string, kind: AreaKind, polygon: Polygon, extra: { [K in "cover" | "leafType" | "surface" | "flowing" | "parking" | "carriageway"]?: Area[K] | undefined } = {}): void {
-  const { cover, leafType, surface, flowing, parking, carriageway } = extra;
-  const details = truthy({ cover, leafType, surface, flowing, parking, carriageway });
+function addArea(features: MapFeatures, osm: string, kind: AreaKind, polygon: Polygon, extra: { [K in "cover" | "leafType" | "surface" | "colour" | "flowing" | "parking" | "carriageway"]?: Area[K] | false | undefined } = {}): void {
+  const { cover, leafType, surface, colour, flowing, parking, carriageway } = extra;
+  const details = truthy({ cover, leafType, surface, colour, flowing, parking, carriageway });
   const last = features.areas[features.areas.length - 1];
   if (last && last.polygon === polygon && last.kind === kind) {
     Object.assign(last, details);
@@ -1421,6 +1426,10 @@ export function areaKind(tags: Tags): AreaKind | undefined {
     }
   }
   return undefined;
+}
+
+function rubberGround(tags: Tags): boolean {
+  return RUBBER_SURFACES.has(tags.surface) && (tags.leisure === "playground" || (tags.area === "yes" && areaKind(tags) === undefined));
 }
 
 function building(osm: string, tags: Tags, kind: string, part: boolean, polygon: Polygon): Building {

@@ -1,6 +1,6 @@
 // A pitch, a parking lot or a square is really level where the elevation model has it level but for a little: it gets
 // one height. One on a slope (a ski jump's, a sloping square) keeps the model's ground.
-import { bounds, type Area, type AreaKind, type Building } from "./osm.ts";
+import { bounds, RUBBER_SURFACES, type Area, type AreaKind, type Building } from "./osm.ts";
 import { boxCentre, distanceToRing, grownRect, inRect, orientedBox, pointInPolygon, RectGrid, ringArea, ringCentroid, type Point, type Polygon } from "./geometry.ts";
 import { groundInside } from "./platforms.ts";
 import { itemAt } from "./sequences.ts";
@@ -43,7 +43,8 @@ const FLOODLIT_REACH_M = 60;
 export function setLevelTops(areas: Area[], heightAt: (e: number, n: number) => number | undefined): number {
   let count = 0;
   for (const area of areas) {
-    if (!LEVEL_KINDS.has(area.kind)) {
+    const rubberFollowingGround = area.kind === "paved" && RUBBER_SURFACES.has(area.surface);
+    if (!LEVEL_KINDS.has(area.kind) || rubberFollowingGround) {
       continue;
     }
     const heights = groundInside(area.polygon, heightAt);
