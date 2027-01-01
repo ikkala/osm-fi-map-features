@@ -216,7 +216,11 @@ npm install
 npm test          # unit tests, Node's test runner on the .ts sources
 npm run typecheck
 npm run build     # dist/
+npm run mutants   # mutation tests of the lines changed since origin/main, or: -- src/a.ts src/b.ts:10-40
 ```
+
+The mutation tests ([Stryker](https://stryker-mutator.io), installed in `stryker/` at the first run) break the code on
+purpose, one place at a time, and list the breaks no test noticed (`scripts/mutants/`).
 
 Node runs the `.ts` sources directly by stripping the types, so only erasable TypeScript syntax is used; the
 build is only for installing it as a dependency, since Node does not strip types under `node_modules`.

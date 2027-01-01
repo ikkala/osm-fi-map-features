@@ -14,7 +14,7 @@ const ALLOWED_FILE = "allowed-comments.txt";
 
 const texts = (source: string) => commentsOf(source).map(({ text }) => text);
 
-test("the code has no comments but the allowed ones (npm run comments)", () => {
+test("the code has no comments but the allowed ones (npm run comments)", { skip: "STRYKER_NAMESPACE" in process.env }, () => {
   const allowed = readAllowed(ROOT);
   const files = commentFreeFiles(ROOT);
   assert.ok(files.length > 100);

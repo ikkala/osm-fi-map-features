@@ -22,6 +22,7 @@
     "test": "node --test \"src/**/*.test.ts\" \"scripts/**/*.test.ts\"",
     "typecheck": "tsc",
     "comments": "node scripts/checkComments.ts",
+    "mutants": "node scripts/mutants/runMutants.ts",
     "measure-storeys": "node scripts/measureStoreys.ts"
   },
   "dependencies": {
