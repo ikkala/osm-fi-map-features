@@ -100,30 +100,31 @@ export function bareUnderBridges(ways: readonly Way[], outlines: readonly Bridge
     }
     let nearest: Span | undefined;
     let distance = Infinity;
-    let inside = false;
+    let inOwnGap = false;
+    let inOutline = false;
     const candidates = new Set<Span>();
     for (const i of near({ minX: e, minY: n, maxX: e, maxY: n })) {
       const own = spans[i];
       if (own) {
         candidates.add(own);
-        inside ||= inSpan(own, p);
+        inOwnGap ||= inSpan(own, p);
         continue;
       }
       const deck = itemAt(decks, i - spans.length);
       if (pointInPolygon(p, deck.polygon)) {
-        inside = true;
+        inOutline = true;
         deck.spans.forEach((span) => candidates.add(span));
       }
     }
     for (const span of candidates) {
       const { t, off } = across(span, p);
-      const d = t >= 0 && t <= span.length ? Math.abs(off) : Math.hypot(e - span.a[0], n - span.a[1]);
+      const d = Math.hypot(off, t - Math.min(Math.max(t, 0), span.length));
       if (d < distance) {
         nearest = span;
         distance = d;
       }
     }
-    if (!inside || !nearest) {
+    if (!(inOwnGap || inOutline) || !nearest) {
       return h;
     }
     const tunnelTop = Math.max(-Infinity, ...nearTunnels({ minX: e, minY: n, maxX: e, maxY: n }).flatMap((i) => {
@@ -142,6 +143,9 @@ export function bareUnderBridges(ways: readonly Way[], outlines: readonly Bridge
         off = Math.abs(at.off);
       }
     }
+    if (!inOwnGap && !along && landsAt(nearest, across(nearest, p).t)) {
+      return h;
+    }
     const [lookE, lookN] = along ? [along.ue, along.un] : [-nearest.un, nearest.ue];
     const side = (sign: number) => {
       for (let d = LOOK_STEP_M; d <= MAX_LOOK_M; d += LOOK_STEP_M) {
@@ -159,6 +163,10 @@ export function bareUnderBridges(ways: readonly Way[], outlines: readonly Bridge
     }
     return bare(right.height + ((left.height - right.height) * right.d) / (left.d + right.d));
   };
+}
+
+function landsAt({ gapFrom, gapTo, length }: Span, t: number): boolean {
+  return (gapFrom > 0 && t < gapFrom) || (gapTo < length && t > gapTo);
 }
 
 /** A tunnel's floor is taken to be as high as the highest portal of its network: it is no higher */

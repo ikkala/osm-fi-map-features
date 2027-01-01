@@ -67,3 +67,16 @@ test("at a span's ends, where the bridge lands on the ground, the model's ground
   const joined = bareUnderBridges([road("w1", [[-10, 0], [0, 0]]), road("w2", [[0, 0], [10, 0]])], [], model);
   assert.ok(Math.abs(defined(joined(0.5, 0)) - 10) < 0.01);
 });
+
+test("the model's ground stays at a span's ends under a bridge's outline too, but for a way passing under there", () => {
+  const outline = { osm: "w9", polygon: { outer: [[-11, -12], [11, -12], [11, 12], [-11, 12]] satisfies [number, number][], holes: [] } };
+  const hump = byNorthing((n) => (Math.abs(n) < 12 ? 14 : 10));
+  const bridge = road("w1", [[-10, 0], [10, 0]]);
+  const ground = bareUnderBridges([bridge], [outline], hump);
+  for (const e of [-10.5, -9.5, 9.5, 10.5]) {
+    assert.deepEqual([ground(e, 0), ground(e, 8)], [14, 14], `${e}`);
+  }
+  assert.deepEqual([ground(-7, 0), ground(7, 8)], [10, 10]);
+  const passing = road("w2", [[9, -30], [9, 30]], { layer: 0, bridge: false });
+  assert.equal(bareUnderBridges([bridge, passing], [outline], hump)(9, 0), 10);
+});
