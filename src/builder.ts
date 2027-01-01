@@ -368,9 +368,9 @@ export class MapBuilder {
     pitchStage(world, logger);
     const registered = await registerStage(world, sources, logger);
     attributions.push(...registered.attributions);
-    attributions.push(...(await roofColourStage(world, sources, registered, logger)));
-    const windowed = buildingLookStage(world, registered, logger);
-    const fairways = await detailStage(world, sources, windowed, logger);
+    attributions.push(...(await roofColourStage({ world, sources, after: registered, logger })));
+    const windowed = buildingLookStage({ world, after: registered, logger });
+    const fairways = await detailStage({ world, sources, after: windowed, logger });
     let buildingGround: BuildingGround | undefined;
     if (shaped) {
       pierStage(world, shaped.tunnelled, logger);
@@ -381,7 +381,7 @@ export class MapBuilder {
     // TODO: buildings with entrances on several levels, or steps at the door, stand at the wrong one.
     footfallStage(world, logger);
     attributions.push(...(await treeStage(world, sources, treeSources, logger)));
-    streetStage(world, buildingGround?.ground.at("buildings"), shaped?.decked, builtRect, logger);
+    streetStage({ world, heightAt: buildingGround?.ground.at("buildings"), after: shaped?.decked, within: builtRect, logger });
     const waterRoutes = waterRouteStage(world, fairways, keys, size, logger);
     const water = buildingGround ? await waterStage(world, sources, buildingGround, logger) : undefined;
 
