@@ -1,5 +1,6 @@
 import { parseOverpassResponse, type OverpassResponse } from "./osm.ts";
 import { indexOf, type OsmData } from "./pbf.ts";
+import { itemAt, present } from "./sequences.ts";
 
 type ElementType = "node" | "way" | "relation";
 
@@ -31,9 +32,10 @@ export function parseLocalQuery(query: string): LocalQuery {
     throw new Error(`the OSM data read from a file cannot answer this query (${why}): ${query.slice(0, 200)}`);
   };
   const header = /^\[out:json\](?:\[timeout:\d+\])?\[bbox:([-\d.]+),([-\d.]+),([-\d.]+),([-\d.]+)\];\s*/.exec(query) ?? fail("no [bbox]");
-  const box = header.slice(1, 5).map((n) => Math.round(Number(n) * UNITS));
+  const side = (group: number) => Math.round(Number(header[group]) * UNITS);
   const outMatch = /\bout\s*([a-z ]*?)\s*;\s*$/.exec(query) ?? fail("no out");
-  const out = OUTS[outMatch[1]] ?? fail(`out ${outMatch[1]}`);
+  const [, outStatement = ""] = outMatch;
+  const out = OUTS[outStatement] ?? fail(`out ${outStatement}`);
   const body = query.slice(header[0].length, outMatch.index).trim();
   const statements = (body.startsWith("(") && body.endsWith(");") ? body.slice(1, -2) : body)
     .split(";")
@@ -44,10 +46,10 @@ export function parseLocalQuery(query: string): LocalQuery {
     const filters: Filter[] = [];
     FILTER.lastIndex = typeMatch[0].length;
     while (FILTER.lastIndex < statement.length) {
-      const m = FILTER.exec(statement) ?? fail(`statement ${statement}`);
-      const key = unescape(m[1] ?? m[2]);
-      const text = m[4] ?? m[5];
-      filters.push(m[3] === undefined ? { key } : { key, value: m[3] === "=" ? unescape(text) : new RegExp(unescape(text)) });
+      const [, quotedKey, plainKey = "", operator, quotedText, plainText = ""] = FILTER.exec(statement) ?? fail(`statement ${statement}`);
+      const key = unescape(quotedKey ?? plainKey);
+      const text = unescape(quotedText ?? plainText);
+      filters.push(operator === undefined ? { key } : { key, value: operator === "=" ? text : new RegExp(text) });
     }
     if (filters.length === 0) {
       fail(`statement ${statement} without tags`);
@@ -56,7 +58,7 @@ export function parseLocalQuery(query: string): LocalQuery {
     const types: ElementType[] = type === "nwr" ? ["node", "way", "relation"] : type === "node" ? ["node"] : type === "way" ? ["way"] : ["relation"];
     return { types, filters };
   });
-  return { box: [box[0], box[1], box[2], box[3]], selectors, out };
+  return { box: [side(1), side(2), side(3), side(4)], selectors, out };
 }
 
 function unescape(text: string): string {
@@ -114,10 +116,12 @@ function nodesBox(nodes: OsmData["nodes"], indices: Iterable<number>): Box {
   let [south, west, north, east] = [2 ** 31 - 1, 2 ** 31 - 1, -(2 ** 31), -(2 ** 31)];
   for (const i of indices) {
     if (i >= 0) {
-      south = Math.min(south, nodes.lat[i]);
-      north = Math.max(north, nodes.lat[i]);
-      west = Math.min(west, nodes.lon[i]);
-      east = Math.max(east, nodes.lon[i]);
+      const lat = present(nodes.lat[i]);
+      const lon = present(nodes.lon[i]);
+      south = Math.min(south, lat);
+      north = Math.max(north, lat);
+      west = Math.min(west, lon);
+      east = Math.max(east, lon);
     }
   }
   return [south, west, north, east];
@@ -147,12 +151,13 @@ function wayBoxes(data: OsmData): Int32Array {
 export function answerLocally(data: OsmData, query: string): OverpassResponse {
   const { box, selectors, out } = parseLocalQuery(query);
   const { nodes, ways, relations } = data;
-  const point = (i: number) => ({ lat: nodes.lat[i] / UNITS, lon: nodes.lon[i] / UNITS });
+  const point = (i: number) => ({ lat: present(nodes.lat[i]) / UNITS, lon: present(nodes.lon[i]) / UNITS });
+  const nodeInBox = (i: number) => inBox(box, present(nodes.lat[i]), present(nodes.lon[i]));
 
   const boxes = wayBoxes(data);
   const wayNodes = (w: number) => ways.nodeIndex.subarray(ways.start[w], ways.start[w + 1]);
   const wayMeets = (w: number): boolean => {
-    if (boxes[4 * w] > box[2] || boxes[4 * w + 2] < box[0] || boxes[4 * w + 1] > box[3] || boxes[4 * w + 3] < box[1]) {
+    if (present(boxes[4 * w]) > box[2] || present(boxes[4 * w + 2]) < box[0] || present(boxes[4 * w + 1]) > box[3] || present(boxes[4 * w + 3]) < box[1]) {
       return false;
     }
     let last = -1;
@@ -160,7 +165,7 @@ export function answerLocally(data: OsmData, query: string): OverpassResponse {
       if (i < 0) {
         continue;
       }
-      if (inBox(box, nodes.lat[i], nodes.lon[i]) || (last >= 0 && segmentMeets(box, nodes.lat[last], nodes.lon[last], nodes.lat[i], nodes.lon[i]))) {
+      if (nodeInBox(i) || (last >= 0 && segmentMeets(box, present(nodes.lat[last]), present(nodes.lon[last]), present(nodes.lat[i]), present(nodes.lon[i])))) {
         return true;
       }
       last = i;
@@ -181,7 +186,7 @@ export function answerLocally(data: OsmData, query: string): OverpassResponse {
   };
 
   const elements: unknown[] = [];
-  const nodeHits = [...nodes.tags].filter(([i, tags]) => inBox(box, nodes.lat[i], nodes.lon[i]) && matches(tags, selectors, "node")).map(([i]) => i);
+  const nodeHits = [...nodes.tags].filter(([i, tags]) => nodeInBox(i) && matches(tags, selectors, "node")).map(([i]) => i);
   for (const i of nodeHits.sort((a, b) => a - b)) {
     elements.push({ type: "node", id: nodes.ids[i], ...point(i), tags: nodes.tags.get(i) });
   }
@@ -196,11 +201,11 @@ export function answerLocally(data: OsmData, query: string): OverpassResponse {
     if (!matches(relations.tags[r], selectors, "relation")) {
       continue;
     }
-    const members = relations.members[r].map((member) => ({
+    const members = itemAt(relations.members, r).map((member) => ({
       ...member,
       index: member.type === "node" ? indexOf(nodes.ids, member.ref) : member.type === "way" ? indexOf(ways.ids, member.ref) : -1,
     }));
-    const meets = members.some((m) => m.index >= 0 && (m.type === "node" ? inBox(box, nodes.lat[m.index], nodes.lon[m.index]) : m.type === "way" && wayMeets(m.index)));
+    const meets = members.some((m) => m.index >= 0 && (m.type === "node" ? nodeInBox(m.index) :m.type === "way" && wayMeets(m.index)));
     if (!meets) {
       continue;
     }

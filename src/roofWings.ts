@@ -1,6 +1,7 @@
-import { boxCentre, orientedBox, pointInRing, simplifyRing, type Point, type Ring } from "./geometry.ts";
+import { boxCentre, orientedBox, pointInRing, ringEdges, simplifyRing, type Point, type Ring } from "./geometry.ts";
 import type { Building } from "./osm.ts";
-import { ridgeRoofs } from "./roofRidges.ts";
+import { ridgeRoofs, roofTriangles } from "./roofRidges.ts";
+import { itemAt, pairsOf } from "./sequences.ts";
 
 const SQUARE_TOLERANCE_RAD = (12 * Math.PI) / 180;
 const MERGE_M = 0.3;
@@ -30,8 +31,7 @@ interface Wing {
 function squaredCorners(ring: Ring, toLocal: (p: Point) => Point): Point[] | undefined {
   const local = simplifyRing(ring, MERGE_M / 2).map(toLocal);
   const edges: { axis: Axis; at: number }[] = [];
-  for (let i = 0; i < local.length; i++) {
-    const [a, b] = [local[i], local[(i + 1) % local.length]];
+  for (const [a, b] of ringEdges(local)) {
     const [du, dv] = [b[0] - a[0], b[1] - a[1]];
     if (Math.hypot(du, dv) < MERGE_M) {
       continue;
@@ -49,33 +49,30 @@ function squaredCorners(ring: Ring, toLocal: (p: Point) => Point): Point[] | und
       edges.push({ axis, at });
     }
   }
-  if (edges.length > 1 && edges[0].axis === edges[edges.length - 1].axis) {
-    const last = edges.pop();
-    if (last) {
-      edges[0].at = (edges[0].at + last.at) / 2;
-    }
+  const [first, last] = [edges[0], edges.at(-1)];
+  if (first && last && first !== last && first.axis === last.axis) {
+    edges.pop();
+    first.at = (first.at + last.at) / 2;
   }
   if (edges.length < 6 || edges.length > MAX_CORNERS || edges.length % 2 !== 0) {
     return undefined;
   }
-  return edges.map((edge, i) => {
-    const next = edges[(i + 1) % edges.length];
-    return edge.axis === "u" ? [next.at, edge.at] : [edge.at, next.at];
-  });
+  return ringEdges(edges).map(([edge, next]) => (edge.axis === "u" ? [next.at, edge.at] : [edge.at, next.at]));
 }
 
 function sortedAndMerged(values: number[]): number[] {
   const sorted = [...values].sort((a, b) => a - b);
   const out: number[] = [];
   for (const v of sorted) {
-    if (out.length === 0 || v - out[out.length - 1] > MERGE_M) {
+    const last = out.at(-1);
+    if (last === undefined || v - last > MERGE_M) {
       out.push(v);
     }
   }
   return out;
 }
 
-const nearest = (values: number[], v: number) => values.reduce((best, x, i) => (Math.abs(x - v) < Math.abs(values[best] - v) ? i : best), 0);
+const nearest = (values: number[], v: number) => values.reduce((best, x, i) => (Math.abs(x - v) < Math.abs(itemAt(values, best) - v) ? i : best), 0);
 
 /**
  * Each way an outline of square corners (an L, a T, a U) is cut at its inner corners into rectangles, its wings; none
@@ -94,17 +91,11 @@ export function wingRidges(ring: Ring): WingRidges[] {
   const us = sortedAndMerged(corners.map(([u]) => u));
   const vs = sortedAndMerged(corners.map(([, v]) => v));
   const [nu, nv] = [us.length - 1, vs.length - 1];
-  const inside: boolean[][] = [];
-  for (let i = 0; i < nu; i++) {
-    inside.push([]);
-    for (let j = 0; j < nv; j++) {
-      inside[i].push(pointInRing([(us[i] + us[i + 1]) / 2, (vs[j] + vs[j + 1]) / 2], corners));
-    }
-  }
-  const cell = (i: number, j: number) => i >= 0 && j >= 0 && i < nu && j < nv && inside[i][j];
-  const area = corners.reduce((sum, [u, v], i) => sum + u * corners[(i + 1) % corners.length][1] - corners[(i + 1) % corners.length][0] * v, 0);
+  const inside = pairsOf(us).map(([u0, u1]) => pairsOf(vs).map(([v0, v1]) => pointInRing([(u0 + u1) / 2, (v0 + v1) / 2], corners)));
+  const cell = (i: number, j: number) => inside[i]?.[j] ?? false;
+  const area = ringEdges(corners).reduce((sum, [[u, v], [nextU, nextV]]) => sum + u * nextV - nextU * v, 0);
   const innerCorners = corners.filter((c, i) => {
-    const [a, b] = [corners[(i + corners.length - 1) % corners.length], corners[(i + 1) % corners.length]];
+    const [a, b] = [itemAt(corners, (i + corners.length - 1) % corners.length), itemAt(corners, (i + 1) % corners.length)];
     const cross = (c[0] - a[0]) * (b[1] - c[1]) - (c[1] - a[1]) * (b[0] - c[0]);
     return Math.sign(cross) === -Math.sign(area);
   });
@@ -139,7 +130,7 @@ export function wingRidges(ring: Ring): WingRidges[] {
     }
     seen.add(key);
     const ridges = ridgesOf(wings, corners);
-    const length = (line: Point[]) => Math.hypot(line[1][0] - line[0][0], line[1][1] - line[0][1]);
+    const length = ([a, b]: [Point, Point]) => Math.hypot(b[0] - a[0], b[1] - a[1]);
     if (ridges && ridges.hipped.some((line) => length(line) < MERGE_M)) {
       ridges.hipped = [];
     }
@@ -152,16 +143,15 @@ export function wingRidges(ring: Ring): WingRidges[] {
 
 /** Undefined when the cells between some walls make no rectangle */
 function wingsBetween(nu: number, nv: number, cell: (i: number, j: number) => boolean, walls: Set<string>, us: number[], vs: number[]): Wing[] | undefined {
-  const label: number[][] = Array.from({ length: nu }, () => Array.from({ length: nv }, () => -1));
+  const inWing = new Set<string>();
   const wings: Wing[] = [];
   for (let i = 0; i < nu; i++) {
     for (let j = 0; j < nv; j++) {
-      if (!cell(i, j) || label[i][j] >= 0) {
+      if (!cell(i, j) || inWing.has(`${i},${j}`)) {
         continue;
       }
-      const id = wings.length;
       const stack: [number, number][] = [[i, j]];
-      label[i][j] = id;
+      inWing.add(`${i},${j}`);
       const members: [number, number][] = [];
       while (stack.length > 0) {
         const top = stack.pop();
@@ -177,8 +167,8 @@ function wingsBetween(nu: number, nv: number, cell: (i: number, j: number) => bo
           [a, b - 1, `v${a},${b}`],
         ];
         for (const [x, y, wall] of next) {
-          if (cell(x, y) && label[x][y] < 0 && !walls.has(wall)) {
-            label[x][y] = id;
+          if (cell(x, y) && !inWing.has(`${x},${y}`) && !walls.has(wall)) {
+            inWing.add(`${x},${y}`);
             stack.push([x, y]);
           }
         }
@@ -189,15 +179,14 @@ function wingsBetween(nu: number, nv: number, cell: (i: number, j: number) => bo
       if (!isRectangle) {
         return undefined;
       }
-      wings.push({ u0: us[i0], u1: us[i1 + 1], v0: vs[j0], v1: vs[j1 + 1] });
+      wings.push({ u0: itemAt(us, i0), u1: itemAt(us, i1 + 1), v0: itemAt(vs, j0), v1: itemAt(vs, j1 + 1) });
     }
   }
   return wings;
 }
 
 function onOutline(corners: Point[], axis: Axis, at: number, a: number, b: number): boolean {
-  const covered = corners.flatMap((c, i) => {
-    const d = corners[(i + 1) % corners.length];
+  const covered = ringEdges(corners).flatMap(([c, d]): [number, number][] => {
     const edgeAxis: Axis = Math.abs(c[1] - d[1]) < 1e-6 ? "u" : "v";
     if (edgeAxis !== axis || Math.abs((axis === "u" ? c[1] : c[0]) - at) > MERGE_M) {
       return [];
@@ -212,9 +201,9 @@ function onOutline(corners: Point[], axis: Axis, at: number, a: number, b: numbe
  * The largest wing's ridge runs along its length, each other's from its outer end into the ridge of the wing it joins;
  * undefined when the wings do not join so
  */
-function ridgesOf(wings: Wing[], corners: Point[]): { gabled: Point[][]; hipped: Point[][]; run: number } | undefined {
+function ridgesOf(wings: Wing[], corners: Point[]): { gabled: [Point, Point][]; hipped: [Point, Point][]; run: number } | undefined {
   const size = (w: Wing) => (w.u1 - w.u0) * (w.v1 - w.v0);
-  const main = wings.reduce((best, w) => (size(w) > size(best) ? w : best), wings[0]);
+  const main = wings.reduce((best, w) => (size(w) > size(best) ? w : best));
   const [mu, mv] = [main.u1 - main.u0, main.v1 - main.v0];
   if (Math.max(mu, mv) < MIN_LENGTH_TO_WIDTH * Math.min(mu, mv)) {
     return undefined;
@@ -224,8 +213,8 @@ function ridgesOf(wings: Wing[], corners: Point[]): { gabled: Point[][]; hipped:
   const placed: Wing[] = [main];
   {
     const [from, to] = main.axis === "u" ? [main.u0, main.u1] : [main.v0, main.v1];
-    const ends = [from, to].map((at) => (main.axis === "u" ? onOutline(corners, "v", at, main.v0, main.v1) : onOutline(corners, "u", at, main.u0, main.u1)));
-    if (!ends[0] || !ends[1]) {
+    const endsOnOutline = [from, to].every((at) => (main.axis === "u" ? onOutline(corners, "v", at, main.v0, main.v1) : onOutline(corners, "u", at, main.u0, main.u1)));
+    if (!endsOnOutline) {
       return undefined;
     }
     ridges.set(main, { axis: main.axis, from, to, hipFrom: true, hipTo: true });
@@ -271,13 +260,13 @@ function ridgesOf(wings: Wing[], corners: Point[]): { gabled: Point[][]; hipped:
       return undefined;
     }
   }
-  const gabled: Point[][] = [];
-  const hipped: Point[][] = [];
+  const gabled: [Point, Point][] = [];
+  const hipped: [Point, Point][] = [];
   for (const [w, { axis, from, to, hipFrom, hipTo }] of ridges) {
     const across = axis === "u" ? (w.v0 + w.v1) / 2 : (w.u0 + w.u1) / 2;
     const half = (axis === "u" ? w.v1 - w.v0 : w.u1 - w.u0) / 2;
     const [a, b] = [from + (hipFrom ? Math.sign(to - from) * half : 0), to - (hipTo ? Math.sign(to - from) * half : 0)];
-    const line = (s: number, t: number): Point[] => (axis === "u" ? [[s, across], [t, across]] : [[across, s], [across, t]]);
+    const line = (s: number, t: number): [Point, Point] => (axis === "u" ? [[s, across], [t, across]] : [[across, s], [across, t]]);
     gabled.push(line(from, to));
     hipped.push(line(a, b));
   }
@@ -311,11 +300,9 @@ export function roofShareOf(ring: Ring, ridges: Point[][]): ((p: Point) => numbe
   if (ridgeRoofs([building], ridges) === 0 || !building.roofFaces) {
     return undefined;
   }
-  const { points, triangles } = building.roofFaces;
-  const at = (k: number): [number, number, number] => [points[3 * k], points[3 * k + 1], points[3 * k + 2]];
+  const triangles = roofTriangles(building.roofFaces);
   return ([e, n]) => {
-    for (let t = 0; t < triangles.length; t += 3) {
-      const [a, b, c] = [at(triangles[t]), at(triangles[t + 1]), at(triangles[t + 2])];
+    for (const [a, b, c] of triangles) {
       const det = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
       if (Math.abs(det) < 1e-12) {
         continue;

@@ -2,6 +2,7 @@ import { distanceToSegment, nearestOnSegment, pointInPolygon, ringArea, ringEdge
 import { bounds, unionQuery, type Building, type Business, type BusinessCategory, type BusinessFront, type GeoBox, type OverpassResponse, type Road } from "./osm.ts";
 import { inTunnel } from "./profile.ts";
 import { LocalProjection, type GeoPoint } from "./projection.ts";
+import { pairsOf } from "./sequences.ts";
 import { WALKWAYS } from "./ways.ts";
 
 const AMENITIES = [
@@ -45,17 +46,17 @@ export function parseBusinesses(elements: OverpassResponse["elements"], origin: 
   const result: Business[] = [];
   for (const element of elements) {
     const tags = element.tags ?? {};
-    const category = CATEGORIES_BY_PRECEDENCE.find(([key, values]) => tags[key] !== undefined && tags[key] !== "no" && (values === "any value" || values.includes(tags[key])));
+    const category = CATEGORIES_BY_PRECEDENCE.find(([key, values]) => tags[key] !== undefined && tags[key] !== "no" && (values === "any value" || values.includes(tags[key])))?.[0];
+    const kind = category && tags[category];
     const at = element.type === "node" ? (element.lat !== undefined && element.lon !== undefined ? { lat: element.lat, lon: element.lon } : undefined) : element.center;
-    if (!category || !at) {
+    if (!category || kind === undefined || !at) {
       continue;
     }
-    const [key] = category;
     const level = lowestLevel(tags.level);
     result.push({
       osm: `${element.type[0]}${element.id}`,
-      category: key,
-      kind: tags[key],
+      category,
+      kind,
       ...(tags.name && { name: tags.name }),
       ...(tags.brand && { brand: tags.brand }),
       ...(tags["brand:wikidata"] && { brandWikidata: tags["brand:wikidata"].trim() }),
@@ -214,9 +215,7 @@ function wallFront(business: Business, building: Building, buildings: Cells<Buil
   let facingStreet: { at: Point; toward: number; distance: number } | undefined;
   let facingElsewhere: typeof facingStreet;
   for (const ring of [building.polygon.outer, ...building.polygon.holes]) {
-    for (let i = 0; i < ring.length; i++) {
-      const a = ring[i];
-      const c = ring[(i + 1) % ring.length];
+    for (const [a, c] of ringEdges(ring)) {
       const length = Math.hypot(c[0] - a[0], c[1] - a[1]);
       if (length === 0) {
         continue;
@@ -247,8 +246,8 @@ function wallFront(business: Business, building: Building, buildings: Cells<Buil
 
 function facesStreet(from: Point, out: Point, streets: Cells<Road>): boolean {
   for (const street of streets.near(from, STREET_REACH_M)) {
-    for (let i = 0; i + 1 < street.line.length; i++) {
-      const q = nearestOnSegment(from, street.line[i], street.line[i + 1]);
+    for (const [a, c] of pairsOf(street.line)) {
+      const q = nearestOnSegment(from, a, c);
       const dx = q[0] - from[0];
       const dy = q[1] - from[1];
       if (Math.hypot(dx, dy) <= STREET_REACH_M && dx * out[0] + dy * out[1] > 0) {

@@ -1,9 +1,10 @@
 import { requestKey, type CacheOptions } from "./cache.ts";
 import { partOutlines } from "./buildingParts.ts";
 import { bounds, LEVEL_HEIGHT_M, truthy, type Building, type BuildingUse, type GeoBox } from "./osm.ts";
-import { indexBoxes, inRect, pointInPolygon, pointKey, pushTo, ringArea, type Point } from "./geometry.ts";
+import { indexBoxes, inRect, pointInPolygon, pointKey, pushTo, ringArea, ringEdges, type Point } from "./geometry.ts";
 import { field, items, optionalNumber, optionalString, pointFeatures } from "./json.ts";
 import { inGeoBox } from "./projection.ts";
+import { itemAt } from "./sequences.ts";
 import { allows } from "./startDates.ts";
 import { GENERIC_KINDS } from "./windows.ts";
 
@@ -179,9 +180,9 @@ export function applyRegister(buildings: Building[], register: RegisterBuilding[
   const points = register.map(toPoint);
   const near = indexBoxes(boxes.map(({ box }) => box), bounds(points));
   for (const [i, r] of register.entries()) {
-    const p = points[i];
+    const p = itemAt(points, i);
     let found = false;
-    for (const { b, box } of near({ minX: p[0], minY: p[1], maxX: p[0], maxY: p[1] }).map((index) => boxes[index])) {
+    for (const { b, box } of near({ minX: p[0], minY: p[1], maxX: p[0], maxY: p[1] }).map((index) => itemAt(boxes, index))) {
       if (inRect(p, box) && pointInPolygon(p, b.polygon)) {
         pushTo(inside, b, r);
         found = true;
@@ -332,8 +333,7 @@ function takeAfterAdjoining(outlines: Building[], byPoint: Map<string, Building[
 function longestSharedWall(b: Building, byPoint: Map<string, Building[]>, lends: (other: Building) => boolean): Building | undefined {
   const ring = b.polygon.outer;
   const walls = new Map<Building, number>();
-  for (const [i, p] of ring.entries()) {
-    const q = ring[(i + 1) % ring.length];
+  for (const [p, q] of ringEdges(ring)) {
     const atQ = byPoint.get(pointKey(q)) ?? [];
     for (const other of byPoint.get(pointKey(p)) ?? []) {
       if (other !== b && lends(other) && atQ.includes(other)) {

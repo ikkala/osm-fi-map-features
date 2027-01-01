@@ -5,6 +5,7 @@ import { counterClockwiseFromEastDeg, DAM_WIDTH_M, HARBOUR_REACH_M, landmarkQuer
 import type { Area, MapFeatures, OverpassResponse, Rail, Road } from "./osm.ts";
 import { LocalProjection } from "./projection.ts";
 import { setCourseHeights, withoutCourseWater, type Ride } from "./rides.ts";
+import { firstOf } from "./sequences.ts";
 import { defined } from "./testing.ts";
 import { cutIntoTiles } from "./tiles.ts";
 
@@ -57,8 +58,9 @@ test("seamarks, and masts, flagpoles, stones, fountains, artworks, memorials and
   ];
   const found = parseLandmarks(elements, ORIGIN);
   assert.equal(found.seamarks.length, 1);
-  assert.deepEqual(defined(found.seamarks[0].light).phases, [0.5, 4.5]);
-  near(found.seamarks[0].point, [10, 20]);
+  const seamark = firstOf(found.seamarks);
+  assert.deepEqual(defined(seamark.light).phases, [0.5, 4.5]);
+  near(seamark.point, [10, 20]);
   const byOsm = new Map(found.landmarks.map((l) => [l.osm, l]));
   assert.deepEqual(
     found.landmarks.map((l) => [l.osm, l.kind, l.type]),
@@ -242,7 +244,7 @@ test("boat storages: areas and lines that are not buildings, with their holes, a
     ],
   );
   assert.ok(found.boatStorages.every((b) => !b.outline || ringArea(b.outline) > 0));
-  assert.ok(ringArea(defined(found.boatStorages[2].holes?.[0])) < 0);
+  assert.ok(ringArea(defined(found.boatStorages[2]?.holes?.[0])) < 0);
   assert.deepEqual(found.landmarks, []);
 });
 
@@ -282,7 +284,7 @@ test("power lines, pistes and rides; a ride's course stays a line when closed, o
 });
 
 test("a course runs at its layer's height in its middle, at the ground in a tunnel, and meets the courses it joins at their mean", () => {
-  const course = (osm: string, line: Point[], layer?: number, tunnel?: boolean): Ride => ({ osm, kind: "track", point: line[0], line, ...(layer && { layer }), ...(tunnel && { tunnel }) });
+  const course = (osm: string, line: Point[], layer?: number, tunnel?: boolean): Ride => ({ osm, kind: "track", point: firstOf(line), line, ...(layer && { layer }), ...(tunnel && { tunnel }) });
   const rides = [
     course("a", [[0, 0], [10, 0]]),
     course("b", [[10, 0], [30, 0]], 2),
@@ -291,6 +293,7 @@ test("a course runs at its layer's height in its middle, at the ground in a tunn
   ];
   assert.equal(setCourseHeights(rides), 4);
   const [a, b, c, d] = rides;
+  assert.ok(a && b && c && d);
   assert.deepEqual(a.heights, [1, 1, 6.5]);
   assert.deepEqual(a.line?.[1], [5, 0]);
   assert.deepEqual(b.heights, [6.5, 12, 9]);
@@ -299,7 +302,7 @@ test("a course runs at its layer's height in its middle, at the ground in a tunn
 });
 
 test("courses crossing without meeting run 4 m apart, the one on the higher layer (or else the higher one) over", () => {
-  const course = (osm: string, line: Point[], layer?: number, kind = "track"): Ride => ({ osm, kind, point: line[0], line, ...(layer && { layer }) });
+  const course = (osm: string, line: Point[], layer?: number, kind = "track"): Ride => ({ osm, kind, point: firstOf(line), line, ...(layer && { layer }) });
   // 6 m apart already: only the crossing's point added
   const [a, b] = [course("a", [[0, 0], [20, 0]], 1), course("b", [[5, -10], [5, 10]], 2)];
   setCourseHeights([a, b]);
@@ -319,7 +322,7 @@ test("courses crossing without meeting run 4 m apart, the one on the higher laye
   assert.equal(defined(loop.heights)[crossing], 1);
   const again = defined(loop.line).findLastIndex((p) => p[0] === 10 && p[1] === 0);
   assert.ok(again > crossing);
-  assert.ok(Math.abs(defined(loop.heights)[again] - 5) < 1e-9);
+  assert.ok(Math.abs(defined(loop.heights?.[again]) - 5) < 1e-9);
   // in a tunnel: under the ground, no crossing
   const [f, g] = [course("f", [[0, 0], [20, 0]]), { ...course("g", [[10, -10], [10, 10]], -1), tunnel: true }];
   setCourseHeights([f, g]);
@@ -363,7 +366,7 @@ test("a node's landmark on a road for vehicles or a railway moves to the nearest
     landmarks.map((l) => l.osm),
     ["n1", "n2", "n3", "n4", "n5", "w7", "n8"],
   );
-  const [e, n] = landmarks[0].point;
+  const [e, n] = firstOf(landmarks).point;
   assert.ok(Math.abs(e - 20) < 0.05 && n <= -4.5 && n > -4.6, `moved to ${e}, ${n}`);
   assert.deepEqual(
     landmarks.slice(1).map((l) => l.point),
@@ -391,12 +394,13 @@ test("landmarks into the tiles: points to their tile, lines cut with their heigh
   );
   const tiles = cutIntoTiles({ ...empty, ...found }, [{ x: 0, y: 0 }, { x: 1, y: 0 }], 100);
   const [west, east] = tiles;
+  assert.ok(west && east);
   assert.deepEqual(west.landmarks?.map((l) => l.osm), ["n1"]);
   assert.deepEqual(east.seamarks?.map((s) => s.osm), ["n2"]);
   assert.deepEqual(west.piers?.map((p) => [p.osm, p.outline !== undefined]), [["w3", false], ["w4", true]]);
   assert.deepEqual(east.piers?.map((p) => [p.osm, p.outline !== undefined, p.holes?.length]), [["w3", false, undefined], ["r7", true, 1]]);
   assert.deepEqual(
-    [west, east].map((tile) => tile.moorings?.map((m) => Math.round(m.line[0][0]))),
+    [west, east].map((tile) => tile.moorings?.map((m) => Math.round(firstOf(m.line)[0]))),
     [[90], [100]],
   );
   assert.deepEqual([west, east].map((tile) => tile.boatStorages?.map((b) => b.osm)), [["w9", "w10", "r11"], ["w9", "w10", "r11"]]);
@@ -413,10 +417,10 @@ test("landmarks into the tiles: points to their tile, lines cut with their heigh
     [[[80, 100]], [[100, 120]]],
   );
   const ride = defined(east.rides?.[0]);
-  assert.equal(Math.round(defined(ride.line)[0][0]), 100);
+  assert.equal(Math.round(firstOf(defined(ride.line))[0]), 100);
   assert.deepEqual(ride.heights, [6, 6]);
   assert.equal(west.powerLines?.length, 1);
   assert.equal(east.powerLines?.length, 1);
   assert.deepEqual(west.dams, []);
-  assert.equal(cutIntoTiles(empty, [{ x: 0, y: 0 }], 100)[0].seamarks, undefined);
+  assert.equal(firstOf(cutIntoTiles(empty, [{ x: 0, y: 0 }], 100)).seamarks, undefined);
 });

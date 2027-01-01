@@ -4,6 +4,7 @@ import { againOnNetworkError, download, fetchLaserRoofs, fetchLaserSheet, mapShe
 import { memoryCache } from "./cache.ts";
 import type { Polygon } from "./geometry.ts";
 import { outlineKey } from "./ortho.ts";
+import { itemAt } from "./sequences.ts";
 
 test("mapSheet names the 1:5000 sheet a point is in", () => {
   assert.equal(mapSheet(328111, 6822884), "M4212G1");
@@ -29,6 +30,7 @@ test("the cached roofs come with the shape chosen from their fits, and need no s
   const cache = memoryCache();
   const sheet = mapSheet(327010, 6822005);
   const [gabled, flat, none, gambrel] = outlines.map(outlineKey);
+  assert.ok(gabled && flat && none && gambrel);
   const fits = ["flat", 0, 0, 103.6, 0.6, 0, "gabled", 90, 3.2, 104.5, 0.05, 0.4, "hipped-wings", 1, 3, 104.4, 0.2, 0.5];
   const gambrelFit = ["gambrel", 0, -0.5, 0.6, 4.4, 108, 0.4, 2.3, 0.1, 0.2, 1.2, 9];
   await cache.put(
@@ -55,7 +57,7 @@ test("a sheet whose fetch fails leaves out only the roofs needing it", async (t)
   assert.deepEqual([...result.roofs], [[0, 104]]);
   assert.ok(logged.some((m) => /failed, its roofs left out: no network/.test(m)), logged.join("\n"));
   assert.equal(logged[0], "the laser scanning for the roofs: 1 sheets to fetch for 1 roofs");
-  assert.match(logged[1], /^fetching the laser scanning of sheet \w+ for up to 1 roofs \(1 of 1\)$/);
+  assert.match(itemAt(logged, 1), /^fetching the laser scanning of sheet \w+ for up to 1 roofs \(1 of 1\)$/);
   const cachedOfFailed = await cache.get(`mml-laser-roofs-${mapSheet(333010, 6822005)}.json`);
   assert.equal(cachedOfFailed, undefined);
 });
@@ -89,7 +91,7 @@ test("a sheet's job is polled again after a gateway's timeout, not once the serv
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const answers = [new Response("timeout", { status: 504 }), new Response("timeout"), new Response("no such job", { status: 404 })];
   let polls = 0;
-  t.mock.method(globalThis, "fetch", async (_url: string, init?: RequestInit) => jobAnswer(init) ?? answers[Math.min(polls++, 2)].clone());
+  t.mock.method(globalThis, "fetch", async (_url: string, init?: RequestInit) => jobAnswer(init) ?? itemAt(answers, Math.min(polls++, 2)).clone());
   const result = await afterWaits(t, fetchLaserSheet("M4212G1", "-"));
   assert.ok(result.status === "rejected");
   assert.match(String(result.reason), /laser scanning job for M4212G1 failed \(404\): no such job/);

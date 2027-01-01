@@ -4,38 +4,40 @@ export interface Built {
   startDate?: string;
 }
 
+const YEARS_OF_THIRDS: Record<string, [earliest: number, latest: number]> = { early: [0, 34], mid: [33, 67], late: [66, 100] };
+
 /** Undefined for a start_date it does not read, such as "~1897" */
 function yearsAllowed(value: string): [earliest: number, latest: number] | undefined {
   const date = value.trim();
-  const year = /^(\d{4})(?:-\d\d(?:-\d\d)?)?$/.exec(date);
+  const [, year] = /^(\d{4})(?:-\d\d(?:-\d\d)?)?$/.exec(date) ?? [];
   if (year) {
-    return [Number(year[1]), Number(year[1])];
+    return [Number(year), Number(year)];
   }
-  const decade = /^(\d{3})0s$/.exec(date);
+  const [, decade] = /^(\d{3})0s$/.exec(date) ?? [];
   if (decade) {
-    return [Number(decade[1]) * 10, Number(decade[1]) * 10 + 9];
+    return [Number(decade) * 10, Number(decade) * 10 + 9];
   }
   // a century's years are counted both from 1 and from 0 ("C19": 1801-1900 or 1800-1899): it allows either
-  const century = /^(?:(early|mid|late) )?C(\d{1,2})$/.exec(date);
+  const [, third, century] = /^(?:(early|mid|late) )?C(\d{1,2})$/.exec(date) ?? [];
   if (century) {
-    const first = (Number(century[2]) - 1) * 100;
-    const third = { early: [0, 34], mid: [33, 67], late: [66, 100] }[century[1] ?? ""] ?? [0, 100];
-    return [first + third[0], first + third[1]];
+    const first = (Number(century) - 1) * 100;
+    const [earliest, latest] = YEARS_OF_THIRDS[third ?? ""] ?? [0, 100];
+    return [first + earliest, first + latest];
   }
-  const span = /^(\S+)\.\.(\S+)$/.exec(date);
-  if (span) {
-    const from = yearsAllowed(span[1]);
-    const to = yearsAllowed(span[2]);
+  const [, spanStart, spanEnd] = /^(\S+)\.\.(\S+)$/.exec(date) ?? [];
+  if (spanStart && spanEnd) {
+    const from = yearsAllowed(spanStart);
+    const to = yearsAllowed(spanEnd);
     return from && to ? [from[0], to[1]] : undefined;
   }
-  const before = /^before (\S+)$/.exec(date);
+  const [, before] = /^before (\S+)$/.exec(date) ?? [];
   if (before) {
-    const until = yearsAllowed(before[1]);
+    const until = yearsAllowed(before);
     return until ? [-Infinity, until[0] - 1] : undefined;
   }
-  const after = /^after (\S+)$/.exec(date);
+  const [, after] = /^after (\S+)$/.exec(date) ?? [];
   if (after) {
-    const since = yearsAllowed(after[1]);
+    const since = yearsAllowed(after);
     return since ? [since[1] + 1, Infinity] : undefined;
   }
   return undefined;

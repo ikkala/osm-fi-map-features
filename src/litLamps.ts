@@ -3,6 +3,7 @@ import { deckAt } from "./bridges.ts";
 import { distancesAlong, distanceToSegment, grownRect, pointAt, polygonTest, RectGrid, ringEdges, type Point, type Polygon } from "./geometry.ts";
 import { bounds, DEFAULT_LAMP_HEIGHTS_M, type BridgeOutline, type Rail, type Road, type StreetLamp } from "./osm.ts";
 import { inTunnel, isBridge } from "./profile.ts";
+import { lastOf, pairsOf } from "./sequences.ts";
 import { ROOM_SIDE_M, widthOf } from "./ways.ts";
 
 const LIT_SPACING_M = 30;
@@ -38,8 +39,7 @@ export function fillLitWays(lamps: StreetLamp[], roads: Road[], rails: Rail[] = 
   const ways = new RectGrid<{ a: Point; b: Point; room: number; layer: number; way: Road | Rail }>(GRID_M, grownRect(over, GRID_M));
   for (const way of [...roads, ...rails].filter((w) => !inTunnel(w))) {
     const room = widthOf(way) / 2 + ROOM_SIDE_M;
-    for (let i = 0; i + 1 < way.line.length; i++) {
-      const [a, b] = [way.line[i], way.line[i + 1]];
+    for (const [a, b] of pairsOf(way.line)) {
       ways.add(grownRect(bounds([a, b]), room), { a, b, room, layer: way.layer, way });
     }
   }
@@ -83,7 +83,7 @@ export function fillLitWays(lamps: StreetLamp[], roads: Road[], rails: Rail[] = 
   let count = 0;
   for (const road of lit) {
     const along = distancesAlong(road.line);
-    const length = along[along.length - 1];
+    const length = lastOf(along);
     for (let d = LIT_SPACING_M / 2; d < length; d += LIT_SPACING_M) {
       const middle = pointAt(road.line, along, d);
       if (near(middle)) {

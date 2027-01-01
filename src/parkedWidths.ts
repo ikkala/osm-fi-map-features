@@ -2,6 +2,7 @@
 // (parking:*=lane). A street without walkways along both its sides keeps its width: nothing tells how far it may reach.
 import { grownRect, segmentGrid, type Point } from "./geometry.ts";
 import { bounds, LANE_WIDTH_M, type ParkingSide, type Road } from "./osm.ts";
+import { pairsOf } from "./sequences.ts";
 import { WALKWAYS } from "./ways.ts";
 
 const PARKED_WIDTH_M = { parallel: 2.3, diagonal: 5.4, perpendicular: 5.5 } as const;
@@ -46,8 +47,7 @@ export function widenForParked(roads: readonly Road[]): number {
 /** [right, left] of the line, 0 on a side with no walkway along it */
 function roomBeside(line: Point[], walkwaysAt: (p: Point) => readonly { a: Point; b: Point; half: number }[]): [number, number] {
   let [right, left] = [Infinity, Infinity];
-  for (let i = 0; i + 1 < line.length; i++) {
-    const [[ae, an], [be, bn]] = [line[i], line[i + 1]];
+  for (const [[ae, an], [be, bn]] of pairsOf(line)) {
     const length = Math.hypot(be - ae, bn - an);
     if (length === 0) {
       continue;

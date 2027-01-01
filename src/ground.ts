@@ -4,6 +4,7 @@
 import { bounds } from "./osm.ts";
 import { distanceToSegment, grownRect, indexBoxes, indexOwnBoxes, RectGrid, simplifyLine, type Point, type Rect } from "./geometry.ts";
 import { BUILDING_WALL_REACH_M, type GroundStep } from "./retainingWalls.ts";
+import { itemAt, lastOf, pairsOf } from "./sequences.ts";
 import { latticeProjection, type Heights, type Tile } from "./tiles.ts";
 
 /** The tiles have the step lines to decimeters */
@@ -46,7 +47,7 @@ export class Ground {
   }
 
   get top(): HeightAt {
-    return this.#at[this.#at.length - 1];
+    return lastOf(this.#at);
   }
 }
 
@@ -73,12 +74,15 @@ export function latticed(toTm: (e: number, n: number) => [number, number], size:
  * the ways through it.
  */
 export function stepLines(steps: readonly GroundStep[], leftSide: "high" | "low", standing?: readonly Point[][]): Point[][] {
-  const pieces = (standing ?? []).flatMap((line) => line.slice(1).map((b, i) => ({ a: line[i], b, box: bounds([line[i], b]) })));
+  const pieces = (standing ?? []).flatMap((line) => pairsOf(line).map(([a, b]) => ({ a, b, box: bounds([a, b]) })));
   const near = pieces.length > 0 ? indexBoxes(pieces.map(({ box }) => box), bounds(pieces.flatMap(({ a, b }) => [a, b]))) : () => [];
   const stands = ({ a, b }: GroundStep) => {
     const mid: Point = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     const box = { minX: mid[0] - ON_LINE_M, minY: mid[1] - ON_LINE_M, maxX: mid[0] + ON_LINE_M, maxY: mid[1] + ON_LINE_M };
-    return near(box).some((i) => distanceToSegment(mid, pieces[i].a, pieces[i].b) <= ON_LINE_M);
+    return near(box).some((i) => {
+      const piece = itemAt(pieces, i);
+      return distanceToSegment(mid, piece.a, piece.b) <= ON_LINE_M;
+    });
   };
   const lines: { line: Point[]; low: number }[] = [];
   let last: GroundStep | undefined;
@@ -89,7 +93,7 @@ export function stepLines(steps: readonly GroundStep[], leftSide: "high" | "low"
     }
     const goesOn = last && last.wall === step.wall && last.low === step.low && last.b[0] === step.a[0] && last.b[1] === step.a[1];
     if (goesOn) {
-      lines[lines.length - 1].line.push(step.b);
+      lastOf(lines).line.push(step.b);
     } else {
       lines.push({ line: [step.a, step.b], low: step.low });
     }
@@ -108,11 +112,10 @@ export function cutGroundSteps(tiles: Map<string, Tile>, lines: readonly Point[]
   const groundsNear = indexOwnBoxes(grounds.map(({ box }) => box));
   for (const line of lines) {
     const pieces = new Map<Tile, Point[][]>();
-    line.slice(1).forEach((b, i) => {
-      const a = line[i];
+    for (const [a, b] of pairsOf(line)) {
       const segment = bounds([a, b]);
-      const near = groundsNear(segment).filter((k) => boxesMeet(grounds[k].box, segment));
-      for (const tile of new Set(near.map((k) => grounds[k].tile))) {
+      const near = groundsNear(segment).map((k) => itemAt(grounds, k)).filter(({ box }) => boxesMeet(box, segment));
+      for (const tile of new Set(near.map(({ tile }) => tile))) {
         const own = pieces.get(tile) ?? [];
         const piece = own[own.length - 1];
         if (piece && piece[piece.length - 1] === a) {
@@ -122,7 +125,7 @@ export function cutGroundSteps(tiles: Map<string, Tile>, lines: readonly Point[]
         }
         pieces.set(tile, own);
       }
-    });
+    }
     for (const [tile, own] of pieces) {
       (tile.groundSteps ??= []).push(...own);
     }
@@ -153,15 +156,14 @@ export function tileGroundAt(heights: Heights & { columns?: number; rows?: numbe
   const reach = stepReach(step);
   const cells = new RectGrid<{ a: Point; ue: number; un: number; length: number }>(STEP_CELL_M);
   for (const line of steps) {
-    line.slice(1).forEach((b, i) => {
-      const a = line[i];
+    for (const [a, b] of pairsOf(line)) {
       const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
       if (length <= 1e-3) {
-        return;
+        continue;
       }
       const segment = { a, ue: (b[0] - a[0]) / length, un: (b[1] - a[1]) / length, length };
       cells.add(grownRect(bounds([a, b]), reach), segment);
-    });
+    }
   }
   const cellCrossed = (e: number, n: number, { a, ue, un }: { a: Point; ue: number; un: number }, left: boolean) => {
     const c0 = Math.floor(Math.max(0, Math.min(columns - 2, e / step)));
@@ -195,8 +197,10 @@ export function tileGroundAt(heights: Heights & { columns?: number; rows?: numbe
     const r0 = Math.min(Math.floor(fr), rows - 2);
     const [tc, tr] = [fc - c0, fr - r0];
     const i = r0 * columns + c0;
-    const south = values[i] + (values[i + 1] - values[i]) * tc;
-    const north = values[i + columns] + (values[i + columns + 1] - values[i + columns]) * tc;
+    const southWest = itemAt(values, i);
+    const northWest = itemAt(values, i + columns);
+    const south = southWest + (itemAt(values, i + 1) - southWest) * tc;
+    const north = northWest + (itemAt(values, i + columns + 1) - northWest) * tc;
     return (south + (north - south) * tr) / 10;
   };
 }

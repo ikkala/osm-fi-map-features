@@ -1,6 +1,7 @@
-import { distanceToRing, pointInRing, pointKey, pushTo, type Point, type Ring } from "./geometry.ts";
+import { distancesAlong, distanceToRing, pointInRing, pointKey, pushTo, type Point, type Ring } from "./geometry.ts";
 import type { Building, Road } from "./osm.ts";
 import { offStructures } from "./profile.ts";
+import { firstOf, itemAt, lastOf, pairsOf } from "./sequences.ts";
 
 /** OSM draws a way of steps between the points of the part's outline */
 const ON_PART_M = 0.3;
@@ -22,8 +23,7 @@ export function dropStepsInParts(roads: Road[], buildings: Building[]): number {
 }
 
 function lineOnRing(line: Point[], ring: Ring): boolean {
-  for (let i = 0; i + 1 < line.length; i++) {
-    const [a, b] = [line[i], line[i + 1]];
+  for (const [i, [a, b]] of pairsOf(line).entries()) {
     const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / SAMPLE_M));
     for (let k = i === 0 ? 0 : 1; k <= steps; k++) {
       const p: Point = [a[0] + ((b[0] - a[0]) * k) / steps, a[1] + ((b[1] - a[1]) * k) / steps];
@@ -52,8 +52,8 @@ export function setStaircaseDecks(roads: Road[], heightAt: (e: number, n: number
       pushTo(atPoint, k, r);
     }
   }
-  const first = (r: Road) => r.line[0];
-  const last = (r: Road) => r.line[r.line.length - 1];
+  const first = (r: Road) => firstOf(r.line);
+  const last = (r: Road) => lastOf(r.line);
   const isEnd = (r: Road, p: Point) => pointKey(first(r)) === pointKey(p) || pointKey(last(r)) === pointKey(p);
   const isSteps = (r: Road) => r.kind === "steps" && r.line.length >= 2 && pointKey(first(r)) !== pointKey(last(r));
   const onward = (r: Road, p: Point): Road | undefined => {
@@ -84,7 +84,7 @@ export function setStaircaseDecks(roads: Road[], heightAt: (e: number, n: number
     let looped = false;
     for (const forward of [true, false]) {
       for (;;) {
-        const edge = forward ? flights[flights.length - 1] : flights[0];
+        const edge = forward ? lastOf(flights) : firstOf(flights);
         const at = forward ? exit(edge) : entry(edge);
         const next = onward(edge.road, at);
         if (!next || done.has(next)) {
@@ -104,10 +104,11 @@ export function setStaircaseDecks(roads: Road[], heightAt: (e: number, n: number
       ({ road: r }) => offStructures(r) && (r.stepCount ?? 0) > 0 && r.incline !== undefined,
     );
     const climbs = flights.map(({ road: r, reversed }) => (r.incline === "up" ? 1 : -1) * (reversed ? -1 : 1));
-    if (looped || flights.length < 2 || !telling || climbs.some((c) => c !== climbs[0])) {
+    const climb = firstOf(climbs);
+    if (looped || flights.length < 2 || !telling || climbs.some((c) => c !== climb)) {
       continue;
     }
-    const points = [entry(flights[0]), ...flights.map(exit)];
+    const points = [entry(firstOf(flights)), ...flights.map(exit)];
     const ground: number[] = [];
     for (const [i, p] of points.entries()) {
       const h = i === 0 || i === points.length - 1 ? endHeight(p) : heightAt(...p);
@@ -119,11 +120,11 @@ export function setStaircaseDecks(roads: Road[], heightAt: (e: number, n: number
     if (ground.length < points.length) {
       continue;
     }
-    const [from, to] = [ground[0], ground[ground.length - 1]];
-    const rise = (to - from) * climbs[0];
+    const [from, to] = [firstOf(ground), lastOf(ground)];
+    const rise = (to - from) * climb;
     const counts = flights.map(({ road: r }) => r.stepCount ?? 0);
     const total = counts.reduce((a, b) => a + b, 0);
-    const outOfLine = counts.some((c, i) => (ground[i + 1] - ground[i]) * climbs[0] < (MIN_CLIMB_SHARE * rise * c) / total);
+    const outOfLine = pairsOf(ground).some(([below, above], i) => (above - below) * climb < (MIN_CLIMB_SHARE * rise * itemAt(counts, i)) / total);
     if (rise <= 0 || !outOfLine) {
       continue;
     }
@@ -131,14 +132,11 @@ export function setStaircaseDecks(roads: Road[], heightAt: (e: number, n: number
     const landing = () => from + ((to - from) * passed) / total;
     for (const [i, { road: r, reversed }] of flights.entries()) {
       const before = landing();
-      passed += counts[i];
+      passed += itemAt(counts, i);
       const after = landing();
       const [a, b] = reversed ? [after, before] : [before, after];
-      const along = [0];
-      for (let k = 1; k < r.line.length; k++) {
-        along.push(along[k - 1] + Math.hypot(r.line[k][0] - r.line[k - 1][0], r.line[k][1] - r.line[k - 1][1]));
-      }
-      const length = along[along.length - 1];
+      const along = distancesAlong(r.line);
+      const length = lastOf(along);
       r.deck = along.map((d) => (length > 0 ? a + ((b - a) * d) / length : b));
     }
     count++;

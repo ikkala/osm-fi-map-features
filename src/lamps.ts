@@ -2,6 +2,7 @@
 import { DeckIndex } from "./deckIndex.ts";
 import { grownRect, indexBoxes, nearestOnLine, type Point } from "./geometry.ts";
 import { bounds, type Road, type StreetLamp } from "./osm.ts";
+import { itemAt } from "./sequences.ts";
 import { WALKWAYS } from "./ways.ts";
 import { inTunnel } from "./profile.ts";
 
@@ -34,7 +35,7 @@ export function placeLamps(lamps: StreetLamp[], roads: Road[]): { facing: number
     const [e, n] = lamp.point;
     let street: Nearest | undefined;
     let path: Nearest | undefined;
-    for (const { road, box } of near({ minX: e, minY: n, maxX: e, maxY: n }).map((index) => candidates[index])) {
+    for (const { road, box } of near({ minX: e, minY: n, maxX: e, maxY: n }).map((index) => itemAt(candidates, index))) {
       if (e < box.minX - reach || e > box.maxX + reach || n < box.minY - reach || n > box.maxY + reach) {
         continue;
       }

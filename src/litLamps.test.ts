@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { Point } from "./geometry.ts";
 import { fillLitWays } from "./litLamps.ts";
 import type { BridgeOutline, Rail, Road, StreetLamp } from "./osm.ts";
+import { firstOf, pairsOf } from "./sequences.ts";
 import { without } from "./testing.ts";
 import { ROOM_SIDE_M, widthOf } from "./ways.ts";
 
@@ -16,7 +17,7 @@ test("a lit street gets lamps beside it where OSM maps none near, every so often
   assert.ok(added >= 8 && added <= 11, `${added} lamps along 300 m`);
   assert.ok(lamps.every((l) => l.implied && l.heightEstimated && Math.abs(l.point[1] + 4.5) < 1e-6), "beside its right edge");
   const xs = lamps.map((l) => l.point[0]).sort((a, b) => a - b);
-  assert.ok(xs.slice(1).every((x, i) => x - xs[i] > 20), `apart: ${xs}`);
+  assert.ok(pairsOf(xs).every(([x, next]) => next - x > 20), `apart: ${xs}`);
 });
 
 test("where OSM maps lamps along it, a lit way gets none more there; an unlit way, a tunnel and steps get none", () => {
@@ -57,7 +58,7 @@ test("a lit way under a railway's or a tramway's bridge gets no pole in the trac
   const lamps: StreetLamp[] = [];
   assert.equal(fillLitWays(lamps, [street], rails), free - rails.length);
   for (const rail of rails) {
-    const x = rail.line[0][0];
+    const [x] = firstOf(rail.line);
     assert.ok(lamps.every((l) => Math.abs(l.point[0] - x) >= room(rail)), `clear of ${rail.kind}: ${lamps.map((l) => l.point[0])}`);
   }
   const path = road("cycleway", [[0, 200], [300, 200]], { osm: "w8", width: 2.5 });

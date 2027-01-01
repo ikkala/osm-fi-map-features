@@ -4,6 +4,7 @@
 // system) and which may have an ease of their own (m; 0 where the ground steps at the outline, as at a wall).
 import { LocalProjection, type GeoPoint } from "./projection.ts";
 import { distanceToRing, type Point } from "./geometry.ts";
+import { pairsOf } from "./sequences.ts";
 import { readText, type TextSource } from "./text.ts";
 
 const POINT_SPACING_M = 2;
@@ -20,16 +21,16 @@ export interface LevelledArea {
 
 function attributes(text: string): Map<string, string> {
   const result = new Map<string, string>();
-  for (const match of text.matchAll(/([\w:-]+)=(?:'([^']*)'|"([^"]*)")/g)) {
-    result.set(match[1], match[2] ?? match[3] ?? "");
+  for (const [, key = "", single, double] of text.matchAll(/([\w:-]+)=(?:'([^']*)'|"([^"]*)")/g)) {
+    result.set(key, single ?? double ?? "");
   }
   return result;
 }
 
 function tagsOf(body: string): Map<string, string> {
   const tags = new Map<string, string>();
-  for (const match of body.matchAll(/<tag\s([^>]*?)\/?>/g)) {
-    const a = attributes(match[1]);
+  for (const [, tag = ""] of body.matchAll(/<tag\s([^>]*?)\/?>/g)) {
+    const a = attributes(tag);
     const k = a.get("k");
     if (k !== undefined) {
       tags.set(k, a.get("v") ?? "");
@@ -41,29 +42,28 @@ function tagsOf(body: string): Map<string, string> {
 export function parseLevelledGround(xml: string, origin: GeoPoint): LevelledArea[] {
   const projection = new LocalProjection(origin);
   const nodes = new Map<string, { point: Point; ele: number | undefined }>();
-  for (const match of xml.matchAll(/<node\s([^>]*?)(?:\/>|>([\s\S]*?)<\/node>)/g)) {
-    const a = attributes(match[1]);
+  for (const [, own = "", body = ""] of xml.matchAll(/<node\s([^>]*?)(?:\/>|>([\s\S]*?)<\/node>)/g)) {
+    const a = attributes(own);
     const id = a.get("id");
     const latitude = Number(a.get("lat"));
     const longitude = Number(a.get("lon"));
     if (id !== undefined && Number.isFinite(latitude) && Number.isFinite(longitude)) {
-      const ele = tagsOf(match[2] ?? "").get("ele");
+      const ele = tagsOf(body).get("ele");
       nodes.set(id, { point: projection.toMeters({ latitude, longitude }), ele: ele === undefined ? undefined : Number(ele) });
     }
   }
   const areas: LevelledArea[] = [];
-  for (const match of xml.matchAll(/<way\s([^>]*?)>([\s\S]*?)<\/way>/g)) {
-    const body = match[2];
+  for (const [, own = "", body = ""] of xml.matchAll(/<way\s([^>]*?)>([\s\S]*?)<\/way>/g)) {
     const tags = tagsOf(body);
     if (tags.get("ground") !== "levelled") {
       continue;
     }
-    const way = attributes(match[1]).get("id");
+    const way = attributes(own).get("id");
     const ease = Number(tags.get("ease") ?? DEFAULT_EASE_M);
     if (!Number.isFinite(ease) || ease < 0) {
       throw new Error(`levelled area ${way}: its ease is not a length`);
     }
-    const refs = [...body.matchAll(/<nd\s([^>]*?)\/?>/g)].map((nd) => attributes(nd[1]).get("ref"));
+    const refs = [...body.matchAll(/<nd\s([^>]*?)\/?>/g)].map(([, nd = ""]) => attributes(nd).get("ref"));
     if (refs.length < 4 || refs[0] !== refs[refs.length - 1]) {
       throw new Error(`levelled area ${way}: its outline is not closed`);
     }
@@ -75,13 +75,13 @@ export function parseLevelledGround(xml: string, origin: GeoPoint): LevelledArea
       return { point: node.point, ele: node.ele };
     });
     const points: [number, number, number][] = [];
-    for (let i = 0; i < ring.length - 1; i++) {
-      const [ae, an] = ring[i].point;
-      const [be, bn] = ring[i + 1].point;
+    for (const [a, b] of pairsOf(ring)) {
+      const [ae, an] = a.point;
+      const [be, bn] = b.point;
       const steps = Math.max(1, Math.ceil(Math.hypot(be - ae, bn - an) / POINT_SPACING_M));
       for (let k = 0; k < steps; k++) {
         const t = k / steps;
-        points.push([ae + (be - ae) * t, an + (bn - an) * t, ring[i].ele + (ring[i + 1].ele - ring[i].ele) * t]);
+        points.push([ae + (be - ae) * t, an + (bn - an) * t, a.ele + (b.ele - a.ele) * t]);
       }
     }
     const outline = ring.map((r) => r.point);
@@ -94,12 +94,16 @@ export function parseLevelledGround(xml: string, origin: GeoPoint): LevelledArea
 
 function inside(outline: readonly Point[], [e, n]: Point): boolean {
   let result = false;
-  for (let i = 0; i < outline.length - 1; i++) {
-    const [ae, an] = outline[i];
-    const [be, bn] = outline[i + 1];
-    if (an > n !== bn > n && e < ae + ((be - ae) * (n - an)) / (bn - an)) {
-      result = !result;
+  let previous: Point | undefined;
+  for (const current of outline) {
+    if (previous) {
+      const [ae, an] = previous;
+      const [be, bn] = current;
+      if (an > n !== bn > n && e < ae + ((be - ae) * (n - an)) / (bn - an)) {
+        result = !result;
+      }
     }
+    previous = current;
   }
   return result;
 }

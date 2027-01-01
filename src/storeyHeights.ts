@@ -1,6 +1,7 @@
 import { partOutlines } from "./buildingParts.ts";
 import { bounds, type Building } from "./osm.ts";
 import { inRect, pointInPolygon, pushTo, RectGrid, ringCentroid, type Point, type Polygon } from "./geometry.ts";
+import { itemAt } from "./sequences.ts";
 
 export interface StoreySample {
   storeys: number;
@@ -31,7 +32,7 @@ const RESAMPLES = 400;
 function median(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  return sorted.length % 2 ? itemAt(sorted, mid) : (itemAt(sorted, mid - 1) + itemAt(sorted, mid)) / 2;
 }
 
 function lineThroughMedians(samples: StoreySample[]): Pick<StoreyFit, "rise" | "storey" | "buildings"> | undefined {
@@ -77,14 +78,17 @@ export function fitStoreys(samples: StoreySample[], from: number, until: number)
   const next = seededRandom(1);
   const storeys: number[] = [];
   for (let i = 0; i < RESAMPLES; i++) {
-    const resampled = built.map(() => built[Math.floor(next() * built.length)]);
+    const resampled = built.map(() => itemAt(built, Math.floor(next() * built.length)));
     const again = lineThroughMedians(resampled);
     if (again) {
       storeys.push(again.storey);
     }
   }
+  if (storeys.length === 0) {
+    return undefined;
+  }
   storeys.sort((a, b) => a - b);
-  const at = (share: number) => storeys[Math.min(storeys.length - 1, Math.floor(share * storeys.length))];
+  const at = (share: number) => itemAt(storeys, Math.min(storeys.length - 1, Math.floor(share * storeys.length)));
   return { from, until, ...fit, low: at(0.05), high: at(0.95) };
 }
 

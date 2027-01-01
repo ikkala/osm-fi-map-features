@@ -9,6 +9,7 @@ import type { Point } from "../src/geometry.ts";
 import { parseOsm, parseOverpassResponse } from "../src/osm.ts";
 import { LocalProjection } from "../src/projection.ts";
 import { parseRoofTops } from "../src/roofTops.ts";
+import { pairsOf } from "../src/sequences.ts";
 import { fitStoreys, storeySamples, type StoreyFit } from "../src/storeyHeights.ts";
 
 const [dir, ...yearArgs] = process.argv.slice(2);
@@ -99,12 +100,10 @@ const row = (label: string, fit: StoreyFit | undefined) =>
       ? `${label}  storey ${fit.storey.toFixed(2)} m (90 %: ${fit.low.toFixed(2)}-${fit.high.toFixed(2)}), rise ${fit.rise.toFixed(2)} m, ${fit.buildings} buildings`
       : `${label}  too few buildings`,
   );
-const bounds = [-Infinity, ...years, Infinity];
-for (let i = 0; i + 1 < bounds.length; i++) {
-  const [from, until] = [bounds[i], bounds[i + 1]];
+for (const [from, until] of pairsOf([-Infinity, ...years, Infinity])) {
   row(`${from === -Infinity ? "" : from}-${until === Infinity ? "" : until - 1}`.padEnd(10), fitStoreys(samples, from, until));
 }
-const decades = samples.map((s) => Math.floor(s.year / 10) * 10).sort((a, b) => a - b);
-for (let d = decades[0]; d <= decades[decades.length - 1]; d += 10) {
+const decades = new Set(samples.map((s) => Math.floor(s.year / 10) * 10));
+for (let d = Math.min(...decades); d <= Math.max(...decades); d += 10) {
   row(`${d}s`.padEnd(10), fitStoreys(samples, d, d + 10));
 }

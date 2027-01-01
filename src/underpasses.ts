@@ -4,6 +4,7 @@ import { distancesAlong, grownRect, indexOwnBoxes, lineCrossings, lineLength, ne
 import type { HeightAt } from "./ground.ts";
 import { bounds } from "./osm.ts";
 import { profileOf } from "./profile.ts";
+import { firstOf, itemAt, lastOf, pairsOf } from "./sequences.ts";
 import { meetingGroups } from "./tunnels.ts";
 import { userOf, type Way } from "./ways.ts";
 
@@ -30,7 +31,8 @@ interface Underpass {
   crossings: Crossing[];
 }
 
-function directionOf(a: Point, b: Point): Point {
+function directionOf(line: Point[], segment: number): Point {
+  const [a, b] = [itemAt(line, segment), itemAt(line, segment + 1)];
   const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
   return [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
 }
@@ -40,8 +42,8 @@ function crossingsOf(tunnel: Way, over: readonly Way[]): Crossing[] {
     lineCrossings(tunnel.line, way.line).flatMap((at) => {
       const { segment } = nearestOnLine(way.line, at);
       const under = nearestOnLine(tunnel.line, at).segment;
-      const direction = directionOf(way.line[segment], way.line[segment + 1]);
-      const [ue, un] = directionOf(tunnel.line[under], tunnel.line[under + 1]);
+      const direction = directionOf(way.line, segment);
+      const [ue, un] = directionOf(tunnel.line, under);
       return Math.abs(direction[0] * ue + direction[1] * un) < Math.cos(MIN_CROSSING_RAD) ? [{ at, direction }] : [];
     }),
   );
@@ -69,9 +71,8 @@ function heightBetweenRims(onTunnel: Point, direction: Point, aheadM: number, be
 /** Where the line through p in a direction meets the tunnel's, s meters from p, t meters along the tunnel */
 function ontoTunnel({ line, distances }: Underpass, p: Point, [ue, un]: Point): { from: Point; s: number; t: number } | undefined {
   let best: { from: Point; s: number; t: number } | undefined;
-  for (let i = 0; i + 1 < line.length; i++) {
-    const a = line[i];
-    const [de, dn] = [line[i + 1][0] - a[0], line[i + 1][1] - a[1]];
+  for (const [i, [a, b]] of pairsOf(line).entries()) {
+    const [de, dn] = [b[0] - a[0], b[1] - a[1]];
     const cross = de * un - dn * ue;
     if (Math.abs(cross) < 1e-9) {
       continue;
@@ -83,7 +84,8 @@ function ontoTunnel({ line, distances }: Underpass, p: Point, [ue, un]: Point): 
     const from: Point = [a[0] + de * share, a[1] + dn * share];
     const s = (p[0] - from[0]) * ue + (p[1] - from[1]) * un;
     if (Math.abs(s) <= RIM_REACH_M && (!best || Math.abs(s) < Math.abs(best.s))) {
-      best = { from, s, t: distances[i] + (distances[i + 1] - distances[i]) * share };
+      const start = itemAt(distances, i);
+      best = { from, s, t: start + (itemAt(distances, i + 1) - start) * share };
     }
   }
   return best;
@@ -103,9 +105,9 @@ function findUnderpasses(ways: readonly Way[], below: HeightAt): Underpass[] {
       return {
         line: [...way.line],
         distances: distancesAlong(way.line),
-        startIsMouth: isMouth(way.line[0]),
-        endIsMouth: isMouth(way.line[way.line.length - 1]),
-        crossings: crossingsOf(way, near(bounds(way.line)).map((i) => over[i])),
+        startIsMouth: isMouth(firstOf(way.line)),
+        endIsMouth: isMouth(lastOf(way.line)),
+        crossings: crossingsOf(way, near(bounds(way.line)).map((i) => itemAt(over, i))),
       };
     });
     const deep = ({ at, direction }: Crossing) => (heightBetweenRims(at, direction, 0, below) ?? -Infinity) - (below(...at) ?? Infinity) >= MIN_GULLY_DEPTH_M;
@@ -124,14 +126,14 @@ export function fillOverUnderpasses(ways: readonly Way[], below: HeightAt): { co
     }
     let top = h;
     for (const i of near({ minX: e, minY: n, maxX: e, maxY: n })) {
-      const underpass = underpasses[i];
+      const underpass = itemAt(underpasses, i);
       const { crossings, distances, startIsMouth, endIsMouth } = underpass;
       const away = ({ at }: Crossing) => Math.hypot(at[0] - e, at[1] - n);
       const { direction } = crossings.reduce((best, c) => (away(c) < away(best) ? c : best));
       const on = ontoTunnel(underpass, [e, n], direction);
       const height = on && heightBetweenRims(on.from, direction, on.s, below);
       if (on && height !== undefined) {
-        const inside = Math.min(startIsMouth ? on.t : Infinity, endIsMouth ? distances[distances.length - 1] - on.t : Infinity);
+        const inside = Math.min(startIsMouth ? on.t : Infinity, endIsMouth ? lastOf(distances) - on.t : Infinity);
         top = Math.max(top, h + (height - h) * Math.min(1, inside / EASE_FROM_MOUTH_M));
       }
     }

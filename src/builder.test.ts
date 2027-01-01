@@ -4,6 +4,7 @@ import { DEFAULT_OVERPASS_URL, MapBuilder } from "./builder.ts";
 import { memoryCache } from "./cache.ts";
 import type { OsmEdit } from "./edits.ts";
 import { LocalProjection } from "./projection.ts";
+import { firstOf, lastOf } from "./sequences.ts";
 import { tileName } from "./tiles.ts";
 
 const origin = { latitude: 61.5, longitude: 23.75 };
@@ -57,8 +58,8 @@ test("a map fetched in pieces asks two at a time, telling each piece fetched and
   );
   assert.ok(told.map(pieceOf).includes("OSM entrances: piece 3 of 3 fetched"));
   // one of 24: seven Overpass queries and the building register, which fails, of 3 pieces each
-  assert.match(told[0], /^\[  4 %\] /);
-  assert.match(told[told.length - 1], /^\[100 %\] /);
+  assert.match(firstOf(told), /^\[  4 %\] /);
+  assert.match(lastOf(told), /^\[100 %\] /);
   assert.equal(mostAtOnce, 2);
   assert.deepEqual(await piecesTold(), []);
 });

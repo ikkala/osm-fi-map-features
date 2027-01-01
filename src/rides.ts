@@ -2,6 +2,7 @@
 import { distancesAlong, distanceToSegment, pointKey, pushTo, type Point, type Ring } from "./geometry.ts";
 import type { Area } from "./osm.ts";
 import { inTunnel } from "./profile.ts";
+import { firstOf, itemAt, lastOf, pairsOf } from "./sequences.ts";
 
 /** Of the values of attraction=*, which also has animal, maze, ... */
 export const RIDE_KINDS = new Set([
@@ -48,7 +49,7 @@ export function setCourseHeights(rides: Ride[]): number {
   const atEnds = new Map<string, number[]>();
   for (const course of courses) {
     const line = course.line ?? [];
-    for (const end of [line[0], line[line.length - 1]]) {
+    for (const end of [firstOf(line), lastOf(line)]) {
       const key = pointKey(end);
       pushTo(atEnds, key, layerHeight(course));
     }
@@ -61,21 +62,24 @@ export function setCourseHeights(rides: Ride[]): number {
   for (const ride of courses) {
     const line = [...(ride.line ?? [])];
     let along = distancesAlong(line);
-    const half = along[along.length - 1] / 2;
+    const half = lastOf(along) / 2;
     const after = along.findIndex((d) => d >= half);
-    if (after > 0 && along[after] - half > 0.01 && half - along[after - 1] > 0.01) {
-      const t = (half - along[after - 1]) / (along[after] - along[after - 1]);
-      const [a, b] = [line[after - 1], line[after]];
-      line.splice(after, 0, [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
-      along = distancesAlong(line);
+    if (after > 0) {
+      const [start, end] = [itemAt(along, after - 1), itemAt(along, after)];
+      if (end - half > 0.01 && half - start > 0.01) {
+        const t = (half - start) / (end - start);
+        const [a, b] = [itemAt(line, after - 1), itemAt(line, after)];
+        line.splice(after, 0, [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+        along = distancesAlong(line);
+      }
     }
     ride.line = line;
     const anchors = inTunnel(ride)
       ? new Map([[0, 0]])
       : new Map([
-          [0, mean(line[0])],
+          [0, mean(firstOf(line))],
           [half, layerHeight(ride)],
-          [along[along.length - 1], mean(line[line.length - 1])],
+          [lastOf(along), mean(lastOf(line))],
         ]);
     entries.push({ ride, anchors });
   }
@@ -122,9 +126,10 @@ function heightAt(course: Course, along: number): number {
   const sorted = [...course.anchors].sort((x, y) => x[0] - y[0]);
   const after = sorted.findIndex(([d]) => d >= along);
   if (after <= 0) {
-    return sorted[after < 0 ? sorted.length - 1 : 0][1];
+    const [, height] = after < 0 ? lastOf(sorted) : firstOf(sorted);
+    return height;
   }
-  const [[d0, h0], [d1, h1]] = [sorted[after - 1], sorted[after]];
+  const [[d0, h0], [d1, h1]] = [itemAt(sorted, after - 1), itemAt(sorted, after)];
   return h0 + ((h1 - h0) * (along - d0)) / (d1 - d0);
 }
 
@@ -137,23 +142,28 @@ function crossCourses(courses: Course[]): { a: OnCourse; b: OnCourse }[] {
     pushTo(added, course, { segment, t, point });
     return point;
   };
-  const boxes = courses.map((c) => boxOf(c.ride.line ?? []));
-  for (let x = 0; x < courses.length; x++) {
-    for (let y = x; y < courses.length; y++) {
-      if (!boxesMeet(boxes[x], boxes[y])) {
+  const drawn = courses.map((course) => {
+    const line = course.ride.line ?? [];
+    return { course, box: boxOf(line), segments: pairsOf(line) };
+  });
+  for (const [x, a] of drawn.entries()) {
+    for (const b of drawn.slice(x)) {
+      if (!boxesMeet(a.box, b.box)) {
         continue;
       }
-      const [la, lb] = [courses[x].ride.line ?? [], courses[y].ride.line ?? []];
-      for (let i = 0; i + 1 < la.length; i++) {
-        for (let j = x === y ? i + 2 : 0; j + 1 < lb.length; j++) {
-          const cross = segmentsCross(la[i], la[i + 1], lb[j], lb[j + 1]);
+      for (const [i, [a0, a1]] of a.segments.entries()) {
+        for (const [j, [b0, b1]] of b.segments.entries()) {
+          if (a === b && j < i + 2) {
+            continue;
+          }
+          const cross = segmentsCross(a0, a1, b0, b1);
           // at a point of both lines they meet; at a line's start, it ends there
           if (!cross || (cross.t < AT_POINT_SHARE && (cross.u < AT_POINT_SHARE || i === 0)) || (cross.u < AT_POINT_SHARE && j === 0)) {
             continue;
           }
-          const pa = cross.t < AT_POINT_SHARE ? la[i] : add(courses[x], i, cross.t, la[i], la[i + 1]);
-          const pb = cross.u < AT_POINT_SHARE ? lb[j] : add(courses[y], j, cross.u, lb[j], lb[j + 1]);
-          found.push({ a: courses[x], b: courses[y], pa, pb });
+          const pa = cross.t < AT_POINT_SHARE ? a0 : add(a.course, i, cross.t, a0, a1);
+          const pb = cross.u < AT_POINT_SHARE ? b0 : add(b.course, j, cross.u, b0, b1);
+          found.push({ a: a.course, b: b.course, pa, pb });
         }
       }
     }
@@ -200,6 +210,6 @@ export function withoutCourseWater(areas: Area[], rides: Ride[]): Area[] {
   if (lines.length === 0) {
     return areas;
   }
-  const near = (p: Point) => lines.some((line) => line.some((a, i) => i > 0 && distanceToSegment(p, line[i - 1], a) <= CHANNEL_REACH_M));
+  const near = (p: Point) => lines.some((line) => pairsOf(line).some(([a, b]) => distanceToSegment(p, a, b) <= CHANNEL_REACH_M));
   return areas.filter((area) => area.kind !== "water" || !area.polygon.outer.every(near));
 }

@@ -3,6 +3,7 @@
 import { grownRect, RectGrid, type Point } from "./geometry.ts";
 import { bounds, type Road } from "./osm.ts";
 import { inTunnel, isBridge } from "./profile.ts";
+import { firstOf, lastOf } from "./sequences.ts";
 
 const MIN_RISER_M = 0.12;
 /** Where the ground past the ends is further apart than risers this tall climb, it is a slope going on */
@@ -31,7 +32,7 @@ export function flightSteps(roads: readonly Road[], heightAt: (e: number, n: num
     if (way.kind !== "steps" || count === undefined || inTunnel(way) || isBridge(way) || way.layer !== 0 || way.line.length < 2) {
       continue;
     }
-    const [a, c] = [way.line[0], way.line[way.line.length - 1]];
+    const [a, c] = [firstOf(way.line), lastOf(way.line)];
     const length = Math.hypot(c[0] - a[0], c[1] - a[1]);
     if (length === 0) {
       continue;

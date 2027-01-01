@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { Point } from "./geometry.ts";
 import { estimatedLevels, truthy, type Building, type BuildingUse } from "./osm.ts";
 import { applyRegister, parseBuildingRegister, type RegisterBuilding } from "./buildingRegister.ts";
+import { firstOf } from "./sequences.ts";
 import { without } from "./testing.ts";
 
 function square(x: number, size: number, extra: Partial<Building> = {}): Building {
@@ -144,13 +145,13 @@ test("applyRegister takes no storeys from a register building mostly elsewhere, 
   ]);
   assert.equal(match.elsewhere, 1);
   assert.deepEqual([kiosk.levels, kiosk.heightEstimated], [undefined, true]);
-  assert.equal(row[0].levels, 2);
+  assert.equal(row[0]?.levels, 2);
   const alone = square(20, 10);
   assert.equal(applyRegister([alone], [{ longitude: 25, latitude: 5, floors: 2, area: 1700 }], (r) => [r.longitude, r.latitude]).elsewhere, 1);
 });
 
 test("applyRegister gives a generic outline without a register building the use and materials of the one it shares the longest wall with", () => {
-  const outline = (outer: Point[], extra: Partial<Building> = {}): Building => ({ ...square(0, 0, extra), osm: `w${outer[0].join("_")}`, polygon: { outer, holes: [] } });
+  const outline = (outer: Point[], extra: Partial<Building> = {}): Building => ({ ...square(0, 0, extra), osm: `w${firstOf(outer).join("_")}`, polygon: { outer, holes: [] } });
   const left = square(0, 10);
   const stairwell = outline([[10, 0], [20, 0], [20, 5], [20, 10], [10, 10]]);
   const right = outline([[20, 0], [30, 0], [30, 5], [20, 5]]);

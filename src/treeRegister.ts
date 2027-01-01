@@ -4,6 +4,7 @@ import { fetchWfs, type CacheOptions } from "./cache.ts";
 import { field, optionalNumber, optionalString, pointFeatures } from "./json.ts";
 import type { GeoBox, TreeKind } from "./osm.ts";
 import { inGeoBox } from "./projection.ts";
+import { firstOf } from "./sequences.ts";
 
 export interface TreeRegisterSource {
   /** Starts the cache keys */
@@ -88,7 +89,7 @@ export function parseTreeRegister(response: unknown): RegisterTree[] {
     const kind = KIND_BY_GROUP[group] ?? "broadleaved";
     // "BETULA PENDULA (RAUDUSKOIVU)", or only the Finnish name ("LEHTIPUU") when the species is not known
     const species = optionalString(field(properties, "Kasvilaji"));
-    const genus = species?.includes("(") ? species.split(/\s+/)[0].toLowerCase() : undefined;
+    const genus = species?.includes("(") ? firstOf(species.split(/\s+/)).toLowerCase() : undefined;
     const heightClass = optionalString(field(properties, "Pituusluokka"));
     const circumferenceCm = optionalNumber(field(properties, "Rungon_ymparys"));
     result.push({

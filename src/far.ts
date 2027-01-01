@@ -1,5 +1,6 @@
 import { fillPolygon, fillSegment, growingCells } from "./cells.ts";
-import { boxCentre, orientedBox, type Point, type Ring } from "./geometry.ts";
+import { boxCentre, orientedBox, ringEdges, type Point, type Ring } from "./geometry.ts";
+import { itemAt, pairsOf } from "./sequences.ts";
 import type { AreaKind, Building } from "./osm.ts";
 import { tileRect, type Heights, type Tile } from "./tiles.ts";
 import { inTunnel } from "./profile.ts";
@@ -115,9 +116,8 @@ function cover(tile: Tile, tileSizeM: number, size: number): { size: number; cel
   }
   const line = (value: number, points: Point[], widthM: number) => {
     const half = Math.max((widthM * scale) / 2, 0.5);
-    const cellPoints = points.map(toCell);
-    for (let i = 0; i + 1 < cellPoints.length; i++) {
-      fillSegment(cells, size, value, cellPoints[i], cellPoints[i + 1], half);
+    for (const [a, b] of pairsOf(points.map(toCell))) {
+      fillSegment(cells, size, value, a, b, half);
     }
   };
   for (const road of tile.roads) {
@@ -189,8 +189,7 @@ function widthAcross(ring: Ring, center: Point, angle: number, alongM: number): 
   const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
   const frame = ring.map(([e, n]): Point => [(e - center[0]) * cos + (n - center[1]) * sin, -(e - center[0]) * sin + (n - center[1]) * cos]);
   let [low, high] = [Infinity, -Infinity];
-  for (let i = 0; i < frame.length; i++) {
-    const [a, b] = [frame[i], frame[(i + 1) % frame.length]];
+  for (const [a, b] of ringEdges(frame)) {
     if (a[0] <= alongM !== b[0] <= alongM) {
       const v = a[1] + ((b[1] - a[1]) * (alongM - a[0])) / (b[0] - a[0]);
       [low, high] = [Math.min(low, v), Math.max(high, v)];
@@ -217,7 +216,7 @@ function heightDmAt(heights: Heights, fromWestM: number, fromSouthM: number): nu
   const c0 = Math.min(Math.floor(fc), last - 1);
   const r0 = Math.min(Math.floor(fr), last - 1);
   const [tc, tr] = [fc - c0, fr - r0];
-  const at = (r: number, c: number) => heights.values[r * heights.count + c];
+  const at = (r: number, c: number) => itemAt(heights.values, r * heights.count + c);
   const south = at(r0, c0) + (at(r0, c0 + 1) - at(r0, c0)) * tc;
   const north = at(r0 + 1, c0) + (at(r0 + 1, c0 + 1) - at(r0 + 1, c0)) * tc;
   return south + (north - south) * tr;

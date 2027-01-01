@@ -24,13 +24,14 @@ export function parseWorld(elements: OsmElement[], origin: GeoPoint): ParseResul
 /** A little-endian uncompressed RGB TIFF */
 export function tiff(width: number, height: number, rgb: ArrayLike<number>, stripRows: number): Uint8Array {
   const strips = Math.ceil(height / stripRows);
+  const stripOffsets: number[] = [];
   const entries: [tag: number, type: number, values: number[]][] = [
     [256, 3, [width]],
     [257, 3, [height]],
     [258, 3, [8, 8, 8]],
     [259, 3, [1]],
     [262, 3, [2]],
-    [273, 4, []],
+    [273, 4, stripOffsets],
     [277, 3, [3]],
     [278, 3, [stripRows]],
     [279, 4, Array.from({ length: strips }, (_, i) => Math.min(stripRows, height - i * stripRows) * width * 3)],
@@ -39,7 +40,7 @@ export function tiff(width: number, height: number, rgb: ArrayLike<number>, stri
   // after the header and the IFD: the values that do not fit in an entry, then the pixels
   let extra = 8 + ifdSize;
   const pixels = extra + 6 + strips * 8;
-  entries[5][2] = Array.from({ length: strips }, (_, i) => pixels + i * stripRows * width * 3);
+  stripOffsets.push(...Array.from({ length: strips }, (_, i) => pixels + i * stripRows * width * 3));
   const bytes = new Uint8Array(pixels + rgb.length);
   const view = new DataView(bytes.buffer);
   bytes.set([0x49, 0x49]);

@@ -13,6 +13,7 @@ import {
   polygonArea,
   rectsMeet,
   RectGrid,
+  ringEdges,
   segmentGrid,
   simplifyLine,
   type Point,
@@ -22,6 +23,7 @@ import {
 import { bounds, type OverpassResponse } from "./osm.ts";
 import type { Dam, Mooring, Pier } from "./landmarks.ts";
 import { latLonMeters, type GeoPoint } from "./projection.ts";
+import { firstOf, itemAt, lastOf } from "./sequences.ts";
 import { insideTest } from "./waterways.ts";
 
 export interface WaterRoutes {
@@ -91,7 +93,7 @@ export function parseFairways(elements: OverpassResponse["elements"], origin: Ge
     if (element.type !== "way" || !element.geometry || element.geometry.length < 2 || (tags.waterway !== "fairway" && seamark !== "fairway" && seamark !== "recommended_track")) {
       continue;
     }
-    const [first, last] = [element.geometry[0], element.geometry[element.geometry.length - 1]];
+    const [first, last] = [firstOf(element.geometry), lastOf(element.geometry)];
     if ((first.lat === last.lat && first.lon === last.lon) || tags.boat === "no" || tags.motorboat === "no" || tags.intermittent === "yes") {
       continue;
     }
@@ -102,9 +104,9 @@ export function parseFairways(elements: OverpassResponse["elements"], origin: Ge
 }
 
 export function speedKmh(value: string | undefined): number | undefined {
-  const match = /^\s*(\d+(?:[.,]\d+)?)\s*([a-z/]*)\s*$/i.exec(value ?? "");
-  const unit = match ? KMH_BY_UNIT[match[2].toLowerCase()] : undefined;
-  return match && unit !== undefined ? Math.round(Number(match[1].replace(",", ".")) * unit * 10) / 10 : undefined;
+  const [, digits, unit] = /^\s*(\d+(?:[.,]\d+)?)\s*([a-z/]*)\s*$/i.exec(value ?? "") ?? [];
+  const kmh = unit === undefined ? undefined : KMH_BY_UNIT[unit.toLowerCase()];
+  return digits !== undefined && kmh !== undefined ? Math.round(Number(digits.replace(",", ".")) * kmh * 10) / 10 : undefined;
 }
 
 /** For the whole map at once: `over` is the rectangle around it, and the harbours are the piers' */
@@ -128,7 +130,7 @@ export function waterRoutes(
 
 /** The least room along the edge, less how far a point on it may be from where it was looked at */
 function withClearance(edge: WaterRouteEdge, nodes: Point[], waters: Waters): WaterRouteEdge {
-  const [a, b] = [nodes[edge.a], nodes[edge.b]];
+  const [a, b] = [itemAt(nodes, edge.a), itemAt(nodes, edge.b)];
   const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / ROOM_STEP_M));
   let least = OPEN_CLEARANCE_M;
   for (let k = 0; k <= steps; k++) {
@@ -138,7 +140,7 @@ function withClearance(edge: WaterRouteEdge, nodes: Point[], waters: Waters): Wa
 }
 
 function obstacleLines({ dams = [], piers = [], moorings = [] }: WaterObstacles): Point[][] {
-  const closed = (ring: Point[]) => [...ring, ring[0]];
+  const closed = (ring: Point[]) => [...ring, firstOf(ring)];
   return [...dams, ...piers, ...moorings].flatMap((o) => [
     ...("line" in o && o.line ? [o.line] : []),
     ...("outline" in o && o.outline ? [closed(o.outline)] : []),
@@ -161,8 +163,7 @@ class Waters {
     // an edge between two water areas is no shore
     const shores: Point[][] = [];
     for (const ring of polygons.flatMap((polygon) => [polygon.outer, ...polygon.holes])) {
-      for (let i = 0; i < ring.length; i++) {
-        const [a, b] = [ring[i], ring[(i + 1) % ring.length]];
+      for (const [a, b] of ringEdges(ring)) {
         if (rectsMeet(bounds([a, b]), reach) && !this.#bothSidesWet(a, b)) {
           shores.push([a, b]);
         }
@@ -246,12 +247,16 @@ class Graph {
     return node;
   }
 
+  pointOf(node: number): Point {
+    return itemAt(this.nodes, node);
+  }
+
   join(a: number, b: number, maxSpeed?: number): void {
     const key = a < b ? `${a},${b}` : `${b},${a}`;
     if (a === b || this.#edges.has(key)) {
       return;
     }
-    const [p, q] = [this.nodes[a], this.nodes[b]];
+    const [p, q] = [this.pointOf(a), this.pointOf(b)];
     this.#edges.set(key, { a: Math.min(a, b), b: Math.max(a, b), length: round(Math.hypot(q[0] - p[0], q[1] - p[1])), ...(maxSpeed !== undefined && { maxSpeed }) });
     this.#parent[this.part(a)] = this.part(b);
   }
@@ -259,19 +264,32 @@ class Graph {
   /** Known by one of its nodes, until the next join */
   part(node: number): number {
     let root = node;
-    while (this.#parent[root] !== root) {
-      root = this.#parent[root];
+    for (let up = this.#parentOf(root); up !== root; up = this.#parentOf(root)) {
+      root = up;
     }
-    for (let n = node; this.#parent[n] !== root; ) {
-      [n, this.#parent[n]] = [this.#parent[n], root];
+    let n = node;
+    for (let up = this.#parentOf(n); up !== root; up = this.#parentOf(n)) {
+      this.#parent[n] = root;
+      n = up;
     }
     return root;
+  }
+
+  #parentOf(node: number): number {
+    const parent = this.#parent[node];
+    if (parent === undefined) {
+      throw new RangeError(`no node ${node} on the water`);
+    }
+    return parent;
   }
 
   nearestFirst(p: Point, reach: number): number[] {
     return this.#near
       .within(grownRect({ minX: p[0], minY: p[1], maxX: p[0], maxY: p[1] }, reach))
-      .map((node) => ({ node, d: Math.hypot(this.nodes[node][0] - p[0], this.nodes[node][1] - p[1]) }))
+      .map((node) => {
+        const [e, n] = this.pointOf(node);
+        return { node, d: Math.hypot(e - p[0], n - p[1]) };
+      })
       .filter(({ d }) => d <= reach)
       .sort((x, y) => x.d - y.d || x.node - y.node)
       .map(({ node }) => node);
@@ -282,7 +300,7 @@ class Graph {
     this.nodes.forEach((_, node) => {
       pushTo(byPart, this.part(node), node);
     });
-    return [...byPart.values()].sort((a, b) => a.length - b.length || a[0] - b[0]);
+    return [...byPart.values()].sort((a, b) => a.length - b.length || firstOf(a) - firstOf(b));
   }
 
   routes(entries: Map<string, { node: number; name?: string }>): WaterRoutes {
@@ -314,7 +332,7 @@ class Graph {
 }
 
 function gridNodes(graph: Graph, waters: Waters, polygons: Polygon[], over: Rect): void {
-  const at = new Map<string, number>();
+  const at = new Map<string, { i: number; j: number; node: number }>();
   for (const polygon of polygons) {
     const box = bounds(polygon.outer);
     const inside = insideTest(polygon);
@@ -322,17 +340,16 @@ function gridNodes(graph: Graph, waters: Waters, polygons: Polygon[], over: Rect
       for (let i = Math.ceil(Math.max(box.minX, over.minX) / GRID_M); i * GRID_M <= Math.min(box.maxX, over.maxX); i++) {
         const p: Point = [i * GRID_M, j * GRID_M];
         if (!at.has(`${i},${j}`) && inside(p) && waters.clear(p, OPEN_CLEARANCE_M)) {
-          at.set(`${i},${j}`, graph.add(p));
+          at.set(`${i},${j}`, { i, j, node: graph.add(p) });
         }
       }
     }
   }
-  for (const [key, node] of at) {
-    const [i, j] = key.split(",").map(Number);
-    for (const [di, dj] of [[1, 0], [0, 1], [1, 1], [1, -1]]) {
+  for (const { i, j, node } of at.values()) {
+    for (const [di, dj] of [[1, 0], [0, 1], [1, 1], [1, -1]] satisfies Point[]) {
       const other = at.get(`${i + di},${j + dj}`);
-      if (other !== undefined && waters.clearLine(graph.nodes[node], graph.nodes[other], OPEN_CLEARANCE_M)) {
-        graph.join(node, other);
+      if (other !== undefined && waters.clearLine(graph.pointOf(node), graph.pointOf(other.node), OPEN_CLEARANCE_M)) {
+        graph.join(node, other.node);
       }
     }
   }
@@ -347,7 +364,7 @@ function fairwayNodes(graph: Graph, waters: Waters, fairways: Fairway[]): void {
     if (node === undefined && waters.clear(p, FAIRWAY_CLEARANCE_M)) {
       node = graph.add(p);
       at.set(key, node);
-      const nearest = graph.nearestFirst(p, GRID_M * Math.SQRT2).find((n) => n < gridNodeCount && waters.clearLine(p, graph.nodes[n], FAIRWAY_CLEARANCE_M));
+      const nearest = graph.nearestFirst(p, GRID_M * Math.SQRT2).find((n) => n < gridNodeCount && waters.clearLine(p, graph.pointOf(n), FAIRWAY_CLEARANCE_M));
       if (nearest !== undefined) {
         graph.join(node, nearest);
       }
@@ -356,22 +373,23 @@ function fairwayNodes(graph: Graph, waters: Waters, fairways: Fairway[]): void {
   };
   for (const { line, maxSpeed } of fairways) {
     const nodes = densify(simplifyLine(line, FAIRWAY_TOLERANCE_M), FAIRWAY_STEP_M).map(nodeAt);
-    for (let k = 1; k < nodes.length; k++) {
-      const [a, b] = [nodes[k - 1], nodes[k]];
-      if (a !== undefined && b !== undefined && waters.clearLine(graph.nodes[a], graph.nodes[b], FAIRWAY_CLEARANCE_M)) {
-        graph.join(a, b, maxSpeed);
+    let previous: number | undefined;
+    for (const node of nodes) {
+      if (previous !== undefined && node !== undefined && waters.clearLine(graph.pointOf(previous), graph.pointOf(node), FAIRWAY_CLEARANCE_M)) {
+        graph.join(previous, node, maxSpeed);
       }
+      previous = node;
     }
   }
 }
 
 function joinParts(graph: Graph, waters: Waters): void {
   for (const nodes of graph.partsSmallestFirst()) {
-    const part = graph.part(nodes[0]);
-    const box = grownRect(bounds(nodes.map((n) => graph.nodes[n])), MAX_LINK_M);
+    const part = graph.part(firstOf(nodes));
+    const box = grownRect(bounds(nodes.map((n) => graph.pointOf(n))), MAX_LINK_M);
     const others = graph.nodes.some((p, n) => inRect(p, box) && graph.part(n) !== part);
     if (others) {
-      linkPath(graph, waters, nodes.map((n) => ({ p: graph.nodes[n], node: n })), (n) => graph.part(n) !== part);
+      linkPath(graph, waters, nodes.map((n) => ({ p: graph.pointOf(n), node: n })), (n) => graph.part(n) !== part);
     }
   }
 }
@@ -397,7 +415,7 @@ function harbourEntries(graph: Graph, waters: Waters, piers: Pier[]): Map<string
       continue;
     }
     const node = graph.add(entry);
-    if (linkPath(graph, waters, [{ p: graph.nodes[node], node }], (n) => n !== node && !unjoined.has(n))) {
+    if (linkPath(graph, waters, [{ p: graph.pointOf(node), node }], (n) => n !== node && !unjoined.has(n))) {
       entries.set(id, { node, ...(name && { name }) });
     } else {
       unjoined.add(node);
@@ -436,13 +454,13 @@ function linkPath(graph: Graph, waters: Waters, sources: { p: Point; node: numbe
       continue;
     }
     const p = latticePoint(key);
-    const end = graph.nearestFirst(p, LINK_END_M).find((n) => goal(n) && waters.clearLine(p, graph.nodes[n], NARROW_CLEARANCE_M));
+    const end = graph.nearestFirst(p, LINK_END_M).find((n) => goal(n) && waters.clearLine(p, graph.pointOf(n), NARROW_CLEARANCE_M));
     if (end !== undefined) {
       addPath(graph, waters, [...pathBefore(key, from), p], startOf(key, from), end);
       return true;
     }
     const [i, j] = latticeIndex(key);
-    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] satisfies Point[]) {
       const next = latticeKey(i + di, j + dj);
       const nd = d + LATTICE_M * Math.hypot(di, dj);
       if (nd <= MAX_LINK_M && nd < (distance.get(next) ?? Infinity) && isClear(next)) {
@@ -476,15 +494,15 @@ function startOf(key: number, from: Map<number, number | { node: number }>): num
 
 /** Straightened: from each turn on to the farthest point it sees */
 function addPath(graph: Graph, waters: Waters, points: Point[], start: number, end: number): void {
-  const path = [graph.nodes[start], ...points, graph.nodes[end]];
+  const path = [graph.pointOf(start), ...points, graph.pointOf(end)];
   const last = path.length - 1;
   let previous = start;
   for (let i = 0; i < last; ) {
     let farthestSeen = last;
-    while (farthestSeen > i + 1 && !waters.clearLine(path[i], path[farthestSeen], NARROW_CLEARANCE_M)) {
+    while (farthestSeen > i + 1 && !waters.clearLine(itemAt(path, i), itemAt(path, farthestSeen), NARROW_CLEARANCE_M)) {
       farthestSeen--;
     }
-    const node = farthestSeen === last ? end : graph.add(path[farthestSeen]);
+    const node = farthestSeen === last ? end : graph.add(itemAt(path, farthestSeen));
     graph.join(previous, node);
     [previous, i] = [node, farthestSeen];
   }

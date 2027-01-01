@@ -14,6 +14,7 @@ import type { OsmData } from "./pbf.ts";
 import { latLonMeters, type GeoPoint } from "./projection.ts";
 import { exactYear } from "./startDates.ts";
 import type { RoofFaces } from "./roofRidges.ts";
+import { firstOf, itemAt, lastOf, pairsOf } from "./sequences.ts";
 import { WALKWAYS } from "./ways.ts";
 import { dedupe, extent, lineLength, orientedBox, orientRings, pointInRing, pointKey, ringArea, stitchRings, type Point, type Polygon, type Ring } from "./geometry.ts";
 
@@ -742,7 +743,7 @@ export function multipolygonRings(members: RelationMember[], toPoint: (p: LatLon
 
 export function multipolygons(members: RelationMember[], toPoint: (p: LatLon) => Point): { polygons: Polygon[]; unclosed: number } {
   const { outers, holes, unclosed } = multipolygonRings(members, toPoint);
-  return { polygons: outers.map((ring) => orientRings({ outer: ring, holes: holes.filter((hole) => pointInRing(hole[0], ring)) })), unclosed };
+  return { polygons: outers.map((ring) => orientRings({ outer: ring, holes: holes.filter((hole) => pointInRing(firstOf(hole), ring)) })), unclosed };
 }
 
 export interface FetchOptions extends CacheOptions {
@@ -821,7 +822,7 @@ const TYPE_ORDER = { node: 0, way: 1, relation: 2 };
 /** As one response over the whole area: each element once, in Overpass' order, with the oldest piece's timestamp */
 export function mergeOverpass(responses: OverpassResponse[]): OverpassResponse {
   if (responses.length === 1) {
-    return responses[0];
+    return firstOf(responses);
   }
   const elements = new Map<string, OsmElement>();
   for (const response of responses) {
@@ -991,12 +992,13 @@ export function parseOsm(elements: OsmElement[], origin: GeoPoint): ParseResult 
       const closed = isClosed(element.geometry ?? []);
       const polygon = orientRings({ outer: points, holes: [] });
       const isRing = closed && points.length >= 3;
-      const line = isRing ? [...points, points[0]] : points;
+      const line = isRing ? [...points, firstOf(points)] : points;
       const road = finishedRoadTags(tags);
+      const kindWidth = road.highway && DEFAULT_ROAD_WIDTHS_M[road.highway];
       if (road.highway && closed && road.area === "yes") {
         addArea(features, osm, "paved", polygon, { surface: road.surface, carriageway: forVehicles(road.highway) });
-      } else if (road.highway && DEFAULT_ROAD_WIDTHS_M[road.highway] !== undefined) {
-        const width = roadWidth(road);
+      } else if (road.highway && kindWidth) {
+        const width = roadWidth(road, kindWidth);
         const walkway = WALKWAYS.has(road.highway);
         const osmWidth = (meters(road.width) ?? meters(road["est_width"]) ?? 0) > 0;
         const way: Road = {
@@ -1091,16 +1093,16 @@ export function parseOsm(elements: OsmElement[], origin: GeoPoint): ParseResult 
   const undergroundEnds = new Set<string>();
   const basements = new Set<string>();
   for (const r of features.roads.filter(inTunnel)) {
-    for (const p of [r.line[0], r.line[r.line.length - 1]]) {
+    for (const p of [firstOf(r.line), lastOf(r.line)]) {
       reachedM.set(pointKey(p), 0);
       if (!levels.has(r)) {
         undergroundEnds.add(pointKey(p));
       }
     }
   }
-  const leftOut = new Map(indoorWays.map((r) => [r, [r.line[0], r.line[r.line.length - 1]].map(pointKey)]));
+  const leftOut = new Map(indoorWays.map((r): [Road, [string, string]] => [r, [pointKey(firstOf(r.line)), pointKey(lastOf(r.line))]]));
   const nearestIndoors = () => {
-    let nearest: { r: Road; ends: string[]; from: number; intoBasement: boolean } | undefined;
+    let nearest: { r: Road; ends: [string, string]; from: number; intoBasement: boolean } | undefined;
     for (const [r, ends] of leftOut) {
       const from = Math.min(...ends.map((k) => reachedM.get(k) ?? Infinity));
       if (from >= INDOOR_REACH_M || (overGround(r) && ends.some((k) => basements.has(k)))) {
@@ -1387,21 +1389,22 @@ export function barrier(osm: string, kind: BarrierKind, tags: Tags, line: Point[
 }
 
 export function alongLine(line: Point[], maxSpacingM: number): Point[] {
-  const lengths = line.slice(1).map((p, i) => Math.hypot(p[0] - line[i][0], p[1] - line[i][1]));
-  const total = lengths.reduce((sum, length) => sum + length, 0);
+  const segments = pairsOf(line).map(([a, b]) => ({ a, b, length: Math.hypot(b[0] - a[0], b[1] - a[1]) }));
+  const total = segments.reduce((sum, { length }) => sum + length, 0);
   const count = Math.max(1, Math.ceil(total / maxSpacingM));
   const points: Point[] = [];
-  let segment = 0;
+  let index = 0;
   let start = 0;
   for (let k = 0; k <= count; k++) {
     const at = (total * k) / count;
-    while (segment < lengths.length - 1 && start + lengths[segment] < at) {
-      start += lengths[segment];
-      segment++;
+    let segment = itemAt(segments, index);
+    while (index < segments.length - 1 && start + segment.length < at) {
+      start += segment.length;
+      index++;
+      segment = itemAt(segments, index);
     }
-    const t = lengths[segment] > 0 ? Math.min(1, (at - start) / lengths[segment]) : 0;
-    const a = line[segment];
-    const b = line[segment + 1];
+    const { a, b, length } = segment;
+    const t = length > 0 ? Math.min(1, (at - start) / length) : 0;
     points.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
   }
   return points;
@@ -1605,24 +1608,22 @@ export function bounds(points: Point[]): { minX: number; minY: number; maxX: num
   return { minX, minY, maxX, maxY };
 }
 
-function roadWidth(tags: Tags): number {
+function roadWidth(tags: Tags, kindWidth: number): number {
   const width = meters(tags.width) ?? meters(tags["est_width"]);
   if (width !== undefined && width > 0) {
     return width;
   }
   const lanes = number(tags.lanes);
-  const fallback = DEFAULT_ROAD_WIDTHS_M[tags.highway];
-  return lanes !== undefined && lanes > 0 && fallback >= 6 ? Math.max(fallback, lanes * LANE_WIDTH_M) : fallback;
+  return lanes !== undefined && lanes > 0 && kindWidth >= 6 ? Math.max(kindWidth, lanes * LANE_WIDTH_M) : kindWidth;
 }
 
 function withoutStart(line: Point[], lengthM: number): Point[] {
   let left = lengthM;
-  for (let i = 1; i < line.length; i++) {
-    const [a, b] = [line[i - 1], line[i]];
+  for (const [i, [a, b]] of pairsOf(line).entries()) {
     const step = Math.hypot(b[0] - a[0], b[1] - a[1]);
     if (step > left) {
       const t = left / step;
-      return [[a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], ...line.slice(i)];
+      return [[a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], ...line.slice(i + 1)];
     }
     left -= step;
   }
@@ -1812,12 +1813,12 @@ export function meters(value: string | undefined): number | undefined {
   if (value === undefined) {
     return undefined;
   }
-  const match = /^\s*(\d+(?:[.,]\d+)?)\s*(m|ft|')?\s*$/.exec(value);
-  if (!match) {
+  const [, digits, unit] = /^\s*(\d+(?:[.,]\d+)?)\s*(m|ft|')?\s*$/.exec(value) ?? [];
+  if (digits === undefined) {
     return undefined;
   }
-  const amount = Number(match[1].replace(",", "."));
-  return match[2] === "ft" || match[2] === "'" ? amount * 0.3048 : amount;
+  const amount = Number(digits.replace(",", "."));
+  return unit === "ft" || unit === "'" ? amount * 0.3048 : amount;
 }
 
 /** The first of a list such as "3;4" */
@@ -1825,7 +1826,7 @@ export function number(value: string | undefined): number | undefined {
   if (value === undefined) {
     return undefined;
   }
-  const first = value.split(";")[0].trim();
+  const first = firstOf(value.split(";")).trim();
   const n = Number(first.replace(",", "."));
   return first !== "" && Number.isFinite(n) ? n : undefined;
 }
@@ -1842,7 +1843,7 @@ export function shapeOf(element: OsmElement, toPoint: (at: LatLon) => Point): { 
 }
 
 export function isClosed(geometry: LatLon[]): boolean {
-  return geometry.length >= 4 && sameLatLon(geometry[0], geometry[geometry.length - 1]);
+  return geometry.length >= 4 && sameLatLon(firstOf(geometry), lastOf(geometry));
 }
 
 function sameLatLon(a: LatLon, b: LatLon): boolean {

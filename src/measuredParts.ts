@@ -4,6 +4,7 @@ import { distanceToRing, distanceToSegment, grownRect, lineLength, pointInPolygo
 import { bounds, type Building, type Road } from "./osm.ts";
 import { measurable, MIN_FITTING_SHARE, partGrid, type MeasuredPart } from "./roofTops.ts";
 import { inTunnel } from "./profile.ts";
+import { firstOf, lastOf, pairsOf } from "./sequences.ts";
 
 const MIN_PIECE_M2 = 10;
 const MIN_PART_M2 = 1;
@@ -29,12 +30,15 @@ function clip(polygon: Polygon): ClipPolygon {
 }
 
 function polygons(multi: ClipPolygon[]): Polygon[] {
-  return multi.map(([outer, ...holes]): Polygon => ({ outer: withoutClosingPoint(outer), holes: holes.map(withoutClosingPoint) }));
+  return multi.map((rings): Polygon => ({ outer: withoutClosingPoint(firstOf(rings)), holes: rings.slice(1).map(withoutClosingPoint) }));
 }
 
 function withoutClosingPoint(ring: Ring): Ring {
-  const [first, last] = [ring[0], ring[ring.length - 1]];
-  return ring.length > 1 && first[0] === last[0] && first[1] === last[1] ? ring.slice(0, -1) : ring;
+  if (ring.length < 2) {
+    return ring;
+  }
+  const [first, last] = [firstOf(ring), lastOf(ring)];
+  return first[0] === last[0] && first[1] === last[1] ? ring.slice(0, -1) : ring;
 }
 
 /** Their union is the polygon and what is within reach of it */
@@ -61,13 +65,13 @@ function grownPieces(polygon: ClipPolygon, reach: number): ClipPolygon[] {
 /** The width of the rectangle of the polygon's area and perimeter: about a strip's width, bent or not */
 function stripWidth(polygon: Polygon): number {
   const area = polygonArea(polygon);
-  const half = [polygon.outer, ...polygon.holes].reduce((sum, ring) => sum + lineLength([...ring, ring[0]]), 0) / 2;
+  const half = [polygon.outer, ...polygon.holes].reduce((sum, ring) => sum + lineLength([...ring, firstOf(ring)]), 0) / 2;
   const d = half * half - 4 * area;
   return d > 0 ? (half - Math.sqrt(d)) / 2 : Math.sqrt(area);
 }
 
 function touches(polygon: ClipPolygon, others: ClipPolygon[]): boolean {
-  return polygon[0].some((point) => others.some((other) => other.some((ring) => distanceToRing(point, ring) < TOUCH_M)));
+  return firstOf(polygon).some((point) => others.some((other) => other.some((ring) => distanceToRing(point, ring) < TOUCH_M)));
 }
 
 function weightedMedian(items: { value: number; weight: number }[]): number {
@@ -80,7 +84,7 @@ function weightedMedian(items: { value: number; weight: number }[]): number {
       return item.value;
     }
   }
-  return sorted[sorted.length - 1].value;
+  return lastOf(sorted).value;
 }
 
 export interface MeasuredSplit {
@@ -136,11 +140,10 @@ function segmentsWithin(a: Point, b: Point, c: Point, d: Point, reach: number): 
 }
 
 function waysCrossing(roads: Road[]): (polygon: Polygon) => boolean {
-  const index = new RectGrid<{ segment: Point[]; reach: number }>(CELL_M);
+  const index = new RectGrid<{ segment: [Point, Point]; reach: number }>(CELL_M);
   for (const road of roads) {
     const reach = inTunnel(road) ? road.width / 2 + TUNNEL_ROOM_M : 0;
-    for (let i = 0; i + 1 < road.line.length; i++) {
-      const segment = [road.line[i], road.line[i + 1]];
+    for (const segment of pairsOf(road.line)) {
       index.add(grownRect(bounds(segment), reach), { segment, reach });
     }
   }
@@ -152,8 +155,7 @@ function waysCrossing(roads: Road[]): (polygon: Polygon) => boolean {
         return true;
       }
       for (const ring of rings) {
-        for (let i = 0; i < ring.length; i++) {
-          const [c, d] = [ring[i], ring[(i + 1) % ring.length]];
+        for (const [c, d] of ringEdges(ring)) {
           if (segmentsCross(a, b, c, d) || (reach > 0 && segmentsWithin(a, b, c, d, reach))) {
             return true;
           }
@@ -258,7 +260,7 @@ function split(b: Building, base: number, parts: MeasuredPart[], cutSlivers: boo
   const all: Group[] = [];
   for (const piece of pieces) {
     const last = all[all.length - 1];
-    if (last && piece.top - last.tops[last.tops.length - 1].value <= SAME_HEIGHT_M) {
+    if (last && piece.top - lastOf(last.tops).value <= SAME_HEIGHT_M) {
       last.polygons.push(clip(piece.polygon));
       last.tops.push({ value: piece.top, weight: piece.area });
     } else {
@@ -270,18 +272,18 @@ function split(b: Building, base: number, parts: MeasuredPart[], cutSlivers: boo
   if (groups.length < 2) {
     return undefined;
   }
-  const covered = clipping.union(clip(pieces[0].polygon), ...pieces.slice(1).map((p) => clip(p.polygon)));
+  const covered = clipping.union(clip(firstOf(pieces).polygon), ...pieces.slice(1).map((p) => clip(p.polygon)));
   let uncovered = clipping.difference(outline, covered);
   for (const group of cutSlivers ? groups : []) {
     uncovered = giveNear(group, uncovered, SLIVER_M);
   }
   for (const rest of polygons(uncovered)) {
     const centre: Point = ringCentroid(rest.outer);
-    let nearest = groups[0];
+    let nearest = firstOf(groups);
     let distance = Infinity;
     for (const group of groups) {
-      for (const [outer] of group.polygons) {
-        const d = distanceToRing(centre, withoutClosingPoint(outer));
+      for (const polygon of group.polygons) {
+        const d = distanceToRing(centre, withoutClosingPoint(firstOf(polygon)));
         if (d < distance) {
           [nearest, distance] = [group, d];
         }
@@ -292,8 +294,7 @@ function split(b: Building, base: number, parts: MeasuredPart[], cutSlivers: boo
   const made: Building[] = [];
   for (const group of groups) {
     const height = weightedMedian(group.tops);
-    const [first, ...others] = group.polygons;
-    for (const polygon of polygons(clipping.union(first, ...others))) {
+    for (const polygon of polygons(clipping.union(firstOf(group.polygons), ...group.polygons.slice(1)))) {
       if (polygonArea(polygon) < MIN_PART_M2) {
         continue;
       }

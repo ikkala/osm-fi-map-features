@@ -2,6 +2,7 @@ import { distanceToSegment, grownRect, pointInPolygon, polygonTest, RectGrid, re
 import type { Dam } from "./landmarks.ts";
 import { bounds, type Building } from "./osm.ts";
 import { FLAT_M, MIN_STEP_M, BUILDING_WALL_REACH_M, slopeEnd, STRETCH_M, type GroundStep } from "./retainingWalls.ts";
+import { firstOf, itemAt, pairsOf } from "./sequences.ts";
 
 const THROUGH_MARGIN_M = 1;
 const DEFAULT_WAY_WIDTH_M = 3;
@@ -36,9 +37,9 @@ export function buildingSteps(
   const waters = index(water.map((polygon) => ({ item: polygonTest(polygon), box: bounds(polygon.outer) })), WATER_CELL_M);
   const wet = (p: Point) => waters.near({ minX: p[0], minY: p[1], maxX: p[0], maxY: p[1] }, 0).some((inside) => inside(p));
   // steps within a slope's reach climb it: the slope is the ground's
-  const climbed = nearSegments(ways.filter((way) => way.kind === "steps").flatMap((way) => lineSegments(way.line)));
+  const climbed = nearSegments(ways.filter((way) => way.kind === "steps").flatMap((way) => pairsOf(way.line)));
   // a dam within a slope's reach stands on its ground
-  const damNear = nearSegments(dams.flatMap(({ line, outline }) => (outline ? ringEdges(outline) : lineSegments(line ?? []))));
+  const damNear = nearSegments(dams.flatMap(({ line, outline }) => (outline ? ringEdges(outline) : pairsOf(line ?? []))));
   const outlines = buildings.filter((b) => !b.part);
   const byOutline = index(outlines.map((b) => ({ item: b, box: bounds(b.polygon.outer) })));
   const partsInNoOutline = buildings.filter((b) => {
@@ -54,10 +55,10 @@ export function buildingSteps(
   const others = index(walled.map((b) => ({ item: b, box: bounds(b.polygon.outer) })));
   const segments = index(
     ways.flatMap((way) =>
-      way.line.slice(1).map((q, i) => {
-        const p = way.line[i];
-        return { item: { p, q, half: (way.width ?? DEFAULT_WAY_WIDTH_M) / 2 }, box: { minX: Math.min(p[0], q[0]), minY: Math.min(p[1], q[1]), maxX: Math.max(p[0], q[0]), maxY: Math.max(p[1], q[1]) } };
-      }),
+      pairsOf(way.line).map(([p, q]) => ({
+        item: { p, q, half: (way.width ?? DEFAULT_WAY_WIDTH_M) / 2 },
+        box: { minX: Math.min(p[0], q[0]), minY: Math.min(p[1], q[1]), maxX: Math.max(p[0], q[0]), maxY: Math.max(p[1], q[1]) },
+      })),
     ),
   );
   const steps: GroundStep[] = [];
@@ -120,13 +121,12 @@ function footOf(at: (d: number) => number | undefined, inside: number | undefine
     const end = heights.length >= 3 ? slopeEnd(heights.slice(-3), -1) : undefined;
     if (end === 0) {
       const footOut = heights.length - 3;
-      return footOut > 0 && heights[0] - heights[footOut] >= MIN_STEP_M ? { foot: heights[footOut], footOut } : undefined;
+      const foot = itemAt(heights, footOut);
+      return footOut > 0 && firstOf(heights) - foot >= MIN_STEP_M ? { foot, footOut } : undefined;
     }
   }
   return undefined;
 }
-
-const lineSegments = (line: readonly Point[]) => line.slice(1).map((q, i): [Point, Point] => [line[i], q]);
 
 function nearSegments(segments: [Point, Point][]): (p: Point, reach: number) => boolean {
   const indexed = index(segments.map((segment) => ({ item: segment, box: bounds(segment) })));
@@ -138,8 +138,8 @@ function throughPoints(polygon: Polygon, segments: { p: Point; q: Point; half: n
   for (const { p, q, half } of segments) {
     const inside = pointInPolygon([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], polygon);
     for (const ring of [polygon.outer, ...polygon.holes]) {
-      for (let i = 0; i < ring.length; i++) {
-        const hit = meet(p, q, ring[i], ring[(i + 1) % ring.length]);
+      for (const [a, b] of ringEdges(ring)) {
+        const hit = meet(p, q, a, b);
         if (hit && (inside || hit.crosses)) {
           points.push({ at: hit.at, reach: half + THROUGH_MARGIN_M });
         }

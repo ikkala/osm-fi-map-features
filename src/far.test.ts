@@ -38,7 +38,7 @@ function road(line: Point[], extra: Partial<Road> = {}): Road {
 function cell(cells: string, east: number, north: number): string {
   const x = Math.floor((east - 100) / 10);
   const y = Math.floor((300 - north) / 10);
-  return FAR_CLASSES[parseInt(cells[y * 10 + x], 36)];
+  return defined(FAR_CLASSES[parseInt(defined(cells[y * 10 + x]), 36)]);
 }
 
 test("farTile's cover paints areas, then roads, paths and rails over them but no tunnels, rows from the north", () => {
@@ -123,9 +123,10 @@ test("farTile resamples the heights to a coarse grid over the tile", () => {
 
 test("farTile marks a vessel's box and points its angle to the bow, the outline's narrower end", () => {
   const angle = Math.PI / 6;
-  const hull = (bow: number): Point[] =>
-    [[-15, -3], [7, -3], [15, 0], [7, 3], [-15, 3]].map(([u, v]): Point => {
-      const [along, across] = [u * bow, v];
+  const headingEast: Point[] = [[-15, -3], [7, -3], [15, 0], [7, 3], [-15, 3]];
+  const hull = (bow: number) =>
+    headingEast.map(([u, across]): Point => {
+      const along = u * bow;
       return [150 + along * Math.cos(angle) - across * Math.sin(angle), 250 + along * Math.sin(angle) + across * Math.cos(angle)];
     });
   const ahead = defined(farTile(tile({ buildings: [building(hull(1), { kind: "ship" })] }), 100).boxes[0]);

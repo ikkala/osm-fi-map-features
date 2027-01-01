@@ -20,7 +20,7 @@ function scan(z: (u: number, v: number) => number): [number, number, number][] {
     const [u, v] = [-11 + 22 * random(), -5 + 10 * random()];
     points.push([...toWorld(u, v), z(u, v) + (random() - 0.5) * 0.2]);
   }
-  const chimney = [[4, 1], [4.3, 1.2], [4.1, 0.8]];
+  const chimney: [number, number][] = [[4, 1], [4.3, 1.2], [4.1, 0.8]];
   for (const [u, v] of chimney) {
     points.push([...toWorld(u, v), z(u, v) + 1.5]);
   }

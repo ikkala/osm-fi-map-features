@@ -52,7 +52,7 @@ test("pitches outdoors mapped as rectangles get their sports and the box they fi
   defined(areas.find((a) => a.osm === "w1")).top = 96.5;
   const boxes = pitchBoxes(pitches, areas, features.buildings);
   assert.deepEqual(boxes.map((p) => p.osm), ["w1", "w2"]);
-  const [soccer, tennis] = boxes;
+  const [soccer, tennis] = [defined(boxes[0]), defined(boxes[1])];
   assert.deepEqual(
     [soccer.surface, soccer.point.map((v) => v.toFixed(1)), ((soccer.angle * 180) / Math.PI).toFixed(1), soccer.length.toFixed(1), soccer.width.toFixed(1), soccer.top],
     ["sand", ["100.0", "50.0"], "30.0", "40.0", "25.0", 96.5],
@@ -102,9 +102,9 @@ test("a pitch goes whole to the tile its box's middle is in, while its area is c
   const empty: MapFeatures = { roads: [], rails: [], buildings: [], areas: [], trees: [], lamps: [], crossings: [], signals: [], gates: [], barriers: [], playEquipment: [], bridgeDecks: [] };
   const outer: [number, number][] = [[80, 10], [140, 10], [140, 50], [80, 50]];
   const pitch: Pitch = { osm: "w1", sports: ["soccer"], point: [110, 30], angle: 0, length: 60, width: 40, top: 96 };
-  const [west, east] = cutIntoTiles({ ...empty, areas: [{ ...area("w1", outer), top: 96 }], pitches: [pitch] }, [{ x: 0, y: 0 }, { x: 1, y: 0 }], 100);
-  assert.deepEqual([defined(west.pitches).length, defined(east.pitches).map((p) => p.osm)], [0, ["w1"]]);
-  assert.deepEqual([west.areas.map((a) => a.top), east.areas.map((a) => a.top)], [[96], [96]]);
+  const tiles = cutIntoTiles({ ...empty, areas: [{ ...area("w1", outer), top: 96 }], pitches: [pitch] }, [{ x: 0, y: 0 }, { x: 1, y: 0 }], 100);
+  assert.deepEqual(tiles.map((tile) => defined(tile.pitches).map((p) => p.osm)), [[], ["w1"]]);
+  assert.deepEqual(tiles.map((tile) => tile.areas.map((a) => a.top)), [[96], [96]]);
 });
 
 test("no pitches, no boxes", () => {

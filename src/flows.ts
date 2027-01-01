@@ -6,6 +6,7 @@ import { pushTo, type Point } from "./geometry.ts";
 import { WALKWAYS } from "./ways.ts";
 import { inTunnel } from "./profile.ts";
 import { falloff } from "./footfall.ts";
+import { itemAt, pairsOf } from "./sequences.ts";
 
 export type FlowMode = "walking" | "cycling" | "driving";
 
@@ -59,7 +60,8 @@ const FEW_ALLOWED_SHARE = 0.2;
 /** Vehicles a day; 0 where cars may not drive and in tunnels neither on a floor nor under a lid */
 export function estimateMotorTraffic(road: FlowRoad): number {
   const byKind = FINNISH_DEFAULTS_MEASURED_IN_TAMPERE.vehiclesByRoadKind;
-  const base = road.kind === "service" && road.service !== undefined ? (DAILY_VEHICLES_BY_SERVICE[road.service] ?? byKind.service) : (byKind[road.kind] ?? 0);
+  const byService = road.kind === "service" && road.service !== undefined ? DAILY_VEHICLES_BY_SERVICE[road.service] : undefined;
+  const base = byService ?? byKind[road.kind] ?? 0;
   const hidden = inTunnel(road) && road.floor === undefined && road.lid === undefined;
   if (hidden || (road.motorVehicle !== undefined && NOT_ALLOWED.has(road.motorVehicle))) {
     return 0;
@@ -88,7 +90,7 @@ interface Match {
   value: number;
 }
 
-type Grid = Map<string, { road: FlowRoad; values: number[]; k: number }[]>;
+type Grid = Map<string, { road: FlowRoad; a: Point; b: Point; valueAtA: number; valueAtB: number }[]>;
 
 function segmentGrid(roads: FlowRoad[], mode: FlowMode): Grid {
   const cells: Grid = new Map();
@@ -97,11 +99,12 @@ function segmentGrid(roads: FlowRoad[], mode: FlowMode): Grid {
     if (!values) {
       continue;
     }
-    for (let k = 0; k + 1 < road.line.length; k++) {
-      const [[ae, an], [be, bn]] = [road.line[k], road.line[k + 1]];
+    for (const [k, [a, b]] of pairsOf(road.line).entries()) {
+      const [[ae, an], [be, bn]] = [a, b];
+      const segment = { road, a, b, valueAtA: itemAt(values, k), valueAtB: itemAt(values, k + 1) };
       for (let i = Math.floor(Math.min(ae, be) / MATCH_M); i <= Math.floor(Math.max(ae, be) / MATCH_M); i++) {
         for (let j = Math.floor(Math.min(an, bn) / MATCH_M); j <= Math.floor(Math.max(an, bn) / MATCH_M); j++) {
-          pushTo(cells, `${i},${j}`, { road, values, k });
+          pushTo(cells, `${i},${j}`, segment);
         }
       }
     }
@@ -115,8 +118,7 @@ function nearestRoad(cells: Grid, [e, n]: Point): Match | undefined {
   const [ci, cj] = [Math.floor(e / MATCH_M), Math.floor(n / MATCH_M)];
   for (let i = ci - 1; i <= ci + 1; i++) {
     for (let j = cj - 1; j <= cj + 1; j++) {
-      for (const { road, values, k } of cells.get(`${i},${j}`) ?? []) {
-        const [a, b] = [road.line[k], road.line[k + 1]];
+      for (const { road, a, b, valueAtA, valueAtB } of cells.get(`${i},${j}`) ?? []) {
         const [de, dn] = [b[0] - a[0], b[1] - a[1]];
         const lengthSq = de * de + dn * dn;
         const t = lengthSq > 0 ? Math.min(1, Math.max(0, ((e - a[0]) * de + (n - a[1]) * dn) / lengthSq)) : 0;
@@ -124,7 +126,7 @@ function nearestRoad(cells: Grid, [e, n]: Point): Match | undefined {
         const distance = Math.hypot(e - at[0], n - at[1]);
         if (distance < bestDistance) {
           bestDistance = distance;
-          best = { road, at, a, b, value: values[k] + (values[k + 1] - values[k]) * t };
+          best = { road, at, a, b, value: valueAtA + (valueAtB - valueAtA) * t };
         }
       }
     }
@@ -183,7 +185,7 @@ export function pullFlows(roads: FlowRoad[], others: FlowRoad[], counts: FlowCou
       }
       const farthest = Math.max(settings.sameRoadReachM, settings.otherRoadReachM);
       result[settings.flowField] = values.map((value, i) => {
-        const p = road.line[i];
+        const p = itemAt(road.line, i);
         let pull = 0;
         let weight = settings.estimateWeight;
         for (const r of residuals[mode]) {

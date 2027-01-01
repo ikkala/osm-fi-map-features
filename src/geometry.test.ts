@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { clipPolyline, clipRing, densify, indexBoxes, orientedBox, pointInPolygon, polygonTest, RectGrid, ringArea, simplifyLine, simplifyRing, stitchRings, triangulate, type Point, type Polygon } from "./geometry.ts";
+import { itemAt } from "./sequences.ts";
 import { defined } from "./testing.ts";
 
 const rect = { minX: 0, minY: 0, maxX: 10, maxY: 10 };
@@ -61,7 +62,7 @@ test("polygonTest answers as pointInPolygon on a large jagged polygon with a hol
   const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2400 - 1200;
   for (let k = 0; k < 20000; k++) {
     // every fourth point at a vertex's height, where rays meet vertices
-    const p: Point = k % 4 === 0 ? [random(), polygon.outer[k % 400][1]] : [random(), random()];
+    const p: Point = k % 4 === 0 ? [random(), itemAt(polygon.outer, k % 400)[1]] :[random(), random()];
     assert.equal(test(p), pointInPolygon(p, polygon), `at ${p}`);
   }
 });
@@ -103,9 +104,10 @@ test("triangulate covers a polygon with a hole", () => {
   const hole: Point[] = [[4, 4], [4, 6], [6, 6], [6, 4]];
   const indices = triangulate({ outer, holes: [hole] });
   const vertices = [...outer, ...hole];
+  const corners = indices.map((i) => itemAt(vertices, i));
   let area = 0;
-  for (let i = 0; i < indices.length; i += 3) {
-    area += Math.abs(ringArea([vertices[indices[i]], vertices[indices[i + 1]], vertices[indices[i + 2]]]));
+  for (let i = 0; i < corners.length; i += 3) {
+    area += Math.abs(ringArea(corners.slice(i, i + 3)));
   }
   assert.equal(indices.length, 8 * 3);
   assert.equal(area, 100 - 4);

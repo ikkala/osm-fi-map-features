@@ -34,7 +34,7 @@ test("latticed is the projection at the lattice's points and continuous across s
   for (const [e, n] of [
     [100, 55],
     [37, 200],
-  ]) {
+  ] as const) {
     const [a, b] = [at(e - 1e-9, n - 1e-9), at(e, n)];
     assert.ok(Math.abs(a[0] - b[0]) < 1e-6 && Math.abs(a[1] - b[1]) < 1e-6);
   }
@@ -56,7 +56,7 @@ test("a tile's ground in a cell a step line crosses is the grid's out on the poi
   assert.equal(ground(5, 4), plain(5 - reach, 4));
   // the lines are to decimeters: a point that near is on it
   assert.equal(ground(5.05, 4), plain(5 - reach, 4));
-  const [inUncrossedCell, pastLineEnd]: Point[] = [[3.5, 4], [5.5, 9]];
+  const [inUncrossedCell, pastLineEnd]: [Point, Point] = [[3.5, 4], [5.5, 9]];
   assert.equal(ground(...inUncrossedCell), plain(...inUncrossedCell));
   assert.equal(ground(...pastLineEnd), plain(...pastLineEnd));
   // a line on the grid's points has the step smoothed into the cells either side
@@ -170,8 +170,9 @@ test("a tile gets the pieces of the step lines within reach of it", () => {
 test("a tile gets the step lines under a building of its own that reaches far past its edge, not those beside it", () => {
   const outer: Point[] = [[20, 40], [190, 40], [190, 60], [20, 60]];
   const longBuilding: Building = { osm: "w1", kind: "yes", part: false, hasParts: false, height: 10, minHeight: 0, polygon: { outer, holes: [] } };
-  const [own, beside] = [0, 1].map((x): Tile => ({ x, y: 0, roads: [], rails: [], buildings: x === 0 ? [longBuilding] : [], areas: [], trees: [], lamps: [], crossings: [], signals: [], gates: [], barriers: [], playEquipment: [], bridgeDecks: [] }));
-  const [under, farFromBuilding]: Point[][] = [[[180, 45], [180, 55]], [[180, 80], [180, 90]]];
+  const tile = (x: number, buildings: Building[]): Tile => ({ x, y: 0, roads: [], rails: [], buildings, areas: [], trees: [], lamps: [], crossings: [], signals: [], gates: [], barriers: [], playEquipment: [], bridgeDecks: [] });
+  const [own, beside] = [tile(0, [longBuilding]), tile(1, [])];
+  const [under, farFromBuilding]: [Point[], Point[]] = [[[180, 45], [180, 55]], [[180, 80], [180, 90]]];
   cutGroundSteps(new Map([["0_0", own], ["1_0", beside]]), [under, farFromBuilding], 100);
   assert.deepEqual(own.groundSteps, [under]);
   assert.deepEqual(beside.groundSteps, [under, farFromBuilding]);

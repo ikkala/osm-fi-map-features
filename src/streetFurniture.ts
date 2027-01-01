@@ -3,6 +3,7 @@ import { counterClockwiseFromEastDeg } from "./landmarks.ts";
 import { barrier, bounds, isClosed, meters, truthy, unionQuery, type Barrier, type Building, type GeoBox, type OverpassResponse, type Road } from "./osm.ts";
 import { latLonMeters, type GeoPoint } from "./projection.ts";
 import { lower } from "./seamarks.ts";
+import { firstOf } from "./sequences.ts";
 import { barrierWays } from "./streets.ts";
 
 export type StreetFurnitureKind =
@@ -107,7 +108,7 @@ export function parseStreetFurniture(elements: OverpassResponse["elements"], ori
     if (element.type === "way" && tags.barrier === "guard_rail" && element.geometry) {
       const points = dedupe(element.geometry.map(toPoint));
       if (points.length >= 2) {
-        guardRails.push(barrier(`w${element.id}`, "guard_rail", tags, isClosed(element.geometry) ? [...points, points[0]] : points));
+        guardRails.push(barrier(`w${element.id}`, "guard_rail", tags, isClosed(element.geometry) ? [...points, firstOf(points)] : points));
       }
       continue;
     }

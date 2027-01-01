@@ -5,6 +5,7 @@ import { deckAt } from "./bridges.ts";
 import { DeckIndex } from "./deckIndex.ts";
 import { bounds, type Barrier, type Gate, type MapFeatures } from "./osm.ts";
 import { inTunnel, isBridge, profileOf } from "./profile.ts";
+import { itemAt, lastOf, pairsOf } from "./sequences.ts";
 import { ROOM_SIDE_M, widthOf } from "./ways.ts";
 
 const OPENING_MARGIN_M = 0.4;
@@ -38,11 +39,13 @@ export function openBarriers(features: MapFeatures): number {
       if (!rectsMeet(way.box, box)) {
         continue;
       }
-      for (let i = 0; i + 1 < barrier.line.length; i++) {
-        for (let j = 0; j + 1 < way.line.length; j++) {
-          const hit = crossing(barrier.line[i], barrier.line[i + 1], way.line[j], way.line[j + 1], way.width + OPENING_MARGIN_M);
+      const waySegments = pairsOf(way.line);
+      for (const [i, [a, c]] of pairsOf(barrier.line).entries()) {
+        for (const [p, q] of waySegments) {
+          const hit = crossing(a, c, p, q, way.width + OPENING_MARGIN_M);
           if (hit) {
-            const at = lengths[i] + hit.at * (lengths[i + 1] - lengths[i]);
+            const start = itemAt(lengths, i);
+            const at = start + hit.at * (itemAt(lengths, i + 1) - start);
             cuts.push([at - hit.half, at + hit.half]);
           }
         }
@@ -73,11 +76,11 @@ function portals(features: MapFeatures): { line: Point[]; width: number }[] {
     const width = widthOf(way) + ROOM_SIDE_M * 2;
     for (const line of [way.line, [...way.line].reverse()]) {
       const lengths = distancesAlong(line);
-      const [end, next] = [line[0], line[1]];
+      const [end, next] = [itemAt(line, 0), itemAt(line, 1)];
       const length = Math.hypot(next[0] - end[0], next[1] - end[1]);
       if ((points.get(pointKey(end)) ?? 0) < 2 && length > 0) {
         const out: Point = [end[0] - ((next[0] - end[0]) / length) * PORTAL_M, end[1] - ((next[1] - end[1]) / length) * PORTAL_M];
-        result.push({ line: [out, ...between(line, lengths, 0, Math.min(PORTAL_M, lengths[lengths.length - 1]))], width });
+        result.push({ line: [out, ...between(line, lengths, 0, Math.min(PORTAL_M, lastOf(lengths)))], width });
       }
     }
   }
@@ -104,13 +107,13 @@ export function leaveOutOnDecks(features: MapFeatures, heightAt: (e: number, n: 
     const raised = bridgeRailing(barrier);
     const out = raised ? RAILING_ON_DECK_M : ON_DECK_M;
     const lengths = distancesAlong(barrier.line);
-    const total = lengths[lengths.length - 1];
+    const total = lastOf(lengths);
     const cuts: [number, number][] = [];
     const samplesAlongM = Array.from({ length: Math.ceil(total / SAMPLE_M) + 1 }, (_, i) => Math.min(i * SAMPLE_M, total));
     for (const d of samplesAlongM) {
-      const [p] = between(barrier.line, lengths, d, d);
-      const [from] = between(barrier.line, lengths, Math.max(0, d - SAMPLE_M / 2), Math.max(0, d - SAMPLE_M / 2));
-      const [to] = between(barrier.line, lengths, Math.min(total, d + SAMPLE_M / 2), Math.min(total, d + SAMPLE_M / 2));
+      const p = pointAt(barrier.line, lengths, d);
+      const from = pointAt(barrier.line, lengths, Math.max(0, d - SAMPLE_M / 2));
+      const to = pointAt(barrier.line, lengths, Math.min(total, d + SAMPLE_M / 2));
       const ground = heightAt(...p);
       const on = decks.coversNear(p, out).some(({ kind, line, heights, half, edge, segment: nearest, distance }) => {
         const across = half + edge;
@@ -122,7 +125,7 @@ export function leaveOutOnDecks(features: MapFeatures, heightAt: (e: number, n: 
         if (barrier.kind === "retaining_wall") {
           return false;
         }
-        if (sineBetween(from, to, line[nearest], line[nearest + 1]) >= CROSSING_SINE) {
+        if (sineBetween(from, to, itemAt(line, nearest), itemAt(line, nearest + 1)) >= CROSSING_SINE) {
           // it passes under the deck, unless the deck is too low for it, as where the bridge lands
           return distance <= across && ground !== undefined && deckAt(line, heights, p) - ground < barrier.height + MIN_UNDER_DECK_M;
         }
@@ -170,9 +173,9 @@ function gateCuts(line: Point[], lengths: number[], gate: Gate): [number, number
   const [ue, un] = [Math.cos((gate.across * Math.PI) / 180), Math.sin((gate.across * Math.PI) / 180)];
   const posts: Point[] = [-1, 1].map((side) => [gate.point[0] + (ue * side * gate.width) / 2, gate.point[1] + (un * side * gate.width) / 2]);
   const cuts: [number, number][] = [];
-  for (let i = 0; i + 1 < line.length; i++) {
-    const [a, b] = [line[i], line[i + 1]];
-    const length = lengths[i + 1] - lengths[i];
+  for (const [i, [a, b]] of pairsOf(line).entries()) {
+    const start = itemAt(lengths, i);
+    const length = itemAt(lengths, i + 1) - start;
     if (length <= 0 || distanceToSegment(gate.point, a, b) > GATE_IN_BARRIER_M) {
       continue;
     }
@@ -184,14 +187,14 @@ function gateCuts(line: Point[], lengths: number[], gate: Gate): [number, number
     const along = posts.map((p) => (p[0] - a[0]) * de + (p[1] - a[1]) * dn);
     const [from, to] = [Math.max(0, Math.min(...along)), Math.min(length, Math.max(...along))];
     if (to > from) {
-      cuts.push([lengths[i] + from, lengths[i] + to]);
+      cuts.push([start + from, start + to]);
     }
   }
   return cuts;
 }
 
 export function cutOut(line: Point[], lengths: number[], cutsAlongM: [number, number][]): Point[][] {
-  const total = lengths[lengths.length - 1];
+  const total = lastOf(lengths);
   const sorted = [...cutsAlongM].sort((a, b) => a[0] - b[0]);
   const kept: [number, number][] = [];
   let from = 0;
@@ -208,15 +211,21 @@ export function cutOut(line: Point[], lengths: number[], cutsAlongM: [number, nu
 }
 
 function between(line: Point[], lengths: number[], fromM: number, toM: number): Point[] {
-  const at = (d: number): Point => {
-    let i = 0;
-    while (i + 2 < lengths.length && lengths[i + 1] < d) {
-      i++;
-    }
-    const span = lengths[i + 1] - lengths[i];
-    const t = span > 0 ? (d - lengths[i]) / span : 0;
-    return [line[i][0] + (line[i + 1][0] - line[i][0]) * t, line[i][1] + (line[i + 1][1] - line[i][1]) * t];
-  };
-  const inside = line.filter((_, i) => lengths[i] > fromM && lengths[i] < toM);
-  return [at(fromM), ...inside, at(toM)];
+  const inside = line.filter((_, i) => {
+    const d = itemAt(lengths, i);
+    return d > fromM && d < toM;
+  });
+  return [pointAt(line, lengths, fromM), ...inside, pointAt(line, lengths, toM)];
+}
+
+function pointAt(line: Point[], lengths: number[], d: number): Point {
+  let i = 0;
+  while (i + 2 < lengths.length && itemAt(lengths, i + 1) < d) {
+    i++;
+  }
+  const start = itemAt(lengths, i);
+  const span = itemAt(lengths, i + 1) - start;
+  const t = span > 0 ? (d - start) / span : 0;
+  const [a, c] = [itemAt(line, i), itemAt(line, i + 1)];
+  return [a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t];
 }

@@ -74,7 +74,7 @@ test("rooms meeting at an opening between two parts take the higher ceiling ther
     const k = room.sections.findIndex(([l]) => Math.abs(l[0] - x) < 1e-6);
     return (room.grounds?.[k] ?? 0) + room.height;
   };
-  assert.ok(Math.abs(at(rooms[0], 12) - 88) < 1e-9 && Math.abs(at(rooms[1], 12) - 88) < 1e-9);
+  assert.ok(rooms.every((room) => Math.abs(at(room, 12) - 88) < 1e-9));
   const ceilings = new Map([[0, 89], [12, 88], [24, 87]]);
   for (const b of [west, east]) {
     for (const o of b.passages ?? []) {
@@ -95,7 +95,7 @@ test("a room up a slope meets a level one beside its low end at its ceiling ther
   ]);
   raisePassagesUpSlopes([building], heightAt);
   const [way, walk] = building.passageRooms ?? [];
-  assert.ok(way.grounds && walk.grounds === undefined);
+  assert.ok(way?.grounds && walk && walk.grounds === undefined);
   const ceiling = (walk.ground ?? 84) + walk.height;
   assert.ok(ceiling > 87.5 && ceiling < 88, `the walk's ceiling at ${ceiling}`);
   assert.ok(Math.abs((way.grounds[0] ?? 0) + way.height - 89) < 1e-9);

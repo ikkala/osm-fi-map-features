@@ -3,6 +3,7 @@
 import { bounds, type Area, type MapFeatures, type Rail, type Road, type Tree } from "./osm.ts";
 import { distanceToRing, distanceToSegment, grownRect, pointInPolygon, polygonTest, pushTo, RectGrid, segmentGrid, type Point, type Rect } from "./geometry.ts";
 import { inTunnel, outOfTunnelsAndSpans } from "./profile.ts";
+import { lastOf, pairsOf } from "./sequences.ts";
 import { RAIL_WIDTH_M } from "./ways.ts";
 
 const SAME_TREE_M = 4;
@@ -205,9 +206,7 @@ export function plantForests(features: MapFeatures, within: Rect): number {
     ...features.rails.filter((rail) => !inTunnel(rail)).map((rail) => ({ line: rail.line, clearance: RAIL_WIDTH_M / 2 + ROAD_CLEARANCE_M })),
   ];
   for (const { line, clearance } of lines) {
-    for (let k = 0; k + 1 < line.length; k++) {
-      const a = line[k];
-      const b = line[k + 1];
+    for (const [a, b] of pairsOf(line)) {
       blockers.add(grownRect(bounds([a, b]), clearance), (p) => distanceToSegment(p, a, b) < clearance);
     }
   }
@@ -242,7 +241,7 @@ export function plantForests(features: MapFeatures, within: Rect): number {
           continue;
         }
         const r = cellRandom(i, j, 4);
-        const plant = mix.find((m) => r < m.cumulativeShare) ?? mix[mix.length - 1];
+        const plant = mix.find((m) => r < m.cumulativeShare) ?? lastOf(mix);
         const height = plant.minHeight + (plant.maxHeight - plant.minHeight) * cellRandom(i, j, 5);
         features.trees.push({ point, kind: plant.kind, height, ...(plant.genus && { genus: plant.genus }) });
         plants.add(point);

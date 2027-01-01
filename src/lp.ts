@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
 import type { Highs } from "highs";
+import { lastOf } from "./sequences.ts";
 
 // its CommonJS build: the types read the package as CommonJS
 const loadHighs: () => Promise<Highs> = createRequire(import.meta.url)("highs");
@@ -21,7 +22,7 @@ export function loadLp(): Promise<SolveLp> {
   loading ??= loadHighs().then((highs) => ({ cost, lower, upper, rows }) => {
     const starts = [0];
     const terms = rows.flatMap((r) => {
-      starts.push(starts[starts.length - 1] + r.terms.size);
+      starts.push(lastOf(starts) + r.terms.size);
       return [...r.terms];
     });
     const matrix = { format: "csr" as const, numRows: rows.length, numCols: cost.length, starts, indices: terms.map(([c]) => c), values: terms.map(([, v]) => v) };

@@ -67,10 +67,12 @@ test("street furniture with its kind, own kind, facing and the tags that tell it
       ["n14", "bus_stop", [150, 60], undefined, undefined],
     ],
   );
-  const [bench, , recycling, , cabinet] = furniture;
+  const byOsm = (osm: string) => defined(furniture.find((f) => f.osm === osm));
+  const bench = byOsm("n1");
   assert.deepEqual([bench.backrest, bench.material, bench.colour], [false, "wood", "#336699"]);
+  const [recycling, cabinet] = [byOsm("n3"), byOsm("n6")];
   assert.deepEqual([recycling.operator, cabinet.height], ["Rinki", 1.4]);
-  const stop = defined(furniture.find((f) => f.osm === "n13"));
+  const stop = byOsm("n13");
   assert.deepEqual([stop.name, stop.ref, stop.shelter, stop.bench, stop.bin], ["Keskustori", "0001", true, true, false]);
   assert.deepEqual(
     guardRails.map((r) => [r.osm, r.kind, r.height, r.heightEstimated, r.material, r.line.map(round)]),
@@ -109,8 +111,9 @@ test("barriers among the furniture lie across their ways, and bus stops tell the
 test("street furniture goes to the tile its point is in, only when the import had it", () => {
   const empty: MapFeatures = { roads: [], rails: [], buildings: [], areas: [], trees: [], lamps: [], crossings: [], signals: [], gates: [], barriers: [], playEquipment: [], bridgeDecks: [] };
   const keys = [{ x: 0, y: 0 }, { x: 1, y: 0 }];
-  const [west, east] = cutIntoTiles({ ...empty, streetFurniture: parseStreetFurniture(elements, ORIGIN).furniture }, keys, 100);
-  assert.deepEqual(defined(east.streetFurniture).map((f) => f.osm), ["n13", "n14"]);
-  assert.equal(defined(west.streetFurniture).length, 10);
-  assert.equal(cutIntoTiles(empty, keys, 100)[0].streetFurniture, undefined);
+  const furnitureIn = (all: MapFeatures) => cutIntoTiles(all, keys, 100).map((tile) => tile.streetFurniture?.map((f) => f.osm));
+  const [west, east] = furnitureIn({ ...empty, streetFurniture: parseStreetFurniture(elements, ORIGIN).furniture });
+  assert.deepEqual(east, ["n13", "n14"]);
+  assert.equal(west?.length, 10);
+  assert.deepEqual(furnitureIn(empty), [undefined, undefined]);
 });

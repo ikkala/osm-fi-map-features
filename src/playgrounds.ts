@@ -1,8 +1,9 @@
 // OSM seldom tells a piece's direction: a way tells it by its line or outline, a swing lines up with the next swing in
 // its row, and other nodes with the nearest edge of the playground they stand in.
-import { boxCentre, distanceToSegment, inRect, orientedBox, pointInPolygon, ringArea, type Point, type Polygon, type Ring } from "./geometry.ts";
+import { boxCentre, distanceToSegment, inRect, orientedBox, pointInPolygon, ringArea, ringEdges, type Point, type Polygon, type Ring } from "./geometry.ts";
 import { bounds, meters, shapeOf, unionQuery, type GeoBox, type OverpassResponse, type PlayEquipment } from "./osm.ts";
 import { latLonMeters, type GeoPoint } from "./projection.ts";
+import { firstOf, lastOf } from "./sequences.ts";
 
 const SAME_PIECE_M = 1.5;
 const ROW_GAP_M = 6;
@@ -43,9 +44,9 @@ export function parsePlayEquipment(elements: OverpassResponse["elements"], origi
     if (closed) {
       result.push({ osm, kind, ...boxOf(points), outline: ringArea(points) > 0 ? points : [...points].reverse(), ...details });
     } else if (points.length === 1) {
-      result.push({ osm, kind, point: points[0], ...details });
+      result.push({ osm, kind, point: firstOf(points), ...details });
     } else {
-      const [a, b] = [points[0], points[points.length - 1]];
+      const [a, b] = [firstOf(points), lastOf(points)];
       const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
       if (length > 0) {
         result.push({ osm, kind, point: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], along: directionDeg(b[0] - a[0], b[1] - a[1]), length, ...details });
@@ -112,7 +113,7 @@ function mergeMappedTwice(equipment: PlayEquipment[]): PlayEquipment[] {
       result.push(piece);
       continue;
     }
-    const group = groups.find((g) => g[0].kind === piece.kind && g.some((p) => Math.hypot(p.point[0] - piece.point[0], p.point[1] - piece.point[1]) <= SAME_PIECE_M));
+    const group = groups.find((g) => firstOf(g).kind ===piece.kind && g.some((p) => Math.hypot(p.point[0] - piece.point[0], p.point[1] - piece.point[1]) <= SAME_PIECE_M));
     if (group) {
       group.push(piece);
     } else {
@@ -122,7 +123,7 @@ function mergeMappedTwice(equipment: PlayEquipment[]): PlayEquipment[] {
   for (const group of groups) {
     const e = group.reduce((sum, p) => sum + p.point[0], 0) / group.length;
     const n = group.reduce((sum, p) => sum + p.point[1], 0) / group.length;
-    const merged: PlayEquipment = { ...group[0], point: [e, n] };
+    const merged: PlayEquipment = { ...firstOf(group), point: [e, n] };
     for (const other of group.slice(1)) {
       for (const key of ["capacity", "baby", "material", "height", "theme", "colour"] as const) {
         fillMissing(merged, other, key);
@@ -134,9 +135,9 @@ function mergeMappedTwice(equipment: PlayEquipment[]): PlayEquipment[] {
 }
 
 function nearestEdgeDeg(point: Point, polygon: Polygon): number {
-  const edges: [Point, Point][] = [polygon.outer, ...polygon.holes].flatMap((ring) => ring.map((p, i): [Point, Point] => [p, ring[(i + 1) % ring.length]]));
+  const edges = [polygon.outer, ...polygon.holes].flatMap((ring) => ringEdges(ring));
   const long = edges.filter(([a, b]) => Math.hypot(b[0] - a[0], b[1] - a[1]) >= MIN_EDGE_M);
-  let best: [Point, Point] = edges[0];
+  let best = firstOf(edges);
   let distance = Infinity;
   for (const edge of long.length > 0 ? long : edges) {
     const d = distanceToSegment(point, edge[0], edge[1]);

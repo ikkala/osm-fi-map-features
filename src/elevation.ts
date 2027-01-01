@@ -2,6 +2,7 @@
 import proj4 from "proj4";
 import { requestKey, type CacheOptions } from "./cache.ts";
 import type { GeoPoint } from "./projection.ts";
+import { firstOf } from "./sequences.ts";
 
 export const ELEVATION_ATTRIBUTION = "Elevation model © Maanmittauslaitos (CC BY 4.0)";
 
@@ -49,11 +50,11 @@ export function parseAsciiGrid(text: string): ElevationGrid {
   for (;;) {
     const end = text.indexOf("\n", pos);
     const line = text.slice(pos, end < 0 ? text.length : end).trim();
-    const match = /^([A-Za-z_]+)\s+(\S+)$/.exec(line);
-    if (!match) {
+    const [, key, value] = /^([A-Za-z_]+)\s+(\S+)$/.exec(line) ?? [];
+    if (key === undefined) {
       break;
     }
-    header.set(match[1].toLowerCase(), Number(match[2]));
+    header.set(key.toLowerCase(), Number(value));
     pos = end < 0 ? text.length : end + 1;
   }
   const cols = header.get("ncols");
@@ -120,24 +121,30 @@ export function sampleElevation(grid: ElevationGrid, e: number, n: number): numb
   const r0 = Math.min(Math.max(Math.floor(fr), 0), grid.rows - 2);
   const tc = Math.min(Math.max(fc - c0, 0), 1);
   const tr = Math.min(Math.max(fr - r0, 0), 1);
-  const at = (c: number, r: number) => grid.values[r * grid.cols + c];
-  const corners = [at(c0, r0), at(c0 + 1, r0), at(c0, r0 + 1), at(c0 + 1, r0 + 1)];
-  if (corners.some((v) => v === grid.noData || !Number.isFinite(v))) {
+  const i = r0 * grid.cols + c0;
+  const [northWest, northEast] = [grid.values[i], grid.values[i + 1]];
+  const [southWest, southEast] = [grid.values[i + grid.cols], grid.values[i + grid.cols + 1]];
+  const { noData } = grid;
+  if (!measured(northWest, noData) || !measured(northEast, noData) || !measured(southWest, noData) || !measured(southEast, noData)) {
     return undefined;
   }
-  const top = corners[0] + (corners[1] - corners[0]) * tc;
-  const bottom = corners[2] + (corners[3] - corners[2]) * tc;
+  const top = northWest + (northEast - northWest) * tc;
+  const bottom = southWest + (southEast - southWest) * tc;
   return top + (bottom - top) * tr;
+}
+
+function measured(height: number | undefined, noData: number | undefined): height is number {
+  return height !== undefined && height !== noData && Number.isFinite(height);
 }
 
 /** Prefers a grid with cell centres all around the point: at an edge the height differs between grids */
 export function elevationAt(grids: ElevationGrid[]): (e: number, n: number) => number | undefined {
+  const first = firstOf(grids);
   if (grids.length === 1) {
-    const [grid] = grids;
-    return (e, n) => sampleElevation(grid, e, n);
+    return (e, n) => sampleElevation(first, e, n);
   }
   // neighbouring points are mostly in the same grid
-  let last = grids[0];
+  let last = first;
   const within = (grid: ElevationGrid, e: number, n: number) => (betweenCellCentres(grid, e, n) ? sampleElevation(grid, e, n) : undefined);
   return (e, n) => {
     const height = within(last, e, n);
@@ -209,7 +216,7 @@ export function mergeGrids(box: TmBox, cellSize: number, parts: ElevationGrid[])
       for (let c = 0; c < part.cols; c++) {
         const col = c + colOffset;
         const value = part.values[r * part.cols + c];
-        if (col >= 0 && col < cols && value !== part.noData) {
+        if (col >= 0 && col < cols && value !== undefined && value !== part.noData) {
           values[row * cols + col] = value;
         }
       }

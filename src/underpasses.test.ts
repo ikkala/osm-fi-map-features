@@ -23,7 +23,7 @@ test("over an underpass the ground is spanned between the gully's rims, along th
 
 test("outside the underpass's mouths and past the gully's rims the ground stays", () => {
   const { heightAt } = fillOverUnderpasses([tunnel([[-15, 0], [15, 0]]), over], gully);
-  for (const [e, n] of [[-16, 0], [15, 0], [20, 1], [0, 12], [0, -30]]) {
+  for (const [e, n] of [[-16, 0], [15, 0], [20, 1], [0, 12], [0, -30]] satisfies Point[]) {
     assert.equal(heightAt(e, n), gully(e, n));
   }
 });

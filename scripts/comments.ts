@@ -15,7 +15,7 @@ export interface Comment {
 export type AllowedComments = Map<string, Set<string>>;
 
 export function isCommentFree(file: string): boolean {
-  return COMMENT_FREE_DIRS.includes(file.split("/")[0]) && file.endsWith(".ts");
+  return COMMENT_FREE_DIRS.some((dir) => file.startsWith(`${dir}/`)) &&file.endsWith(".ts");
 }
 
 export function commentFreeFiles(root: string): string[] {
@@ -78,7 +78,7 @@ function rawComments(source: string): { start: number; end: number }[] {
   };
   while (at < source.length) {
     const start = at;
-    const char = source[at];
+    const char = source.charAt(at);
     if (source.startsWith("//", at) || (at === 0 && source.startsWith("#!"))) {
       skipTo(source.indexOf("\n", at));
       comments.push({ start, end: at });
@@ -95,7 +95,7 @@ function rawComments(source: string): { start: number; end: number }[] {
       continue;
     }
     const word = /^[\w$]+/.exec(source.slice(at, at + 200))?.[0];
-    const innermost = openBracesInTemplates.length - 1;
+    const openBraces = openBracesInTemplates.at(-1);
     if (word) {
       at += word.length;
       previous = word;
@@ -106,7 +106,7 @@ function rawComments(source: string): { start: number; end: number }[] {
     } else if (char === "`") {
       at++;
       skipTemplate();
-    } else if (char === "}" && openBracesInTemplates[innermost] === 0) {
+    } else if (char === "}" && openBraces === 0) {
       openBracesInTemplates.pop();
       at++;
       skipTemplate();
@@ -115,8 +115,8 @@ function rawComments(source: string): { start: number; end: number }[] {
       previous = ")";
       continue;
     } else {
-      if (innermost >= 0 && (char === "{" || char === "}")) {
-        openBracesInTemplates[innermost] += char === "{" ? 1 : -1;
+      if (openBraces !== undefined && (char === "{" || char === "}")) {
+        openBracesInTemplates[openBracesInTemplates.length - 1] = openBraces + (char === "{" ? 1 : -1);
       }
       at++;
     }

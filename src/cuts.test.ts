@@ -5,6 +5,7 @@ import { LID_EDGE_M, LID_THICKNESS_M, FITTED_LID_CLEARANCE_M, FIXED_COVER_CLEARA
 import type { Point } from "./geometry.ts";
 import type { Building, MapFeatures, Rail, Road } from "./osm.ts";
 import { isBridge } from "./profile.ts";
+import { firstOf, lastOf } from "./sequences.ts";
 
 const cut = (e: number, n: number) => (e >= 0 && Math.abs(n) <= 4 ? 95 : 102);
 const hill = () => 110;
@@ -51,7 +52,7 @@ test("coverCutTunnels gives the tunnel a lid, builds the ways over it as bridges
   const halfLidM = RAIL_WIDTH_M / 2 + LID_EDGE_M;
   const pieces = features.rails.filter((r) => r.osm === "w2");
   assert.deepEqual(
-    pieces.map((r) => [r.line[0][1], r.line[r.line.length - 1][1], r.bridge, isBridge(r)]),
+    pieces.map((r) => [firstOf(r.line)[1], lastOf(r.line)[1], r.bridge, isBridge(r)]),
     [[-40, -halfLidM, false, false], [-halfLidM, halfLidM, false, true], [halfLidM, 40, false, false]],
   );
   assert.deepEqual(pieces.map((r) => r.onLid), [undefined, true, undefined]);

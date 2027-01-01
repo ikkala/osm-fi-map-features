@@ -1,6 +1,7 @@
-import { inBoxFrame, orientedBox, ringArea, triangulate, type Point, type Polygon } from "./geometry.ts";
+import { inBoxFrame, orientedBox, ringArea, ringEdges, triangulate, type Point, type Polygon } from "./geometry.ts";
 import { GUESS_MIN_FILL, type Building } from "./osm.ts";
 import type { RoofFaces } from "./roofRidges.ts";
+import { itemAt, lastOf, pairsOf } from "./sequences.ts";
 
 /** Kept in the cache's files */
 export interface GambrelFit {
@@ -46,25 +47,33 @@ const TRIM_FLOOR_M = 0.3;
 
 export const GAMBREL_REACH_M = OFFSET_M + 0.5;
 
+type Row = [number, number, number];
+
+const determinant = ([a, b, c]: Row, [d, e, f]: Row, [g, h, i]: Row) => a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+
 function leastSquaresPlane(rows: [x1: number, x2: number, z: number][]): [atZero: number, perX1: number, perX2: number] | undefined {
-  const m = [0, 0, 0, 0, 0, 0, 0, 0, 0];
-  const r = [0, 0, 0];
+  let [n, s1, s2, s11, s12, s22] = [0, 0, 0, 0, 0, 0];
+  let [z0, z1, z2] = [0, 0, 0];
   for (const [x1, x2, z] of rows) {
-    const x = [1, x1, x2];
-    for (let i = 0; i < 3; i++) {
-      for (let j = 0; j < 3; j++) {
-        m[3 * i + j] += x[i] * x[j];
-      }
-      r[i] += x[i] * z;
-    }
+    n++;
+    s1 += x1;
+    s2 += x2;
+    s11 += x1 * x1;
+    s12 += x1 * x2;
+    s22 += x2 * x2;
+    z0 += z;
+    z1 += x1 * z;
+    z2 += x2 * z;
   }
-  const det = (a: number[]) => a[0] * (a[4] * a[8] - a[5] * a[7]) - a[1] * (a[3] * a[8] - a[5] * a[6]) + a[2] * (a[3] * a[7] - a[4] * a[6]);
-  const d = det(m);
-  if (Math.abs(d) < 1e-6 * Math.max(1, m[0] ** 3)) {
+  const d = determinant([n, s1, s2], [s1, s11, s12], [s2, s12, s22]);
+  if (Math.abs(d) < 1e-6 * Math.max(1, n ** 3)) {
     return undefined;
   }
-  const column = (k: number) => m.map((v, index) => (index % 3 === k ? r[Math.floor(index / 3)] : v));
-  return [det(column(0)) / d, det(column(1)) / d, det(column(2)) / d];
+  return [
+    determinant([z0, s1, s2], [z1, s11, s12], [z2, s12, s22]) / d,
+    determinant([n, z0, s2], [s1, z1, s12], [s2, z2, s22]) / d,
+    determinant([n, s1, z0], [s1, s11, z1], [s2, s12, z2]) / d,
+  ];
 }
 
 function leastSquaresLine(rows: [x1: number, x2: number, z: number][]): [atZero: number, perX1: number, perX2: 0] | undefined {
@@ -82,7 +91,7 @@ function leastSquaresLine(rows: [x1: number, x2: number, z: number][]): [atZero:
 
 export function median(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
-  return sorted.length === 0 ? 0 : sorted[Math.floor((sorted.length - 1) / 2)];
+  return sorted.length === 0 ? 0 : itemAt(sorted, Math.floor((sorted.length - 1) / 2));
 }
 
 function fitProfile(points: [fromRidgeM: number, height: number][], kneeM: number): { top: number; slope: number; lower: number; miss: number } | undefined {
@@ -99,7 +108,7 @@ function fitProfile(points: [fromRidgeM: number, height: number][], kneeM: numbe
     fit = f;
     const misses = points.map(([d, z]) => Math.abs(z - (f.top - f.slope * Math.min(d, kneeM) - f.lower * Math.max(d - kneeM, 0))));
     const limit = Math.max(TRIM_TIMES * median(misses), TRIM_FLOOR_M);
-    const next = points.filter((_, i) => misses[i] <= limit);
+    const next = points.filter((_, i) => itemAt(misses, i) <= limit);
     if (next.length < MIN_POINTS / 2 || next.length === kept.length) {
       break;
     }
@@ -123,7 +132,7 @@ export function fitGambrel(points: [east: number, north: number, height: number]
   let best: GambrelFit | undefined;
   for (const angle of [0, 90]) {
     const [halfRidge, run] = angle === 0 ? [box.length / 2, box.width / 2] : [box.width / 2, box.length / 2];
-    const turned = local.map(([u, v, z]) => (angle === 0 ? [u, v, z] : [v, -u, z]));
+    const turned = local.map(([u, v, z]): Row => (angle === 0 ? [u, v, z] : [v, -u, z]));
     let gambrel: GambrelFit | undefined;
     for (let offset = -OFFSET_M; offset <= OFFSET_M + 1e-9; offset += OFFSET_STEP_M) {
       const profile: [number, number][] = [];
@@ -235,8 +244,7 @@ function clipBetween(ring: Point[], t: (p: Point) => number, lo: number, hi: num
     [hi, (x: number) => x <= hi + 1e-9],
   ] as const) {
     const next: Point[] = [];
-    for (let i = 0; i < out.length; i++) {
-      const [a, b] = [out[i], out[(i + 1) % out.length]];
+    for (const [a, b] of ringEdges(out)) {
       const [ta, tb] = [t(a), t(b)];
       if (keep(ta)) {
         next.push(a);
@@ -270,24 +278,18 @@ export function profileFaces(outer: Point[], ridgeRad: number, profile: [runShar
   const t = (p: Point) => across(p) - middle;
   const share = (p: Point) => {
     const d = Math.min(1, Math.abs(t(p)) / run);
-    for (let i = 1; i < profile.length; i++) {
-      const [[d0, s0], [d1, s1]] = [profile[i - 1], profile[i]];
+    for (const [[d0, s0], [d1, s1]] of pairsOf(profile)) {
       if (d >= d1 || d1 <= d0) {
         continue;
       }
       return s0 + ((s1 - s0) * (d - d0)) / (d1 - d0);
     }
-    return profile[profile.length - 1][1];
+    return lastOf(profile)[1];
   };
   const pastEaves = run + 1;
   const cuts = profile.map(([d], i) => (i === profile.length - 1 ? pastEaves : d * run));
-  const bands: [number, number][] = [];
-  for (let i = cuts.length - 1; i > 0; i--) {
-    bands.push([-cuts[i], -cuts[i - 1]]);
-  }
-  for (let i = 1; i < cuts.length; i++) {
-    bands.push([cuts[i - 1], cuts[i]]);
-  }
+  const leftBands = pairsOf(cuts);
+  const bands = [...leftBands.map(([from, to]): [number, number] => [-to, -from]).reverse(), ...leftBands];
   const faces: RoofFaces = { points: [], triangles: [] };
   for (const [lo, hi] of bands) {
     const piece = clipBetween(outer, t, lo, hi);

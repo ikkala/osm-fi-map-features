@@ -1,6 +1,7 @@
 // Apart from openGround.ts, so that a web page can load it without the modules of Node that one needs. The grids are
 // size × size cells, row by row, a cell one unit wide.
 import { triangulate, type Point, type Polygon } from "./geometry.ts";
+import { present } from "./sequences.ts";
 
 function fillTriangle(cells: Uint8Array, size: number, value: number, a: Point, b: Point, c: Point): void {
   const area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
@@ -48,8 +49,9 @@ export function fillSegment(cells: Uint8Array, size: number, value: number, a: P
 export function fillPolygon(cells: Uint8Array, size: number, value: number, polygon: Polygon, toCell: (p: Point) => Point): void {
   const points = [polygon.outer, ...polygon.holes].flat().map(toCell);
   const triangles = triangulate(polygon);
+  const corner = (i: number) => present(points[present(triangles[i])]);
   for (let i = 0; i + 2 < triangles.length; i += 3) {
-    fillTriangle(cells, size, value, points[triangles[i]], points[triangles[i + 1]], points[triangles[i + 2]]);
+    fillTriangle(cells, size, value, corner(i), corner(i + 1), corner(i + 2));
   }
 }
 

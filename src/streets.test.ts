@@ -29,7 +29,7 @@ test("a crossing and a traffic signal go on the street, not on the footway acros
   );
   assert.equal(dropped, 1);
   assert.deepEqual(map.crossings.map((c) => [c.along, c.kind, c.width]), [[180, "tertiary", 7]]);
-  assert.equal(map.crossings[0].signals, true);
+  assert.equal(map.crossings[0]?.signals, true);
   assert.deepEqual(map.signals.map((s) => [s.point, s.along, s.direction]), [[[60, 0.4], 180, "forward"]]);
 });
 
@@ -64,7 +64,7 @@ test("a gate spans the way it is on, or lies in its fence, and a crossing on a b
     map,
   );
   assert.deepEqual(map.gates.map((g) => [g.point, g.across, g.width, g.locked]), [[[0, 30], 180, 4, undefined], [[20, 10], 90, 1, true]]);
-  assert.equal(map.crossings[0].base, 105);
+  assert.equal(map.crossings[0]?.base, 105);
 });
 
 test("a gate where ways meet spans the narrowest of them", () => {
@@ -188,7 +188,7 @@ test("leaveOutOnDecks takes a railing on a layer a little past a deck's edge as 
     map.barriers.map((b) => [b.osm, b.onDeck]),
     [["w2", true], ["w3", undefined]],
   );
-  assert.deepEqual(map.barriers[0].line, [[20, 6.5], [60, 6.5]]);
+  assert.deepEqual(map.barriers[0]?.line, [[20, 6.5], [60, 6.5]]);
 });
 
 test("leaveOutOnDecks keeps a barrier passing under a bridge high over it", () => {
@@ -201,7 +201,7 @@ test("leaveOutOnDecks keeps a barrier passing under a bridge high over it", () =
     map.barriers.map((b) => b.osm),
     ["w2"],
   );
-  assert.deepEqual(map.barriers[0].line, [[40, -20], [40, 20]]);
+  assert.deepEqual(map.barriers[0]?.line, [[40, -20], [40, 20]]);
 });
 
 test("leaveOutOnDecks leaves out a barrier across a bridge's way where it lands, and keeps a retaining wall under it and a parapet on it", () => {

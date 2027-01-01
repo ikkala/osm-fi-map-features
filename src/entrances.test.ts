@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { assignEntrances, guessEntrances, parseEntrances } from "./entrances.ts";
 import type { Point } from "./geometry.ts";
 import type { Building, Entrance, Road } from "./osm.ts";
+import { firstOf } from "./sequences.ts";
 
 function rectangle(x: number, y: number, width: number, depth: number, extra: Partial<Building> = {}): Building {
   const outer: Point[] = [[x, y], [x + width, y], [x + width, y + depth], [x, y + depth]];
@@ -23,8 +24,9 @@ test("parseEntrances keeps entrance nodes in meters, without entrance=no", () =>
     origin,
   );
   assert.equal(entrances.length, 1);
-  assert.equal(entrances[0].kind, "main");
-  assert.ok(near(entrances[0].at, [0, 0]));
+  const entrance = firstOf(entrances);
+  assert.equal(entrance.kind, "main");
+  assert.ok(near(entrance.at, [0, 0]));
 });
 
 test("parseEntrances keeps an entrance's staircase letter and its own house number", () => {
@@ -67,6 +69,6 @@ test("guessEntrances: staircases 18 m apart on a slab's street side, one main do
     [63, 0, "staircase", true],
   ]);
   assert.equal(house.entrances?.length, 1);
-  assert.ok(near(house.entrances?.[0].at ?? [0, 0], [10, 104]));
+  assert.ok(near(house.entrances?.[0]?.at ?? [0, 0], [10, 104]));
   assert.deepEqual([wideBlock.entrances, mapped.entrances?.length, part.entrances, windowless.entrances], [undefined, 1, undefined, undefined]);
 });

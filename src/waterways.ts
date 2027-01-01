@@ -6,6 +6,7 @@ import { clipPolyline, distancesAlong, distanceToSegment, inRect, pointKey, poly
 import { bounds, type Area, type GeoBox, type OverpassResponse } from "./osm.ts";
 import { inTunnel } from "./profile.ts";
 import { LocalProjection, type GeoPoint } from "./projection.ts";
+import { firstOf, itemAt, lastOf, pairsOf } from "./sequences.ts";
 import { tileName, tileRect, type Tile } from "./tiles.ts";
 
 export type WaterwayKind = "river" | "canal" | "stream";
@@ -77,8 +78,8 @@ export function parseWaterways(elements: OverpassResponse["elements"], origin: G
     }
     const tags = element.tags ?? {};
     const kind = tags.waterway === "river" || tags.waterway === "canal" || tags.waterway === "stream" ? tags.waterway : undefined;
-    const first = element.geometry[0];
-    const last = element.geometry[element.geometry.length - 1];
+    const first = firstOf(element.geometry);
+    const last = lastOf(element.geometry);
     if (!kind || tags.natural === "water" || tags.area === "yes" || (first.lat === last.lat && first.lon === last.lon)) {
       continue;
     }
@@ -128,14 +129,15 @@ export function setWaterLevels(areas: Area[], lines: WaterwayLine[], heightAt: (
     }
   }
 
-  const tunnelEnds = new Set(lines.filter(inTunnel).map((line) => pointKey(line.line[line.line.length - 1])));
+  const tunnelEnds = new Set(lines.filter(inTunnel).map((line) => pointKey(lastOf(line.line))));
   const runs = new Map<WaterwayLine, { point: Point; along: Point; waters: Water[]; height: number }[]>();
   for (const line of lines) {
     if (inTunnel(line) || line.dry) {
       continue;
     }
     const points = [];
-    const mouth = tunnelEnds.has(pointKey(line.line[0])) ? line.line[0] : undefined;
+    const start = firstOf(line.line);
+    const mouth = tunnelEnds.has(pointKey(start)) ? start : undefined;
     let atMouth = 0;
     for (const { point, along } of resample(line.line, STEP_M)) {
       const at = watersAt(point);
@@ -149,8 +151,10 @@ export function setWaterLevels(areas: Area[], lines: WaterwayLine[], heightAt: (
       }
     }
     const heightPastMouth = points[atMouth]?.height;
-    for (let i = 0; i < atMouth && heightPastMouth !== undefined; i++) {
-      points[i].height = heightPastMouth;
+    if (heightPastMouth !== undefined) {
+      for (const atTheMouth of points.slice(0, atMouth)) {
+        atTheMouth.height = heightPastMouth;
+      }
     }
     runs.set(line, points);
   }
@@ -163,7 +167,7 @@ export function setWaterLevels(areas: Area[], lines: WaterwayLine[], heightAt: (
   const samplesOf = new Map<WaterwayLine, Sample[]>();
   for (const [line, points] of runs) {
     const lineLevels = levels.get(line) ?? [];
-    samplesOf.set(line, points.map(({ point, along, waters: at }, i) => ({ point, along, waters: at, level: lineLevels[i], width: 0 })));
+    samplesOf.set(line, points.map(({ point, along, waters: at }, i) => ({ point, along, waters: at, level: itemAt(lineLevels, i), width: 0 })));
   }
   const samples = [...samplesOf.values()].flat();
   const counts = new Map<Water, number>();
@@ -191,25 +195,18 @@ export function setWaterLevels(areas: Area[], lines: WaterwayLine[], heightAt: (
   const networks = networksOf(lines);
   const waterways: Waterway[] = [];
   for (const line of lines) {
-    const points = samplesOf.get(line) ?? [];
-    let start = 0;
-    for (let i = 1; i <= points.length; i++) {
-      const gap = i === points.length || Math.hypot(points[i].point[0] - points[i - 1].point[0], points[i].point[1] - points[i - 1].point[1]) > STEP_M * 1.5;
-      if (gap) {
-        if (i - start >= 2) {
-          const stretch = points.slice(start, i);
-          const kept = indicesToKeep(stretch.map((s) => s.point), stretch.map((s) => s.level), stretch.map((s) => s.width));
-          waterways.push({
-            osm: line.osm,
-            kind: line.kind,
-            ...(line.name && { name: line.name }),
-            network: networks.get(line) ?? line.osm,
-            line: kept.map((k) => stretch[k].point),
-            levels: kept.map((k) => round(stretch[k].level, 100)),
-            widths: kept.map((k) => round(stretch[k].width, 10)),
-          });
-        }
-        start = i;
+    for (const stretch of withoutGaps(samplesOf.get(line) ?? [])) {
+      if (stretch.length >= 2) {
+        const kept = simplified(stretch);
+        waterways.push({
+          osm: line.osm,
+          kind: line.kind,
+          ...(line.name && { name: line.name }),
+          network: networks.get(line) ?? line.osm,
+          line: kept.map((s) => s.point),
+          levels: kept.map((s) => round(s.level, 100)),
+          widths: kept.map((s) => round(s.width, 10)),
+        });
       }
     }
   }
@@ -227,6 +224,20 @@ export function setWaterLevels(areas: Area[], lines: WaterwayLine[], heightAt: (
   const flowing = waters.filter((w) => w.flowSamples).length;
   const still = waters.filter((w) => w.stillLevel !== undefined).length;
   return { waterways, levelAt, still, flowing, uneven: waters.length - flowing - still };
+}
+
+function withoutGaps(samples: Sample[]): Sample[][] {
+  const stretches: Sample[][] = [];
+  for (const sample of samples) {
+    const stretch = stretches.at(-1);
+    const previous = stretch?.at(-1);
+    if (stretch && previous && Math.hypot(sample.point[0] - previous.point[0], sample.point[1] - previous.point[1]) <= STEP_M * 1.5) {
+      stretch.push(sample);
+    } else {
+      stretches.push([sample]);
+    }
+  }
+  return stretches;
 }
 
 /** polygonTest, fast for a lake of many islands too */
@@ -262,14 +273,13 @@ function surfaceOf(water: Water, heightAt: (e: number, n: number) => number | un
     return undefined;
   }
   heights.sort((a, b) => a - b);
-  const at = (f: number) => heights[Math.floor(f * (heights.length - 1))];
+  const at = (f: number) => itemAt(heights, Math.floor(f * (heights.length - 1)));
   return { median: at(0.5), spread: at(0.75) - at(0.25) };
 }
 
 function resample(line: Point[], step: number): { point: Point; along: Point }[] {
   const result: { point: Point; along: Point }[] = [];
-  for (let i = 0; i + 1 < line.length; i++) {
-    const [[ax, ay], end] = [line[i], line[i + 1]];
+  for (const [i, [[ax, ay], end]] of pairsOf(line).entries()) {
     const [dx, dy] = [end[0] - ax, end[1] - ay];
     const length = Math.hypot(dx, dy);
     if (length === 0) {
@@ -295,14 +305,16 @@ export function nonIncreasing(values: number[]): number[] {
   const pools: number[][] = [];
   const median = (pool: number[]) => {
     const sorted = [...pool].sort((a, b) => a - b);
-    return sorted[Math.floor((sorted.length - 1) / 2)];
+    return itemAt(sorted, Math.floor((sorted.length - 1) / 2));
   };
   for (const value of values) {
-    pools.push([value]);
-    while (pools.length > 1 && median(pools[pools.length - 2]) < median(pools[pools.length - 1])) {
-      const last = pools.pop() ?? [];
-      pools[pools.length - 1].push(...last);
+    let pool = [value];
+    for (let before = pools.at(-1); before && median(before) < median(pool); before = pools.at(-1)) {
+      pools.pop();
+      before.push(...pool);
+      pool = before;
     }
+    pools.push(pool);
   }
   return pools.flatMap((pool) => pool.map(() => median(pool)));
 }
@@ -311,18 +323,15 @@ export function nonIncreasing(values: number[]): number[] {
 function capAtJunctions(lines: WaterwayLine[], levels: Map<WaterwayLine, number[]>): void {
   const endingAt = new Map<string, WaterwayLine[]>();
   for (const line of lines) {
-    const key = pointKey(line.line[line.line.length - 1]);
+    const key = pointKey(lastOf(line.line));
     pushTo(endingAt, key, line);
   }
   const caps = new Map<WaterwayLine, number>();
-  const endLevel = (line: WaterwayLine) => {
-    const own = levels.get(line) ?? [];
-    return own.length > 0 ? own[own.length - 1] : caps.get(line);
-  };
+  const endLevel = (line: WaterwayLine) => levels.get(line)?.at(-1) ?? caps.get(line);
   for (let pass = 0; pass < lines.length; pass++) {
     let changed = false;
     for (const line of lines) {
-      const upstream = (endingAt.get(pointKey(line.line[0])) ?? []).flatMap((u) => {
+      const upstream = (endingAt.get(pointKey(firstOf(line.line))) ?? []).flatMap((u) => {
         const level = u === line ? undefined : endLevel(u);
         return level === undefined ? [] : [level];
       });
@@ -416,18 +425,21 @@ function nearestSample(samples: RectGrid<Sample>, point: Point): Sample | undefi
   return undefined;
 }
 
-function indicesToKeep(points: Point[], levels: number[], widths: number[]): number[] {
-  const along = distancesAlong(points);
-  const keep = new Set([0, points.length - 1]);
+function simplified(samples: Sample[]): Sample[] {
+  const along = distancesAlong(samples.map((s) => s.point));
+  const keep = new Set([0, samples.length - 1]);
   const split = (a: number, b: number) => {
+    const [from, to] = [itemAt(samples, a), itemAt(samples, b)];
+    const [start, end] = [itemAt(along, a), itemAt(along, b)];
     let worst = -1;
     let worstError = 1;
     for (let i = a + 1; i < b; i++) {
-      const t = along[b] > along[a] ? (along[i] - along[a]) / (along[b] - along[a]) : 0;
+      const sample = itemAt(samples, i);
+      const t = end > start ? (itemAt(along, i) - start) / (end - start) : 0;
       const error = Math.max(
-        distanceToSegment(points[i], points[a], points[b]) / TOLERANCE_M.across,
-        Math.abs(levels[i] - (levels[a] + (levels[b] - levels[a]) * t)) / TOLERANCE_M.level,
-        Math.abs(widths[i] - (widths[a] + (widths[b] - widths[a]) * t)) / TOLERANCE_M.width,
+        distanceToSegment(sample.point, from.point, to.point) / TOLERANCE_M.across,
+        Math.abs(sample.level - (from.level + (to.level - from.level) * t)) / TOLERANCE_M.level,
+        Math.abs(sample.width - (from.width + (to.width - from.width) * t)) / TOLERANCE_M.width,
       );
       if (error > worstError) {
         worst = i;
@@ -440,8 +452,8 @@ function indicesToKeep(points: Point[], levels: number[], widths: number[]): num
       split(worst, b);
     }
   };
-  split(0, points.length - 1);
-  return [...keep].sort((a, b) => a - b);
+  split(0, samples.length - 1);
+  return samples.filter((_, i) => keep.has(i));
 }
 
 function round(value: number, per: number): number {

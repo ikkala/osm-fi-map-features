@@ -53,6 +53,7 @@ import { solveFloors, type KnownFloor } from "./floors.ts";
 import type { SolveLp } from "./lp.ts";
 import { fillOverUnderpasses } from "./underpasses.ts";
 import { setPierDecks } from "./pierDecks.ts";
+import { itemAt } from "./sequences.ts";
 import { fitRoomsUnderDecks, openPortals, portalWallsAt, raiseToWalls, splitRampsOut, setTunnelRooms, tunnelNetwork, uncoverAtGrade } from "./tunnels.ts";
 import { leastDecks, lowerUnderBridges, tramBedCeiling } from "./underbridges.ts";
 import { parseWaterways, setWaterLevels, waterwayQuery, type WaterLevels } from "./waterways.ts";
@@ -330,8 +331,9 @@ export async function roofColourStage({ world, sources, logger }: { world: OsmWo
   try {
     const { colours, cachedOutlines, fetchedSquares } = await fetchRoofColours(...mmlRequest(roofs, mmlApiKey, sources, logger));
     for (const [index, colour] of colours) {
-      roofs[index].roofColour = colour;
-      roofs[index].roofColourFromPhoto = true;
+      const roof = itemAt(roofs, index);
+      roof.roofColour = colour;
+      roof.roofColourFromPhoto = true;
     }
     logger.log(`orthophoto: ${colours.size} of ${roofs.length} roofs without roof:colour coloured (${cachedOutlines} cached, ${fetchedSquares} squares fetched)`);
     return colours.size > 0 ? [ORTHO_ATTRIBUTION] : [];
@@ -598,12 +600,13 @@ async function measureTrees(trees: RegisterTree[], osmTrees: Tree[], buildings: 
     .filter(({ kind }) => kind !== "shrub")
     .map(({ point }) => ({ at: toTm35fin(sources.toGeo(point)), neighbourOnly: true }));
   const [outlines, options] = mmlRequest(buildings, apiKey, sources, logger);
-  const { trees: measured, cachedSheets, fetchedSheets, failedSheets } = await fetchLaserTrees([...known, ...others], outlines.map((outline, k) => ({ outline, height: buildings[k].height })), options);
+  const { trees: measured, cachedSheets, fetchedSheets, failedSheets } = await fetchLaserTrees([...known, ...others], outlines.map((outline, k) => ({ outline, height: itemAt(buildings, k).height })), options);
   let crowns = 0;
   for (const [index, { height, crown }] of measured) {
-    upright[index].height = height;
+    const tree = itemAt(upright, index);
+    tree.height = height;
     if (crown !== undefined) {
-      upright[index].crown = crown;
+      tree.crown = crown;
       crowns++;
     }
   }

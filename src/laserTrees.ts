@@ -4,6 +4,7 @@ import { distanceToRing, pointInPolygon, pushTo, type Point, type Polygon } from
 import { field, messageOf } from "./json.ts";
 import { fetchLaserSheet, GROUND_CLASSES, mapSheet, NOISE_CLASSES, readLaz } from "./laserScanning.ts";
 import { ringBox } from "./ortho.ts";
+import { present } from "./sequences.ts";
 
 const SHEET_M = 3000;
 const SHEET_GRID_CORNER: Point = [-76000, 6570000];
@@ -88,10 +89,10 @@ export async function canopyOf(points: (visit: (e: number, n: number, z: number,
       return;
     }
     const k = y * CELLS + x;
-    if (GROUND_CLASSES.has(cls) && !(ground[k] <= z)) {
+    if (GROUND_CLASSES.has(cls) && !(present(ground[k]) <= z)) {
       ground[k] = z;
     }
-    if (!(top[k] >= z)) {
+    if (!(present(top[k]) >= z)) {
       top[k] = z;
     }
   });
@@ -102,15 +103,19 @@ export async function canopyOf(points: (visit: (e: number, n: number, z: number,
       open.push(k);
     }
   });
-  for (let at = 0; at < open.length; at++) {
-    visitNeighbours(open[at], CELLS, (k) => {
+  for (const seen of open) {
+    const height = present(ground[seen]);
+    visitNeighbours(seen, CELLS, (k) => {
       if (Number.isNaN(ground[k])) {
-        ground[k] = ground[open[at]];
+        ground[k] = height;
         open.push(k);
       }
     });
   }
-  return Uint8Array.from(top, (z, k) => (Number.isNaN(z) || Number.isNaN(ground[k]) ? UNSEEN : Math.max(0, Math.min(HIGHEST, Math.round((z - ground[k]) / CANOPY_STEP_M)))));
+  return Uint8Array.from(top, (z, k) => {
+    const groundHeight = present(ground[k]);
+    return Number.isNaN(z) || Number.isNaN(groundHeight) ? UNSEEN : Math.max(0, Math.min(HIGHEST, Math.round((z - groundHeight) / CANOPY_STEP_M)));
+  });
 }
 
 /** By the sheet's name: one without a scanning is all UNSEEN, one that failed missing */
@@ -159,8 +164,14 @@ class LeastCostQueue<T> {
     const heap = this.#entries;
     const entry = { cost, value };
     let k = heap.push(entry) - 1;
-    for (let up = (k - 1) >> 1; k > 0 && heap[up].cost > cost; k = up, up = (k - 1) >> 1) {
-      heap[k] = heap[up];
+    while (k > 0) {
+      const up = (k - 1) >> 1;
+      const above = present(heap[up]);
+      if (!(above.cost > cost)) {
+        break;
+      }
+      heap[k] = above;
+      k = up;
     }
     heap[k] = entry;
   }
@@ -172,12 +183,14 @@ class LeastCostQueue<T> {
     if (last && heap.length > 0) {
       let k = 0;
       for (let down = 1; down < heap.length; down = 2 * k + 1) {
-        down += down + 1 < heap.length && heap[down + 1].cost < heap[down].cost ? 1 : 0;
-        if (heap[down].cost >= last.cost) {
+        const left = present(heap[down]);
+        const right = heap[down + 1];
+        const lesser = right && right.cost < left.cost ? right : left;
+        if (lesser.cost >= last.cost) {
           break;
         }
-        heap[k] = heap[down];
-        k = down;
+        heap[k] = lesser;
+        k = lesser === left ? down : down + 1;
       }
       heap[k] = last;
     }
@@ -212,14 +225,15 @@ export function measureCrowns(trees: readonly TreeToMeasure[], canopyAt: (cell: 
     }
     return height;
   };
-  const crowns = trees.map(({ at }) => {
-    const over = smoothAt(cellOf(at));
-    return { over, least: Math.max(LEAST_CANOPY_M, LEAST_CANOPY_SHARE * over), rise: Math.max(VALLEY_M, VALLEY_SHARE * over), likelyRadius: LIKELY_RADIUS_M + LIKELY_RADIUS_SHARE * over, cells: new Array<number>(), cut: 0 };
+  const crowns = trees.map(({ at, height: known, neighbourOnly }) => {
+    const trunk = cellOf(at);
+    const over = smoothAt(trunk);
+    return { trunk, known, neighbourOnly, over, least: Math.max(LEAST_CANOPY_M, LEAST_CANOPY_SHARE * over), rise: Math.max(VALLEY_M, VALLEY_SHARE * over), likelyRadius: LIKELY_RADIUS_M + LIKELY_RADIUS_SHARE * over, cells: new Array<number>(), cut: 0 };
   });
   const queue = new LeastCostQueue<{ cell: number; tree: number; lowest: number }>();
-  crowns.forEach(({ over }, tree) => {
+  crowns.forEach(({ trunk, over }, tree) => {
     if (over >= LEAST_CANOPY_M) {
-      queue.push(0, { cell: cellOf(trees[tree].at), tree, lowest: over });
+      queue.push(0, { cell: trunk, tree, lowest: over });
     }
   });
   const owner = new Map<number, number>();
@@ -229,7 +243,7 @@ export function measureCrowns(trees: readonly TreeToMeasure[], canopyAt: (cell: 
       continue;
     }
     owner.set(cell, tree);
-    const crown = crowns[tree];
+    const crown = present(crowns[tree]);
     crown.cells.push(cell);
     for (const { by, steps } of NEXT) {
       const to = cell + by;
@@ -246,8 +260,7 @@ export function measureCrowns(trees: readonly TreeToMeasure[], canopyAt: (cell: 
     }
   }
   const measured = new Map<number, MeasuredTree>();
-  crowns.forEach(({ cells, cut }, k) => {
-    const { height: known, neighbourOnly } = trees[k];
+  crowns.forEach(({ cells, cut, known, neighbourOnly }, k) => {
     const height = cells.reduce((most, cell) => Math.max(most, heightAt(cell) ?? 0), 0);
     if (neighbourOnly || height < LEAST_HEIGHT_M || (known !== undefined && (height < LEAST_SHARE_OF_KNOWN * known || height > MOST_SHARE_OF_KNOWN * known + MOST_OVER_SHARE_M))) {
       return;

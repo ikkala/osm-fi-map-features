@@ -1,6 +1,7 @@
 // A light's character (Fl, Q, Iso, Oc, ...), group and period are as the IALA abbreviations describe them.
 import type { Point } from "./geometry.ts";
 import { number, truthy } from "./osm.ts";
+import { lastOf } from "./sequences.ts";
 
 export type SeamarkKind = "lighthouse" | "light" | "beacon" | "buoy";
 
@@ -105,13 +106,14 @@ export function parseLight(tags: Record<string, string>): Light | undefined {
   }
   const prefixes = numbered.size > 0 ? [...numbered].sort((a, b) => a - b).map((n) => `seamark:light:${n}:`) : ["seamark:light:"];
   const lights = prefixes.flatMap((prefix) => {
-    const colour = lower(tags[`${prefix}colour`])?.split(";")[0].trim();
+    const colour = lower(tags[`${prefix}colour`])?.split(";")[0]?.trim();
     return colour ? [{ prefix, colour }] : [];
   });
-  if (lights.length === 0) {
+  const [light] = lights;
+  if (!light) {
     return undefined;
   }
-  const first = lights[0].prefix;
+  const first = light.prefix;
   const sectors = lights.flatMap(({ prefix, colour }) => {
     const from = number(tags[`${prefix}sector_start`]);
     const to = number(tags[`${prefix}sector_end`]);
@@ -119,7 +121,7 @@ export function parseLight(tags: Record<string, string>): Light | undefined {
   });
   const height = positive(tags[`${first}height`]);
   return {
-    colour: lights[0].colour,
+    colour: light.colour,
     phases: lightPhases(tags[`${first}character`], number(tags[`${first}group`]), number(tags[`${first}period`]), tags[`${first}sequence`]),
     ...(height !== undefined && { height }),
     // where one of the lights is lit all round, there are no sectors
@@ -138,12 +140,12 @@ export function lightPhases(character: string | undefined, group?: number, perio
     return fromSequence;
   }
   const match = /^(?:Al\.)?\s*([A-Za-z]+)\s*(?:\((\d+)(?:\+\d+)*\))?/.exec(character?.trim() ?? "");
-  const code = match ? match[1] : "F";
+  const code = match?.[1] ?? "F";
   const flashes = Math.max(1, Math.round(match?.[2] ? Number(match[2]) : (group ?? 1)));
-  const quick = /^(I?)(Q|VQ|UQ)$/.exec(code);
-  if (quick) {
-    const half = 30 / QUICK_FLASHES_PER_MINUTE[quick[2]];
-    const interrupted = quick[1] === "I" || flashes > 1 || period !== undefined;
+  const quickFlashesPerMinute = QUICK_FLASHES_PER_MINUTE[code.replace(/^I/, "")];
+  if (quickFlashesPerMinute !== undefined) {
+    const half = 30 / quickFlashesPerMinute;
+    const interrupted = code.startsWith("I") || flashes > 1 || period !== undefined;
     if (!interrupted) {
       return [half, half];
     }
@@ -177,15 +179,15 @@ function sequencePhases(sequence: string, period: number | undefined): number[] 
   let lit = true;
   let startsLit: boolean | undefined;
   for (const token of sequence.split("+")) {
-    const match = /^\s*(\()?\s*(\d+(?:[.,]\d+)?)\s*\)?\s*$/.exec(token);
-    if (!match) {
+    const [, bracket, digits] = /^\s*(\()?\s*(\d+(?:[.,]\d+)?)\s*\)?\s*$/.exec(token) ?? [];
+    if (digits === undefined) {
       return undefined;
     }
-    const isLit = match[1] === undefined;
-    const seconds = Number(match[2].replace(",", "."));
+    const isLit = bracket === undefined;
+    const seconds = Number(digits.replace(",", "."));
     startsLit ??= isLit;
     if (phases.length > 0 && isLit === lit) {
-      phases[phases.length - 1] += seconds;
+      lengthenLast(phases, seconds);
     } else {
       phases.push(seconds);
       lit = isLit;
@@ -197,9 +199,12 @@ function sequencePhases(sequence: string, period: number | undefined): number[] 
   // a sequence starting dark goes round to start lit
   if (startsLit === false) {
     const leadingDark = phases.shift() ?? 0;
+    if (phases.length === 0) {
+      return [];
+    }
     const endsDark = phases.length % 2 === 0;
     if (endsDark) {
-      phases[phases.length - 1] += leadingDark;
+      lengthenLast(phases, leadingDark);
     } else {
       phases.push(leadingDark);
     }
@@ -209,9 +214,13 @@ function sequencePhases(sequence: string, period: number | undefined): number[] 
   }
   const total = phases.reduce((sum, s) => sum + s, 0);
   if (period !== undefined && period > total) {
-    phases[phases.length - 1] += period - total;
+    lengthenLast(phases, period - total);
   }
   return phases.length === 2 && phases[1] === 0 ? [] : phases;
+}
+
+function lengthenLast(phases: number[], seconds: number): void {
+  phases[phases.length - 1] = lastOf(phases) + seconds;
 }
 
 export function lower(value: string | undefined): string | undefined {

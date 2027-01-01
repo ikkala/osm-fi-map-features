@@ -4,6 +4,7 @@ import { gzipSync } from "node:zlib";
 import { memoryCache } from "./cache.ts";
 import type { Point } from "./geometry.ts";
 import { canopyOf, fetchLaserTrees, measureCrowns } from "./laserTrees.ts";
+import { itemAt } from "./sequences.ts";
 
 const CORNER: Point = [326000, 6822000];
 const AT: Point = [327000, 6823000];
@@ -81,7 +82,7 @@ test("fetchLaserTrees measures from the cached canopies off the roofs, and leave
   const result = await fetchLaserTrees([{ at: AT, height: 13 }, { at: far, height: 13 }], [{ outline: houseOutline, height: 6 }], { cache, refresh: false, apiKey: "-", log: (m) => logged.push(m) });
   assert.deepEqual([result.cachedSheets, result.fetchedSheets, result.failedSheets], [1, 0, 1]);
   assert.equal(logged[0], "the laser scanning for the trees: 2 sheets, 1 cached, 1 to fetch");
-  assert.match(logged[1], /^fetching the laser scanning of sheet \w+ for its trees \(1 of 1\)$/);
+  assert.match(itemAt(logged, 1), /^fetching the laser scanning of sheet \w+ for its trees \(1 of 1\)$/);
   assert.deepEqual([...result.trees.keys()], [0]);
   near(result.trees.get(0)?.height, 16, 0.5);
   near(result.trees.get(0)?.crown, 10, 1.5);

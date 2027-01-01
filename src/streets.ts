@@ -5,6 +5,7 @@ import { grownRect, inRect, nearestOnLine, type Point } from "./geometry.ts";
 import { bounds, type Crossing, type Gate, type MapFeatures, type Road, type StreetNode, type TrafficSignal, type WayPoint } from "./osm.ts";
 import { WALKWAYS } from "./ways.ts";
 import { inTunnel } from "./profile.ts";
+import { itemAt } from "./sequences.ts";
 
 const ON_WAY_M = 1;
 const SAME_DISTANCE_M = 0.01;
@@ -41,8 +42,7 @@ export function placeStreetNodes(nodes: StreetNode[], features: MapFeatures): { 
         ...(node.locked && { locked: node.locked }),
       } satisfies Gate);
     } else if (node.kind === "gate" && inBarrier) {
-      const { line } = inBarrier.item;
-      const across = directionDeg(line[inBarrier.segment], line[inBarrier.segment + 1]);
+      const across = segmentDirectionDeg(inBarrier.item.line, inBarrier.segment);
       features.gates.push({ point: node.point, across, width: node.width ?? DEFAULT_GATE_WIDTH_M, ...(node.locked && { locked: node.locked }) } satisfies Gate);
     } else {
       dropped++;
@@ -97,7 +97,7 @@ function oneWayDirection(road: Road): TrafficSignal["direction"] {
 function wayPoint(road: Road, segment: number, p: Point): WayPoint {
   return {
     point: p,
-    along: directionDeg(road.line[segment], road.line[segment + 1]),
+    along: segmentDirectionDeg(road.line, segment),
     kind: road.kind,
     width: road.width,
     ...(road.deck && { base: deckAt(road.line, road.deck, p) }),
@@ -105,7 +105,8 @@ function wayPoint(road: Road, segment: number, p: Point): WayPoint {
 }
 
 /** Counter-clockwise from east, 0 .. 360 */
-function directionDeg(a: Point, b: Point): number {
+function segmentDirectionDeg(line: Point[], segment: number): number {
+  const [a, b] = [itemAt(line, segment), itemAt(line, segment + 1)];
   const degrees = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
   return ((degrees % 360) + 360) % 360;
 }

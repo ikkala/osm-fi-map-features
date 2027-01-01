@@ -6,6 +6,7 @@ import { field, items, optionalNumber, optionalString } from "./json.ts";
 import { FINNISH_DEFAULTS_MEASURED_IN_TAMPERE } from "./measuredDefaults.ts";
 import { bounds, GUESS_MIN_FILL, roofDegrees, type Building, type GeoBox } from "./osm.ts";
 import type { GeoPoint } from "./projection.ts";
+import { itemAt } from "./sequences.ts";
 
 /** A WFS layer of 3D building parts */
 export interface RoofTopSource {
@@ -228,5 +229,5 @@ function sampleTops(polygon: Polygon, highestTop: (p: Point) => number | undefin
 
 function median(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
-  return sorted[Math.floor(sorted.length / 2)];
+  return itemAt(sorted, Math.floor(sorted.length / 2));
 }

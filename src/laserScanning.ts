@@ -6,6 +6,7 @@ import { chooseRoofShape, fitRoofShapes, type LaserRoofShape, type RoofFit } fro
 import type { RoofShape } from "./osm.ts";
 import { outlineKey, ringBox } from "./ortho.ts";
 import type { TmBox } from "./elevation.ts";
+import { itemAt } from "./sequences.ts";
 
 export const LASER_ATTRIBUTION = "Laser scanning © Maanmittauslaitos (CC BY 4.0)";
 
@@ -50,7 +51,7 @@ export function mapSheet(e: number, n: number): string {
     minN += north ? height : 0;
     return 1 + (east ? 2 : 0) + (north ? 1 : 0);
   };
-  for (const [width, height] of [[96000, 48000], [48000, 24000], [24000, 12000]]) {
+  for (const [width, height] of [[96000, 48000], [48000, 24000], [24000, 12000]] as const) {
     name += quarter(width, height);
   }
   const c = Math.floor((e - minE) / 6000);
@@ -77,13 +78,16 @@ async function makeDecoder() {
   return createLazPerf();
 }
 
+const viewOf = (bytes: Uint8Array) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+
 export async function readLaz(bytes: Uint8Array, visit: (easting: number, northing: number, height: number, lasClass: number) => void): Promise<void> {
-  const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const header = viewOf(bytes);
   if (String.fromCharCode(...bytes.subarray(0, 4)) !== "LASF") {
     throw new Error(`not a LAS file: ${new TextDecoder().decode(bytes.subarray(0, 200))}`);
   }
-  const [scaleE, scaleN, scaleZ] = [131, 139, 147].map((offset) => header.getFloat64(offset, true));
-  const [offsetE, offsetN, offsetZ] = [155, 163, 171].map((offset) => header.getFloat64(offset, true));
+  const float64 = (offset: number) => header.getFloat64(offset, true);
+  const [scaleE, scaleN, scaleZ] = [float64(131), float64(139), float64(147)];
+  const [offsetE, offsetN, offsetZ] = [float64(155), float64(163), float64(171)];
   decoder ??= makeDecoder();
   const laz = await decoder;
   const file = laz._malloc(bytes.length);
@@ -97,11 +101,16 @@ export async function readLaz(bytes: Uint8Array, visit: (easting: number, northi
     const classHasOwnByte = format >= 6;
     const classAt = classHasOwnByte ? 16 : 15;
     const classMask = classHasOwnByte ? 0xff : 0x1f;
+    let heap = viewOf(laz.HEAPU8);
     for (let i = 0; i < count; i++) {
       reader.getPoint(point);
-      const heap = laz.HEAPU8;
-      const int32 = (at: number) => heap[point + at] | (heap[point + at + 1] << 8) | (heap[point + at + 2] << 16) | (heap[point + at + 3] << 24);
-      visit(int32(0) * scaleE + offsetE, int32(4) * scaleN + offsetN, int32(8) * scaleZ + offsetZ, heap[point + classAt] & classMask);
+      if (heap.buffer !== laz.HEAPU8.buffer) {
+        heap = viewOf(laz.HEAPU8);
+      }
+      const e = heap.getInt32(point, true) * scaleE + offsetE;
+      const n = heap.getInt32(point + 4, true) * scaleN + offsetN;
+      const height = heap.getInt32(point + 8, true) * scaleZ + offsetZ;
+      visit(e, n, height, heap.getUint8(point + classAt) & classMask);
     }
     laz._free(point);
   } finally {
@@ -268,10 +277,10 @@ export async function fetchLaserRoofs(
   const pending: { sheet: string; known: Map<string, Measured | null>; missing: number[]; needs: Set<string> }[] = [];
   for (const [sheet, indices] of groups) {
     const known = await readRoofs(`${CACHE_PREFIX}${sheet}.json`, options);
-    const missing = indices.filter((index) => !known.has(keys[index]));
+    const missing = indices.filter((index) => !known.has(itemAt(keys, index)));
     result.cachedOutlines += indices.length - missing.length;
     for (const index of indices) {
-      const measured = known.get(keys[index]);
+      const measured = known.get(itemAt(keys, index));
       if (measured) {
         result.roofs.set(index, measured.roof);
         const shape = chooseRoofShape(measured.fits, measured.gambrel, measured.roof);
@@ -281,7 +290,7 @@ export async function fetchLaserRoofs(
       }
     }
     if (missing.length > 0) {
-      const needs = new Set(missing.flatMap((index) => cornerSheets(boxes[index])));
+      const needs = new Set(missing.flatMap((index) => cornerSheets(itemAt(boxes, index))));
       pending.push({ sheet, known, missing, needs });
     }
   }
@@ -300,7 +309,7 @@ export async function fetchLaserRoofs(
       pointsInside.set(index, []);
       pointsNear.set(index, []);
       groundCounts.set(index, 0);
-      const box = reach(boxes[index]);
+      const box = reach(itemAt(boxes, index));
       for (let x = Math.floor(box.minE / CELL_M); x <= Math.floor(box.maxE / CELL_M); x++) {
         for (let y = Math.floor(box.minN / CELL_M); y <= Math.floor(box.maxN / CELL_M); y++) {
           pushTo(cells, `${x}_${y}`, index);
@@ -344,8 +353,8 @@ export async function fetchLaserRoofs(
         }
         const p: Point = [e, n];
         for (const index of cells.get(`${Math.floor(e / CELL_M)}_${Math.floor(n / CELL_M)}`) ?? []) {
-          const box = reach(boxes[index]);
-          const outline = outlines[index];
+          const box = reach(itemAt(boxes, index));
+          const outline = itemAt(outlines, index);
           if (e < box.minE || e > box.maxE || n < box.minN || n > box.maxN) {
             continue;
           }
@@ -368,18 +377,19 @@ export async function fetchLaserRoofs(
     done.add(sheet);
     for (const group of pending.filter(({ needs }) => [...needs].every((s) => done.has(s)))) {
       for (const index of group.missing) {
+        const outline = itemAt(outlines, index);
         const points = pointsInside.get(index) ?? [];
         const roof = roofOf(points.map(([, , z]) => z), groundCounts.get(index) ?? 0);
         let fits: RoofFit[] = [];
         let gambrel: GambrelFit | undefined;
         try {
-          fits = roof === undefined ? [] : fitRoofShapes(points, outlines[index]);
-          gambrel = roof === undefined ? undefined : fitGambrel(pointsNear.get(index) ?? [], outlines[index]);
+          fits = roof === undefined ? [] : fitRoofShapes(points, outline);
+          gambrel = roof === undefined ? undefined : fitGambrel(pointsNear.get(index) ?? [], outline);
         } catch (err) {
           options.log?.(`the roof shapes of an outline in sheet ${group.sheet} failed: ${messageOf(err)}`);
         }
         const shape = chooseRoofShape(fits, gambrel, roof);
-        group.known.set(keys[index], roof === undefined ? null : { roof, fits, ...(gambrel && { gambrel }) });
+        group.known.set(itemAt(keys, index), roof === undefined ? null : { roof, fits, ...(gambrel && { gambrel }) });
         if (roof !== undefined) {
           result.roofs.set(index, roof);
           if (shape) {

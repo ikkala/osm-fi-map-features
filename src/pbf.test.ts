@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { deflateSync } from "node:zlib";
 import { indexOf, readOsmPbf } from "./pbf.ts";
+import { pairsOf } from "./sequences.ts";
 
 const varint = (n: number): number[] => {
   const out: number[] = [];
@@ -18,7 +19,7 @@ const number = (field: number, n: number) => [...key(field, 0), ...varint(n)];
 const bytes = (field: number, data: number[] | Uint8Array) => [...key(field, 2), ...varint(data.length), ...data];
 const text = (field: number, s: string) => bytes(field, [...new TextEncoder().encode(s)]);
 const packed = (field: number, ns: number[]) => bytes(field, ns.flatMap(varint));
-const deltas = (ns: number[]) => ns.map((n, i) => zigzag(n - (i === 0 ? 0 : ns[i - 1])));
+const deltas = (ns: number[]) => pairsOf([0, ...ns]).map(([previous, n]) => zigzag(n - previous));
 
 function block(type: string, data: number[], compress: boolean): number[] {
   const blob = compress ? [...number(2, data.length), ...bytes(3, deflateSync(Uint8Array.from(data)))] : bytes(1, data);

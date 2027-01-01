@@ -5,6 +5,8 @@ import { distanceToRing, pointInRing, ringArea, type Point, type Polygon } from 
 import { applyLaserShapes, chooseRoofShape } from "./laserRoofShapes.ts";
 import { type Building } from "./osm.ts";
 import { LocalProjection } from "./projection.ts";
+import type { RoofFaces } from "./roofRidges.ts";
+import { itemAt } from "./sequences.ts";
 import { defined, parseWorld, without } from "./testing.ts";
 
 const ANGLE = (50 * Math.PI) / 180;
@@ -14,7 +16,7 @@ const OUTLINE: Polygon = { outer: [toWorld(-7, -4.75), toWorld(7, -4.75), toWorl
 
 function scan(z: (u: number, v: number) => number | undefined, seed = 7): [number, number, number][] {
   const pointsPerM2 = 0.5;
-  const chimney = [[3, 1], [3.3, 1.2]];
+  const chimney: Point[] = [[3, 1], [3.3, 1.2]];
   const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
   const points: [number, number, number][] = [];
   const [a, b] = [7 + GAMBREL_REACH_M, 4.75 + GAMBREL_REACH_M];
@@ -33,6 +35,10 @@ function scan(z: (u: number, v: number) => number | undefined, seed = 7): [numbe
     }
   }
   return points;
+}
+
+function facePoints({ points }: RoofFaces): { e: number; n: number; share: number }[] {
+  return Array.from({ length: points.length / 3 }, (_, i) => ({ e: itemAt(points, 3 * i), n: itemAt(points, 3 * i + 1), share: itemAt(points, 3 * i + 2) }));
 }
 
 const gambrel =
@@ -75,20 +81,17 @@ test("a gabled roof, a flat one by a lower wing, too few points and an outline w
 test("a gambrel roof's faces cover its outline, the knee's share of the height along the gable ends", () => {
   const outer: Point[] = [[0, 0], [10, 0], [10, 8], [0, 8]];
   const faces = gambrelFaces(outer, 0, 0.6, 0.75);
+  const points = facePoints(faces);
+  const corners = faces.triangles.map((i): Point => {
+    const { e, n } = itemAt(points, i);
+    return [e, n];
+  });
   let area = 0;
-  for (let t = 0; t < faces.triangles.length; t += 3) {
-    const [a, b, c] = [0, 1, 2].map((k) => faces.triangles[t + k]).map((i): Point => [faces.points[3 * i], faces.points[3 * i + 1]]);
-    area += Math.abs(ringArea([a, b, c]));
+  for (let t = 0; t < corners.length; t += 3) {
+    area += Math.abs(ringArea(corners.slice(t, t + 3)));
   }
   assert.ok(Math.abs(area - 80) < 1e-6, String(area));
-  const shareAt = (e: number, n: number) => {
-    for (let i = 0; i < faces.points.length; i += 3) {
-      if (Math.abs(faces.points[i] - e) < 1e-6 && Math.abs(faces.points[i + 1] - n) < 1e-6) {
-        return faces.points[i + 2];
-      }
-    }
-    return undefined;
-  };
+  const shareAt = (e: number, n: number) => points.find((p) => Math.abs(p.e - e) < 1e-6 && Math.abs(p.n - n) < 1e-6)?.share;
   assert.deepEqual([0, 1.6, 4, 6.4, 8].map((n) => shareAt(0, n)), [0, 0.75, 1, 0.75, 0]);
 });
 
@@ -189,12 +192,8 @@ test("a roof OSM tags gambrel is gabled until its height is known, then drawn by
   assert.deepEqual([b.roofShape, b.roofGambrel], ["gabled", true]);
   assert.equal(drawTaggedGambrels(features.buildings), 1);
   assert.ok(b.roofFaces && b.roofShape === undefined && b.roofHeight !== undefined, JSON.stringify(b));
-  const faces = b.roofFaces;
-  const westGableKnees: number[] = [];
-  for (let i = 0; i < faces.points.length; i += 3) {
-    if (Math.abs(faces.points[i]) < 0.05 && faces.points[i + 2] > 0 && faces.points[i + 2] < 1) {
-      westGableKnees.push(Math.round(faces.points[i + 1] * 10) / 10);
-    }
-  }
+  const westGableKnees = facePoints(b.roofFaces)
+    .filter(({ e, share }) => Math.abs(e) < 0.05 && share > 0 && share < 1)
+    .map(({ n }) => Math.round(n * 10) / 10);
   assert.deepEqual([...new Set(westGableKnees)].sort((x, y) => x - y), [1.4, 6.6]);
 });

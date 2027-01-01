@@ -38,26 +38,25 @@ function unescape(text: string): string {
 
 function attributes(text: string): Map<string, string> {
   const result = new Map<string, string>();
-  for (const match of text.matchAll(/([\w:-]+)\s*=\s*(?:'([^']*)'|"([^"]*)")/g)) {
-    result.set(match[1], unescape(match[2] ?? match[3] ?? ""));
+  for (const [, key = "", single, double] of text.matchAll(/([\w:-]+)\s*=\s*(?:'([^']*)'|"([^"]*)")/g)) {
+    result.set(key, unescape(single ?? double ?? ""));
   }
   return result;
 }
 
 function elementsOf(xml: string, name: string): XmlElement[] {
   const pattern = new RegExp(`<${name}\\s([^>]*?)(?:\\/>|>([\\s\\S]*?)<\\/${name}>)`, "g");
-  return [...xml.matchAll(pattern)].map((match) => {
-    const body = match[2] ?? "";
+  return [...xml.matchAll(pattern)].map(([, own = "", body = ""]) => {
     const tags: Record<string, string> = {};
-    for (const tag of body.matchAll(/<tag\s([^>]*?)\/?>/g)) {
-      const a = attributes(tag[1]);
+    for (const [, tag = ""] of body.matchAll(/<tag\s([^>]*?)\/?>/g)) {
+      const a = attributes(tag);
       const k = a.get("k");
       if (k !== undefined) {
         tags[k] = a.get("v") ?? "";
       }
     }
-    const refs = [...body.matchAll(/<nd\s([^>]*?)\/?>/g)].flatMap((nd) => attributes(nd[1]).get("ref") ?? []);
-    return { attributes: attributes(match[1]), tags, refs };
+    const refs = [...body.matchAll(/<nd\s([^>]*?)\/?>/g)].flatMap(([, nd = ""]) => attributes(nd).get("ref") ?? []);
+    return { attributes: attributes(own), tags, refs };
   });
 }
 

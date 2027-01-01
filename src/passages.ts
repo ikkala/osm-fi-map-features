@@ -1,8 +1,9 @@
 import { fillUnderFloatingParts, markBuildingsWithParts, groundFloatingBuildings, raiseRoofsOverRoads } from "./buildingParts.ts";
-import { crossing, dedupe, distanceToRing, indexBoxes, nearestOnLine, pointInPolygon, pointInRing, pointKey, pushTo, rectsMeet, type Point, type Polygon, type Ring } from "./geometry.ts";
+import { crossing, dedupe, distanceToRing, indexBoxes, inRect, nearestOnLine, pointInPolygon, pointInRing, pointKey, pushTo, rectsMeet, ringEdges, type Point, type Polygon, type Ring } from "./geometry.ts";
 import { bounds, PASSAGE_HEIGHT_M, WALKWAY_PASSAGE_HEIGHT_M, type Building, type ParseResult, type Passage, type PassageRoom, type Rail, type Road } from "./osm.ts";
 import { inTunnel, isBridge } from "./profile.ts";
 import { ridgeRoofs } from "./roofRidges.ts";
+import { firstOf, itemAt, lastOf, pairsOf } from "./sequences.ts";
 import { WALKWAYS } from "./ways.ts";
 
 const MAX_PASSAGE_ON_TO_WALL_M = 10;
@@ -19,21 +20,21 @@ export function openPassages(buildings: Building[], passages: Passage[], rooms =
   const near = indexBoxes(boxes, bounds(passages.flatMap((passage) => passage.line)));
   for (const passage of passages) {
     const reach = bounds(passage.line);
-    const segments = passage.line.slice(1).map((q, k) => bounds([passage.line[k], q]));
+    const segments = pairsOf(passage.line).map((ends) => ({ ends, box: bounds(ends) }));
     for (const index of near(reach)) {
-      const b = buildings[index];
+      const b = itemAt(buildings, index);
       if (b.hasParts || b.shelter !== undefined || b.minHeight > passage.height) {
         continue;
       }
-      const box = boxes[index];
+      const box = itemAt(boxes, index);
       if (!rectsMeet(box, reach)) {
         continue;
       }
-      const crossable = segments.flatMap((segment, k) => (rectsMeet(segment, box) ? [k] : []));
+      const crossable = segments.filter((segment) => rectsMeet(segment.box, box));
       for (const ring of [b.polygon.outer, ...b.polygon.holes]) {
-        for (let i = 0; i < ring.length; i++) {
-          for (const k of crossable) {
-            const hit = crossing(ring[i], ring[(i + 1) % ring.length], passage.line[k], passage.line[k + 1], passage.width);
+        for (const [i, [a, c]] of ringEdges(ring).entries()) {
+          for (const { ends: [from, to] } of crossable) {
+            const hit = crossing(a, c, from, to, passage.width);
             if (hit) {
               for (const opening of openAlong(ring, i, hit.at, hit.half)) {
                 if (!b.passages?.some((o) => samePoint(o.from, opening.from) && samePoint(o.to, opening.to))) {
@@ -112,34 +113,32 @@ const SAME_PLACE_M = 0.01;
 function roomsThrough(polygon: Polygon, passage: Passage): PassageRoom[] {
   const line = dedupe(passage.line);
   const half = passage.width / 2;
-  const run = [0];
-  const leftNormals: Point[] = [];
-  for (let k = 0; k + 1 < line.length; k++) {
-    const length = Math.hypot(line[k + 1][0] - line[k][0], line[k + 1][1] - line[k][1]);
-    run.push(run[k] + length);
-    leftNormals.push([-(line[k + 1][1] - line[k][1]) / length, (line[k + 1][0] - line[k][0]) / length]);
-  }
-  if (leftNormals.length === 0) {
+  let run = 0;
+  const segments = pairsOf(line).map(([from, to]) => {
+    const start = run;
+    const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    run += length;
+    const leftNormal: Point = [-(to[1] - from[1]) / length, (to[0] - from[0]) / length];
+    return { from, to, start, end: run, leftNormal };
+  });
+  if (segments.length === 0) {
     return [];
   }
   const pointAt = (along: number): Point => {
-    let k = 0;
-    while (k + 2 < line.length && run[k + 1] < along) {
-      k++;
-    }
-    const s = (along - run[k]) / (run[k + 1] - run[k]);
-    return [line[k][0] + (line[k + 1][0] - line[k][0]) * s, line[k][1] + (line[k + 1][1] - line[k][1]) * s];
+    const { from, to, start, end } = segments.find((segment) => segment.end >= along) ?? lastOf(segments);
+    const s = (along - start) / (end - start);
+    return [from[0] + (to[0] - from[0]) * s, from[1] + (to[1] - from[1]) * s];
   };
 
   const sections: { along: number; section: [Point, Point]; crossing: boolean }[] = [];
-  for (let i = 0; i < line.length; i++) {
-    const [before, after] = [leftNormals[Math.max(0, i - 1)], leftNormals[Math.min(leftNormals.length - 1, i)]];
+  for (const [i, p] of line.entries()) {
+    const before = itemAt(segments, Math.max(0, i - 1)).leftNormal;
+    const after = itemAt(segments, Math.min(segments.length - 1, i)).leftNormal;
     const sum = Math.hypot(before[0] + after[0], before[1] + after[1]);
     const mitre: Point = sum < 1e-9 ? after : [(before[0] + after[0]) / sum, (before[1] + after[1]) / sum];
     const reach = Math.min(half / Math.max(1e-9, mitre[0] * after[0] + mitre[1] * after[1]), half * MAX_MITRE_HALF_WIDTHS);
-    const p = line[i];
     sections.push({
-      along: run[i],
+      along: i === 0 ? 0 : itemAt(segments, i - 1).end,
       section: [
         [p[0] + mitre[0] * reach, p[1] + mitre[1] * reach],
         [p[0] - mitre[0] * reach, p[1] - mitre[1] * reach],
@@ -148,20 +147,19 @@ function roomsThrough(polygon: Polygon, passage: Passage): PassageRoom[] {
     });
   }
   for (const ring of [polygon.outer, ...polygon.holes]) {
-    for (let i = 0; i < ring.length; i++) {
-      const [a, c] = [ring[i], ring[(i + 1) % ring.length]];
+    for (const [a, c] of ringEdges(ring)) {
       const wall = Math.hypot(c[0] - a[0], c[1] - a[1]);
-      for (let k = 0; k + 1 < line.length; k++) {
-        const hit = crossing(a, c, line[k], line[k + 1], passage.width);
+      for (const { from, to, start, leftNormal } of segments) {
+        const hit = crossing(a, c, from, to, passage.width);
         if (hit && wall > 1e-9) {
           const x: Point = [a[0] + (c[0] - a[0]) * hit.at, a[1] + (c[1] - a[1]) * hit.at];
           const [ue, un] = [((c[0] - a[0]) / wall) * hit.half, ((c[1] - a[1]) / wall) * hit.half];
-          const leftward = ue * leftNormals[k][0] + un * leftNormals[k][1] > 0;
-          const [ahead, back]: Point[] = [
+          const leftward = ue * leftNormal[0] + un * leftNormal[1] > 0;
+          const [ahead, back]: [Point, Point] = [
             [x[0] + ue, x[1] + un],
             [x[0] - ue, x[1] - un],
           ];
-          const along = run[k] + Math.hypot(x[0] - line[k][0], x[1] - line[k][1]);
+          const along = start + Math.hypot(x[0] - from[0], x[1] - from[1]);
           sections.push({ along, section: leftward ? [ahead, back] : [back, ahead], crossing: true });
         }
       }
@@ -169,18 +167,18 @@ function roomsThrough(polygon: Polygon, passage: Passage): PassageRoom[] {
   }
   // where a point of the way is on the outline, the crossing's section is the one kept
   sections.sort((s, t) => s.along - t.along || Number(t.crossing) - Number(s.crossing));
-  const places = sections.filter((s, i) => i === 0 || s.along - sections[i - 1].along > SAME_PLACE_M);
+  const places = sections.filter((s, i) => i === 0 || s.along - itemAt(sections, i - 1).along > SAME_PLACE_M);
 
   const rooms: PassageRoom[] = [];
   let room: PassageRoom | undefined;
   // an end on the building's wall is the wall's to close or open
   const closedAt = (place: { along: number; crossing: boolean }) =>
     !place.crossing && [polygon.outer, ...polygon.holes].every((ring) => distanceToRing(pointAt(place.along), ring) > AT_WALL_M);
-  for (let j = 0; j + 1 < places.length; j++) {
-    if (pointInPolygon(pointAt((places[j].along + places[j + 1].along) / 2), polygon)) {
-      room ??= { sections: [places[j].section], height: passage.height, closed: [closedAt(places[j]), false], walls: [] };
-      room.sections.push(places[j + 1].section);
-      room.closed[1] = closedAt(places[j + 1]);
+  for (const [place, next] of pairsOf(places)) {
+    if (pointInPolygon(pointAt((place.along + next.along) / 2), polygon)) {
+      room ??= { sections: [place.section], height: passage.height, closed: [closedAt(place), false], walls: [] };
+      room.sections.push(next.section);
+      room.closed[1] = closedAt(next);
     } else if (room) {
       rooms.push(room);
       room = undefined;
@@ -195,9 +193,15 @@ function roomsThrough(polygon: Polygon, passage: Passage): PassageRoom[] {
 /** Rooms this near side by side are one space, as ways along each other with a rail between */
 export const NEAR_ROOMS_M = 0.6;
 
+export type Quad = [Point, Point, Point, Point];
+
+export function quadsOf(room: PassageRoom): Quad[] {
+  return pairsOf(room.sections).map(([[left, right], [nextLeft, nextRight]]) => [left, right, nextRight, nextLeft]);
+}
+
 /** Near rooms are made to meet halfway, or a strip of ceiling would be missing between them and their walls there stay */
 function joinNearRooms(rooms: PassageRoom[]): void {
-  const quads = rooms.map((room) => room.sections.slice(1).map(([left, right], i): Point[] => [room.sections[i][0], room.sections[i][1], right, left]));
+  const quads = rooms.map(quadsOf);
   // an open end's corners move only along it, on the building's wall
   const open = (room: PassageRoom, i: number) => (i === 0 && !room.closed[0]) || (i === room.sections.length - 1 && !room.closed[1]);
   const moved = rooms.map((room, r) =>
@@ -207,7 +211,7 @@ function joinNearRooms(rooms: PassageRoom[]): void {
     }),
   );
   rooms.forEach((room, r) => {
-    room.sections = moved[r];
+    room.sections = itemAt(moved, r);
   });
 
   function along([a, b]: [Point, Point], p: Point): Point {
@@ -242,15 +246,13 @@ const CORNER_LAP_M = 0.2;
 
 /** A gap between two other rooms gets no wall, unless they part there: behind it is then a corner to the hollow inside */
 function setRoomWalls(rooms: PassageRoom[]): void {
-  const quads = rooms.map((room) =>
-    room.sections.slice(1).map(([left, right], i): Point[] => [room.sections[i][0], room.sections[i][1], right, left]),
-  );
+  const quads = rooms.map(quadsOf);
   const near = (p: Point, r: number) =>
     quads.flatMap((others, o) =>
       o !== r && others.some((quad) => pointInRing(p, quad) || nearestOnLine([...quad, quad[0]], p).distance <= NEAR_ROOMS_M) ? [o] : [],
     );
-  const together = (p: number, q: number) =>
-    [[p, q], [q, p]].some(([one, other]) => quads[one].some((quad) => quad.some((c) => near(c, one).includes(other))));
+  const hasCornerNear = (one: number, other: number) => itemAt(quads, one).some((quad) => quad.some((c) => near(c, one).includes(other)));
+  const together = (p: number, q: number) => hasCornerNear(p, q) || hasCornerNear(q, p);
   // the room is on a wall's right; one overlapping it there makes no gap, and at a corner may start a little farther in
   const between = ([a, b]: [Point, Point], r: number, corner = false) => {
     const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -267,19 +269,20 @@ function setRoomWalls(rooms: PassageRoom[]): void {
   };
   rooms.forEach((room, r) => {
     const { sections, closed } = room;
-    const last = sections.length - 1;
     const walls: [from: Point, to: Point, acrossEnd: boolean][] = [];
     if (closed[0]) {
-      walls.push([sections[0][1], sections[0][0], true]);
+      const [left, right] = firstOf(sections);
+      walls.push([right, left, true]);
     }
-    for (let i = 0; i < last; i++) {
-      walls.push([sections[i][0], sections[i + 1][0], false]);
+    for (const [[left], [nextLeft]] of pairsOf(sections)) {
+      walls.push([left, nextLeft, false]);
     }
     if (closed[1]) {
-      walls.push([sections[last][0], sections[last][1], true]);
+      const [left, right] = lastOf(sections);
+      walls.push([left, right, true]);
     }
-    for (let i = last; i > 0; i--) {
-      walls.push([sections[i][1], sections[i - 1][1], false]);
+    for (const [[, right], [, previousRight]] of pairsOf(sections.toReversed())) {
+      walls.push([right, previousRight, false]);
     }
     const others = quads.filter((_, o) => o !== r).flat();
     room.walls = walls.flatMap(([a, b, acrossEnd]) => {
@@ -314,17 +317,16 @@ function lapped([a, b]: [Point, Point]): [Point, Point] {
 }
 
 function spanInside(a: Point, b: Point, convexPolygon: Point[]): [fromShareOfAb: number, toShareOfAb: number] | undefined {
+  const edges = ringEdges(convexPolygon);
   let area = 0;
-  for (let i = 0; i < convexPolygon.length; i++) {
-    const [p, q] = [convexPolygon[i], convexPolygon[(i + 1) % convexPolygon.length]];
+  for (const [p, q] of edges) {
     area += p[0] * q[1] - q[0] * p[1];
   }
   if (Math.abs(area) < 1e-9) {
     return undefined;
   }
   let [t0, t1] = [0, 1];
-  for (let i = 0; i < convexPolygon.length; i++) {
-    const [p, q] = [convexPolygon[i], convexPolygon[(i + 1) % convexPolygon.length]];
+  for (const [p, q] of edges) {
     const length = Math.hypot(q[0] - p[0], q[1] - p[1]);
     if (length < 1e-9) {
       continue;
@@ -363,9 +365,10 @@ function spansLeft(spans: [number, number][]): [number, number][] {
  * ending well inside a building is a ramp into a garage.
  */
 function runsThroughBuildings(line: Point[], buildings: Building[], arcade = false, goesOn: (p: Point) => boolean = () => false): boolean {
+  const segments = pairsOf(line);
   let length = 0;
-  for (let i = 0; i + 1 < line.length; i++) {
-    length += Math.hypot(line[i + 1][0] - line[i][0], line[i + 1][1] - line[i][1]);
+  for (const [p, q] of segments) {
+    length += Math.hypot(q[0] - p[0], q[1] - p[1]);
   }
   if (length > MAX_GUESSED_PASSAGE_M && !arcade) {
     return false;
@@ -380,13 +383,12 @@ function runsThroughBuildings(line: Point[], buildings: Building[], arcade = fal
   });
   const deepInside = (p: Point) =>
     !goesOn(p) && grounded.some((b) => pointInPolygon(p, b.polygon) && distanceToRing(p, b.polygon.outer) > THROUGH_END_SLACK_M);
-  if (grounded.length === 0 || deepInside(line[0]) || deepInside(line[line.length - 1])) {
+  if (grounded.length === 0 || deepInside(firstOf(line)) || deepInside(lastOf(line))) {
     return false;
   }
   let inside = 0;
   let total = 0;
-  for (let i = 0; i + 1 < line.length; i++) {
-    const [p, q] = [line[i], line[i + 1]];
+  for (const [p, q] of segments) {
     const steps = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1])));
     for (let k = 0; k < steps; k++) {
       const point: Point = [p[0] + ((q[0] - p[0]) * (k + 0.5)) / steps, p[1] + ((q[1] - p[1]) * (k + 0.5)) / steps];
@@ -412,10 +414,10 @@ function endedShort(passage: Passage, buildings: Building[], goesOn: (p: Point) 
     );
   let line = passage.line;
   const dead = (p: Point) => !goesOn(p) && atWall(p);
-  if (dead(line[line.length - 1])) {
+  if (dead(lastOf(line))) {
     line = shortened(line, DEAD_END_M);
   }
-  if (dead(line[0])) {
+  if (dead(firstOf(line))) {
     line = shortened([...line].reverse(), DEAD_END_M).reverse();
   }
   return line === passage.line ? passage : { ...passage, line };
@@ -425,7 +427,7 @@ function shortened(line: Point[], by: number): Point[] {
   let left = by;
   const out = [...line];
   while (out.length >= 2) {
-    const [p, q] = [out[out.length - 2], out[out.length - 1]];
+    const [p, q] = [itemAt(out, out.length - 2), lastOf(out)];
     const length = Math.hypot(q[0] - p[0], q[1] - p[1]);
     if (length > left) {
       out[out.length - 1] = [q[0] + ((p[0] - q[0]) * left) / length, q[1] + ((p[1] - q[1]) * left) / length];
@@ -449,8 +451,8 @@ const MAX_STRAIGHT_ON_RAD = (30 * Math.PI) / 180;
 function openAlong(ring: Ring, i: number, share: number, half: number): { from: Point; to: Point }[] {
   const count = ring.length;
   const edge = (j: number) => {
-    const a = ring[((j % count) + count) % count];
-    const c = ring[(((j + 1) % count) + count) % count];
+    const a = itemAt(ring, ((j % count) + count) % count);
+    const c = itemAt(ring, (((j + 1) % count) + count) % count);
     return { a, c, length: Math.hypot(c[0] - a[0], c[1] - a[1]) };
   };
   const along = (j: number, k: number): Point => {
@@ -504,10 +506,10 @@ export function passagesOnToWalls(tagged: { road: Road; passage: Passage }[], ro
   const found: Passage[] = [];
   for (const { road, passage } of tagged) {
     const line = road.line;
-    for (const [end, before] of [
-      [line[0], line[1]],
-      [line[line.length - 1], line[line.length - 2]],
-    ]) {
+    for (const [end, before] of [line.slice(0, 2), line.slice(-2).reverse()]) {
+      if (!end || !before) {
+        continue;
+      }
       const goesOn = (at.get(pointKey(end)) ?? []).filter((r) => r !== road && !passageRoads.has(r));
       // not by their layers: an arcade under its building's floors is often tagged a layer over the street's
       if (goesOn.length === 0 || goesOn.some((r) => inTunnel(r) || isBridge(r) || r.layer < 0 !== road.layer < 0)) {
@@ -517,7 +519,7 @@ export function passagesOnToWalls(tagged: { road: Road; passage: Passage }[], ro
         (b, i) =>
           !b.hasParts &&
           b.minHeight <= passage.height &&
-          end[0] >= boxes[i].minX && end[0] <= boxes[i].maxX && end[1] >= boxes[i].minY && end[1] <= boxes[i].maxY &&
+          inRect(end, itemAt(boxes, i)) &&
           (pointInPolygon(end, b.polygon) || distanceToRing(end, b.polygon.outer) <= AT_WALL_M),
       );
       const length = Math.hypot(end[0] - before[0], end[1] - before[1]);
@@ -566,7 +568,7 @@ export function openBuildings(parsed: ParseResult): ThroughBuildings {
     }
   }
   for (const { road, passage, arcade } of maybePassages) {
-    if (inTunnel(road) && [road.line[0], road.line[road.line.length - 1]].some((p) => basements.has(pointKey(p)))) {
+    if (inTunnel(road) && [firstOf(road.line), lastOf(road.line)].some((p) => basements.has(pointKey(p)))) {
       continue;
     }
     const groundFloor = !inTunnel(road) && road.layer >= 0 && (levels.get(road) ?? [0]).every((storey) => storey === 0);

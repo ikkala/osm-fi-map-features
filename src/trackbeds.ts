@@ -2,6 +2,7 @@
 import { densify, distancesAlong, pointAt, pushTo, type Point } from "./geometry.ts";
 import type { Rail } from "./osm.ts";
 import { profileOf } from "./profile.ts";
+import { firstOf, itemAt, lastOf, pairsOf } from "./sequences.ts";
 import { TRAMWAYS } from "./ways.ts";
 
 const BED_KINDS = new Set(["rail", "narrow_gauge", "preserved", "subway", "tram", "light_rail"]);
@@ -42,8 +43,8 @@ export function setTrackBeds(
   for (const rail of rails) {
     const heights = rail.deck ?? rail.floor;
     if (heights && rail.line.length >= 2) {
-      decks.set(key(rail.line[0]), heights[0]);
-      decks.set(key(rail.line[rail.line.length - 1]), heights[heights.length - 1]);
+      decks.set(key(firstOf(rail.line)), firstOf(heights));
+      decks.set(key(lastOf(rail.line)), lastOf(heights));
     }
   }
   const ends = new Map<string, number | undefined>();
@@ -73,10 +74,10 @@ export function setTrackBeds(
   }
   // a tramway branching off another's middle ends at that one's bed, which it has only now
   for (const chain of all) {
-    const [first, last] = [chain[0], chain[chain.length - 1]];
+    const [first, last] = [firstOf(chain), lastOf(chain)];
     const firstLine = lines.get(first.rail) ?? first.rail.line;
     const lastLine = lines.get(last.rail) ?? last.rail.line;
-    const chainEnds = [first.reversed ? firstLine[firstLine.length - 1] : firstLine[0], last.reversed ? lastLine[0] : lastLine[lastLine.length - 1]];
+    const chainEnds = [first.reversed ? lastOf(firstLine) : firstOf(firstLine), last.reversed ? firstOf(lastLine) : lastOf(lastLine)];
     let branches = false;
     for (const p of chainEnds) {
       const main = tramMiddles.get(key(p));
@@ -98,14 +99,17 @@ export function setTrackBeds(
 
 function bedAt(rail: Rail, p: Point): number | undefined {
   const { line, bed } = rail;
+  if (!bed) {
+    return undefined;
+  }
   let best: { off: number; h: number } | undefined;
-  for (let i = 1; bed && i < line.length; i++) {
-    const [a, c] = [line[i - 1], line[i]];
+  for (const [i, [a, c]] of pairsOf(line).entries()) {
     const length2 = (c[0] - a[0]) ** 2 + (c[1] - a[1]) ** 2;
     const t = length2 > 0 ? Math.min(Math.max(((p[0] - a[0]) * (c[0] - a[0]) + (p[1] - a[1]) * (c[1] - a[1])) / length2, 0), 1) : 0;
     const off = Math.hypot(a[0] + (c[0] - a[0]) * t - p[0], a[1] + (c[1] - a[1]) * t - p[1]);
     if (!best || off < best.off) {
-      best = { off, h: bed[i - 1] + (bed[i] - bed[i - 1]) * t };
+      const start = itemAt(bed, i);
+      best = { off, h: start + (itemAt(bed, i + 1) - start) * t };
     }
   }
   return best && best.off <= BRANCH_M ? best.h : undefined;
@@ -116,7 +120,7 @@ function chains(rails: Rail[], deckEnds: Set<string>): Member[][] {
   const trams = rails.filter((r) => TRAMWAYS.has(r.kind));
   const byEnd = new Map<string, Rail[]>();
   for (const rail of trams) {
-    for (const p of [rail.line[0], rail.line[rail.line.length - 1]]) {
+    for (const p of [firstOf(rail.line), lastOf(rail.line)]) {
       pushTo(byEnd, key(p), rail);
     }
   }
@@ -135,13 +139,13 @@ function chains(rails: Rail[], deckEnds: Set<string>): Member[][] {
     let reversed = false;
     const seen = new Set([start]);
     for (;;) {
-      const p: Point = reversed ? first.line[first.line.length - 1] : first.line[0];
+      const p: Point = reversed ? lastOf(first.line) : firstOf(first.line);
       const before: Rail | undefined = onward(first, p);
       if (!before || seen.has(before)) {
         break;
       }
       seen.add(before);
-      reversed = key(before.line[0]) === key(p);
+      reversed = key(firstOf(before.line)) === key(p);
       first = before;
     }
     const chain: Member[] = [];
@@ -150,9 +154,9 @@ function chains(rails: Rail[], deckEnds: Set<string>): Member[][] {
     while (rail && !done.has(rail)) {
       done.add(rail);
       chain.push({ rail, reversed: backwards });
-      const end = backwards ? rail.line[0] : rail.line[rail.line.length - 1];
+      const end = backwards ? firstOf(rail.line) : lastOf(rail.line);
       const next = onward(rail, end);
-      backwards = next !== undefined && key(next.line[next.line.length - 1]) === key(end);
+      backwards = next !== undefined && key(lastOf(next.line)) === key(end);
       rail = next;
     }
     out.push(chain);
@@ -169,15 +173,15 @@ function setChainBed(
   meets: (p: Point) => boolean,
 ): boolean {
   const line: Point[] = [];
-  const spans: [number, number][] = [];
+  const spans: (Member & { from: number; to: number })[] = [];
   for (const { rail, reversed } of chain) {
     const points = densify(reversed ? [...rail.line].reverse() : rail.line, BED_STEP_M);
     const from = Math.max(0, line.length - 1);
     line.push(...(line.length > 0 ? points.slice(1) : points));
-    spans.push([from, line.length - 1]);
+    spans.push({ rail, reversed, from, to: line.length - 1 });
   }
   const along = distancesAlong(line);
-  const length = along[along.length - 1];
+  const length = lastOf(along);
   const samples: { d: number; h: number }[] = [];
   const steps = Math.max(1, Math.ceil(length / SAMPLE_M));
   for (let k = 0; k <= steps; k++) {
@@ -187,8 +191,8 @@ function setChainBed(
       samples.push({ d, h });
     }
   }
-  const first = endHeight(line[0]);
-  const last = endHeight(line[line.length - 1]);
+  const first = endHeight(firstOf(line));
+  const last = endHeight(lastOf(line));
   if (samples.length === 0 || first === undefined || last === undefined) {
     return false;
   }
@@ -198,24 +202,25 @@ function setChainBed(
   };
   const [atStart, atEnd] = [average(0), average(length)];
   const half = BED_WINDOW_M / 2;
-  const bed = along.map((d, i) => {
-    const smooth = average(d) ?? heightAt(...line[i]) ?? first;
+  const bed = line.map((p, i) => {
+    const d = itemAt(along, i);
+    const ground = heightAt(...p);
+    const smooth = average(d) ?? ground ?? first;
     const toStart = atStart === undefined ? 0 : (first - atStart) * Math.max(0, 1 - d / half);
     const toEnd = atEnd === undefined ? 0 : (last - atEnd) * Math.max(0, 1 - (length - d) / half);
-    const ground = heightAt(...line[i]);
     const h = i === 0 ? first : i === line.length - 1 ? last : smooth + toStart + toEnd;
     return ground === undefined || i === 0 || i === line.length - 1 ? h : Math.max(h, ground - MAX_BURY_M);
   });
-  const tram = TRAMWAYS.has(chain[0].rail.kind);
+  const tram = TRAMWAYS.has(firstOf(chain).rail.kind);
   if (tram) {
     // the lowest ceiling along a point's segments on either side, so that the bed between the points stays under it too
-    const ceilings = chain.flatMap(({ rail }, k) => {
-      const [from, to] = spans[k];
-      return samples.filter((s) => s.d >= along[from] && s.d <= along[to]).map((s) => ({ d: s.d, c: ceilingAt(pointAt(line, along, s.d), rail.layer) }));
+    const ceilings = spans.flatMap(({ rail, from, to }) => {
+      const [start, end] = [itemAt(along, from), itemAt(along, to)];
+      return samples.filter((s) => s.d >= start && s.d <= end).map((s) => ({ d: s.d, c: ceilingAt(pointAt(line, along, s.d), rail.layer) }));
     });
     const ceiling = along.map((_, i) => {
-      const from = along[Math.max(0, i - 1)];
-      const to = along[Math.min(along.length - 1, i + 1)];
+      const from = itemAt(along, Math.max(0, i - 1));
+      const to = itemAt(along, Math.min(along.length - 1, i + 1));
       const under = ceilings.filter((s) => s.c !== undefined && s.d >= from && s.d <= to).map((s) => s.c ?? Infinity);
       return under.length > 0 ? Math.min(...under) : Infinity;
     });
@@ -227,8 +232,7 @@ function setChainBed(
       round(bed, along, along.map(() => Infinity));
     }
   }
-  chain.forEach(({ rail, reversed }, k) => {
-    const [from, to] = spans[k];
+  for (const { rail, reversed, from, to } of spans) {
     const points = line.slice(from, to + 1);
     const heights = bed.slice(from, to + 1);
     if (reversed) {
@@ -236,41 +240,46 @@ function setChainBed(
       heights.reverse();
     }
     const kept = keptIndices(points, heights, tram ? TRAM_TOLERANCE_M : TOLERANCE_M, (p) => tram && meets(p));
-    rail.line = kept.map((i) => points[i]);
-    rail.bed = kept.map((i) => heights[i]);
-  });
+    rail.line = kept.map((i) => itemAt(points, i));
+    rail.bed = kept.map((i) => itemAt(heights, i));
+  }
   return true;
 }
 
 /** To vertical curves, by the least change of a point and its neighbours. Returns whether the heights settled. */
 function round(heights: number[], along: number[], ceiling: number[]): boolean {
   const last = heights.length - 1;
+  const joints = pairsOf(pairsOf(along)).flatMap(([[start, middle], [, end]], k) => {
+    const i = k + 1;
+    const [a, b] = [middle - start, end - middle];
+    if (a <= 0 || b <= 0) {
+      return [];
+    }
+    const [before, after] = [b / (a + b), a / (a + b)];
+    const [wb, wa] = [i - 1 > 0 ? before : 0, i + 1 < last ? after : 0];
+    return [{ i, before, after, wb, wa, norm: wb * wb + 1 + wa * wa, bend: (a * b) / (2 * MIN_TRAM_CURVE_RADIUS_M) }];
+  });
   for (let sweep = 0; sweep < MAX_ROUNDING_SWEEPS; sweep++) {
     let moved = 0;
-    for (let i = 1; i < last; i++) {
-      const a = along[i] - along[i - 1];
-      const b = along[i + 1] - along[i];
-      if (a <= 0 || b <= 0) {
-        continue;
-      }
-      const [before, after] = [b / (a + b), a / (a + b)];
-      const off = heights[i] - before * heights[i - 1] - after * heights[i + 1];
-      const bend = (a * b) / (2 * MIN_TRAM_CURVE_RADIUS_M);
+    for (const { i, before, after, wb, wa, norm, bend } of joints) {
+      const previous = itemAt(heights, i - 1);
+      const h = itemAt(heights, i);
+      const next = itemAt(heights, i + 1);
+      const off = h - before * previous - after * next;
       const excess = off > bend ? off - bend : off < -bend ? off + bend : 0;
       if (excess === 0) {
         continue;
       }
-      const [wb, wa] = [i - 1 > 0 ? before : 0, i + 1 < last ? after : 0];
-      const norm = wb * wb + 1 + wa * wa;
-      heights[i - 1] += (excess * wb) / norm;
-      heights[i] -= excess / norm;
-      heights[i + 1] += (excess * wa) / norm;
+      heights[i - 1] = previous + (excess * wb) / norm;
+      heights[i] = h - excess / norm;
+      heights[i + 1] = next + (excess * wa) / norm;
       moved = Math.max(moved, Math.abs(excess));
     }
     for (let i = 1; i < last; i++) {
-      if (heights[i] > ceiling[i]) {
-        moved = Math.max(moved, heights[i] - ceiling[i]);
-        heights[i] = ceiling[i];
+      const over = itemAt(heights, i) - itemAt(ceiling, i);
+      if (over > 0) {
+        moved = Math.max(moved, over);
+        heights[i] = itemAt(ceiling, i);
       }
     }
     if (moved < 1e-4) {
@@ -300,7 +309,7 @@ function keptIndices(line: Point[], heights: number[], tolerance: number, keep: 
   let from = 0;
   while (from < line.length - 1) {
     let to = from + 1;
-    while (to + 1 < line.length && !keep(line[to]) && straight(line, heights, from, to + 1, tolerance)) {
+    while (to + 1 < line.length && !keep(itemAt(line, to)) && straight(line, heights, from, to + 1, tolerance)) {
       to++;
     }
     kept.push(to);
@@ -310,14 +319,15 @@ function keptIndices(line: Point[], heights: number[], tolerance: number, keep: 
 }
 
 function straight(line: Point[], heights: number[], from: number, to: number, tolerance: number): boolean {
-  const [a, c] = [line[from], line[to]];
+  const [a, c] = [itemAt(line, from), itemAt(line, to)];
+  const [start, end] = [itemAt(heights, from), itemAt(heights, to)];
   const length = Math.hypot(c[0] - a[0], c[1] - a[1]);
   for (let i = from + 1; i < to; i++) {
-    const p = line[i];
+    const p = itemAt(line, i);
     const t = length > 0 ? ((p[0] - a[0]) * (c[0] - a[0]) + (p[1] - a[1]) * (c[1] - a[1])) / (length * length) : 0;
     const off = Math.hypot(a[0] + (c[0] - a[0]) * t - p[0], a[1] + (c[1] - a[1]) * t - p[1]);
-    const h = heights[from] + (heights[to] - heights[from]) * t;
-    if (off > tolerance || Math.abs(h - heights[i]) > tolerance) {
+    const h = start + (end - start) * t;
+    if (off > tolerance || Math.abs(h - itemAt(heights, i)) > tolerance) {
       return false;
     }
   }

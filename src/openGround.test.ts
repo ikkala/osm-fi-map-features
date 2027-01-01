@@ -4,6 +4,7 @@ import { memoryCache } from "./cache.ts";
 import { growingCells } from "./cells.ts";
 import { fetchGround, groundOf, openGrounds, type GroundKindAt } from "./openGround.ts";
 import type { MapFeatures, Rail, Road } from "./osm.ts";
+import { firstOf } from "./sequences.ts";
 import { tiff } from "./testing.ts";
 
 const HARD = 1;
@@ -69,5 +70,5 @@ test("a square of the photo is fetched once, what is to fetch logged first and n
   assert.deepEqual([again.fetched, again.cached, again.kindAt(2150, 4150)], [0, 1, HARD]);
   assert.equal(logged.length, 2);
   assert.equal(asked.length, 1);
-  assert.match(asked[0], /SCALEFACTOR=0\.5.*E\(2000,4000\).*N\(4000,6000\)/);
+  assert.match(firstOf(asked), /SCALEFACTOR=0\.5.*E\(2000,4000\).*N\(4000,6000\)/);
 });

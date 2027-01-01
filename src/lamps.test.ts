@@ -37,8 +37,8 @@ test("OSM's height and direction, and the height of a high mast, are kept", () =
 test("a lamp on a bridge stands on its deck, and tunnels are left out", () => {
   const bridge = road("w1", "tertiary", [[0, 0], [100, 0]], { bridge: true, layer: 1, deck: [100, 110] });
   const tunnel = road("w2", "primary", [[0, 20], [100, 20]], { tunnel: true, layer: -1 });
-  const lamps = [lamp([50, 4.5]), lamp([50, 20])];
-  assert.deepEqual(placeLamps(lamps, [bridge, tunnel]), { facing: 1, heights: 2, onDecks: 1 });
-  assert.equal(lamps[0].base, 105);
-  assert.deepEqual([lamps[1].toward, lamps[1].height, lamps[1].base], [undefined, 5, undefined]);
+  const [onBridge, overTunnel] = [lamp([50, 4.5]), lamp([50, 20])];
+  assert.deepEqual(placeLamps([onBridge, overTunnel], [bridge, tunnel]), { facing: 1, heights: 2, onDecks: 1 });
+  assert.equal(onBridge.base, 105);
+  assert.deepEqual([overTunnel.toward, overTunnel.height, overTunnel.base], [undefined, 5, undefined]);
 });

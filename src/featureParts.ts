@@ -2,6 +2,7 @@
 // Licences).
 import { distanceToRing, nearestOnLine, pointInRing, type Point } from "./geometry.ts";
 import type { Area, Road } from "./osm.ts";
+import { firstOf, itemAt, lastOf } from "./sequences.ts";
 
 export type Compass = "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "nw";
 
@@ -37,7 +38,7 @@ const COUNTER_CLOCKWISE: Compass[] = ["e", "ne", "n", "nw", "w", "sw", "s", "se"
 
 export function compassOf(east: number, north: number): Compass {
   const eighths = Math.round(Math.atan2(north, east) / (Math.PI / 4));
-  return COUNTER_CLOCKWISE[((eighths % 8) + 8) % 8];
+  return itemAt(COUNTER_CLOCKWISE, ((eighths % 8) + 8) % 8);
 }
 
 export function streetNameKey(name: string): string {
@@ -53,12 +54,12 @@ export function streetParts<T extends PartRoad>(roads: T[], name: string, near: 
     return undefined;
   }
   const joined = (a: PartRoad, b: PartRoad) =>
-    [a.line[0], a.line[a.line.length - 1]].some((p) => nearestOnLine(b.line, p).distance <= STREET_JOIN_M) ||
-    [b.line[0], b.line[b.line.length - 1]].some((p) => nearestOnLine(a.line, p).distance <= STREET_JOIN_M);
+    [firstOf(a.line), lastOf(a.line)].some((p) => nearestOnLine(b.line, p).distance <= STREET_JOIN_M) ||
+    [firstOf(b.line), lastOf(b.line)].some((p) => nearestOnLine(a.line, p).distance <= STREET_JOIN_M);
   const left = new Set(named.filter((road) => !pieces.includes(road)));
-  for (let i = 0; i < pieces.length; i++) {
+  for (const piece of pieces) {
     for (const road of left) {
-      if (joined(pieces[i], road)) {
+      if (joined(piece, road)) {
         pieces.push(road);
         left.delete(road);
       }
@@ -118,14 +119,15 @@ export function lakeParts<T extends PartArea>(areas: T[], near: Point): FeatureM
 }
 
 function farthestApart(points: Point[]): [Point, Point] {
-  let best: [Point, Point] = [points[0], points[0]];
+  let best: [Point, Point] = [firstOf(points), firstOf(points)];
   let most = 0;
-  for (let i = 0; i < points.length; i++) {
+  for (const [i, a] of points.entries()) {
     for (let j = i + 1; j < points.length; j++) {
-      const d = (points[i][0] - points[j][0]) ** 2 + (points[i][1] - points[j][1]) ** 2;
+      const b = itemAt(points, j);
+      const d = (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2;
       if (d > most) {
         most = d;
-        best = [points[i], points[j]];
+        best = [a, b];
       }
     }
   }

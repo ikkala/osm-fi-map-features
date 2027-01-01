@@ -1,9 +1,10 @@
 // The ways on a bridge's outline (man_made=bridge) share one deck, which also covers the area between them.
 import { crests, deckAt, pointAlong, rounded, upperHull } from "./bridges.ts";
-import { dedupe, distancesAlong, distanceToSegment, lineCrossings, nearestOnLine, nearestOnSegment, nearestPlace, orientedBox, pointInPolygon, pointInRing, rectsMeet, ringArea, triangulate, type Point, type Polygon, type Rect, type Ring } from "./geometry.ts";
+import { dedupe, densify, distancesAlong, distanceToSegment, lineCrossings, nearestOnLine, nearestOnSegment, nearestPlace, orientedBox, pointInPolygon, pointInRing, rectsMeet, ringArea, ringEdges, triangulate, type Point, type Polygon, type Rect, type Ring } from "./geometry.ts";
 import { DeckIndex } from "./deckIndex.ts";
 import { bounds, type BridgeDeck, type BridgeOutline } from "./osm.ts";
 import { isBridge } from "./profile.ts";
+import { firstOf, itemAt, lastOf, pairsOf } from "./sequences.ts";
 import { GRADE, RAIL_WIDTH_M, WALKWAYS } from "./ways.ts";
 
 export interface DeckLine {
@@ -96,8 +97,8 @@ export function setOutlineDecks<T extends DeckLine>(
         continue;
       }
       const ends: ["start" | "end", Point][] = [
-        ["start", l.line[0]],
-        ["end", l.line[l.line.length - 1]],
+        ["start", firstOf(l.line)],
+        ["end", lastOf(l.line)],
       ];
       for (const [which, p] of ends) {
         const m = members.find((m) => m.deck && nearestOnLine(m.line, p).distance <= SHARED_M);
@@ -124,9 +125,8 @@ export function setOutlineDecks<T extends DeckLine>(
         if (!rectsMeet(boxOf(o.line), box, TOUCH_M)) {
           continue;
         }
-        const [p, q] = [o.line[0], o.line[o.line.length - 1]];
         const at = (x: Point) => (nearestOnLine(mapped, x).distance <= SHARED_M && nearestOnLine(ramp.line, x).distance <= TOUCH_M ? deckAt(ramp.line, ramp.heights, x) : undefined);
-        const [s, e] = [at(p), at(q)];
+        const [s, e] = [at(firstOf(o.line)), at(lastOf(o.line))];
         if (s !== undefined || e !== undefined) {
           heightsToMeet.set(o, { ...(s !== undefined && { start: s }), ...(e !== undefined && { end: e }), ...heightsToMeet.get(o) });
         }
@@ -150,13 +150,14 @@ export function setOutlineDecks<T extends DeckLine>(
     };
     for (const piece of acrossPieces(outline.polygon, angle, PIECE_M)) {
       const heights = piece.vertices.map(deckOf);
+      const corner = (k: number): Corner => [...itemAt(piece.vertices, k), itemAt(heights, k)];
       const triangles: number[] = [];
       for (let i = 0; i + 2 < piece.triangles.length; i += 3) {
-        const corners = [piece.triangles[i], piece.triangles[i + 1], piece.triangles[i + 2]];
-        const [a, b, c] = corners.map((k) => piece.vertices[k]);
+        const [ka, kb, kc] = [itemAt(piece.triangles, i), itemAt(piece.triangles, i + 1), itemAt(piece.triangles, i + 2)];
+        const [a, b, c] = [corner(ka), corner(kb), corner(kc)];
         const middle: Point = [(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3];
-        if (slope(corners.map((k) => [...piece.vertices[k], heights[k]])) <= MAX_DECK_SLOPE && !overGround(middle)) {
-          triangles.push(...corners);
+        if (slope(a, b, c) <= MAX_DECK_SLOPE && !overGround(middle)) {
+          triangles.push(ka, kb, kc);
         }
       }
       if (triangles.length > 0) {
@@ -195,10 +196,10 @@ function leadingOn<T extends DeckLine>(lines: T[], members: T[], onOutlines: Set
     const b = boxOf(l.line);
     return b.maxX >= box.minX - TOUCH_M && b.minX <= box.maxX + TOUCH_M && b.maxY >= box.minY - TOUCH_M && b.minY <= box.maxY + TOUCH_M;
   });
-  const ends = (l: T): Point[] => [l.line[0], l.line[l.line.length - 1]];
+  const ends = (l: T): Point[] => [firstOf(l.line), lastOf(l.line)];
   const onward = near.filter((l) => ends(l).some((p) => members.some((m) => nearestOnLine(m.line, p).distance <= SHARED_M)));
-  for (let i = 0; i < onward.length; i++) {
-    const from = ends(onward[i]);
+  for (const reached of onward) {
+    const from = ends(reached);
     for (const l of near) {
       if (!onward.includes(l) && ends(l).some((p) => from.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) <= TOUCH_M))) {
         onward.push(l);
@@ -221,7 +222,7 @@ function nearestOf<T extends DeckLine>(ways: T[], p: Point): { way: T; pastEnd: 
   }
   const { way, distance, point } = best;
   const at = (q: Point) => Math.hypot(q[0] - point[0], q[1] - point[1]) < 1e-9;
-  return { way, pastEnd: distance > 1e-9 && (at(way.line[0]) || at(way.line[way.line.length - 1])) };
+  return { way, pastEnd: distance > 1e-9 && (at(firstOf(way.line)) || at(lastOf(way.line))) };
 }
 
 function crossesAwayFromEnds(a: Point[], b: Point[]): boolean {
@@ -230,7 +231,7 @@ function crossesAwayFromEnds(a: Point[], b: Point[]): boolean {
   if (bb.maxX < ab.minX || bb.minX > ab.maxX || bb.maxY < ab.minY || bb.minY > ab.maxY) {
     return false;
   }
-  const ends = [a[0], a[a.length - 1], b[0], b[b.length - 1]];
+  const ends = [firstOf(a), lastOf(a), firstOf(b), lastOf(b)];
   return lineCrossings(a, b).some((x) => !ends.some((p) => Math.hypot(p[0] - x[0], p[1] - x[1]) <= TOUCH_M));
 }
 
@@ -242,23 +243,26 @@ function straightened(line: Point[], own: number[], inside: boolean[], profile: 
   if (first < 0) {
     return deck;
   }
-  const between = (i: number, a: number, ha: number, b: number, hb: number) => ha + ((hb - ha) * (along[i] - along[a])) / (along[b] - along[a] || 1);
+  const between = (i: number, a: number, ha: number, b: number, hb: number) => {
+    const start = itemAt(along, a);
+    return ha + ((hb - ha) * (itemAt(along, i) - start)) / (itemAt(along, b) - start || 1);
+  };
   for (let i = first + 1; i < last; i++) {
     if (!inside[i]) {
       const previous = inside.lastIndexOf(true, i);
       const next = inside.indexOf(true, i);
-      deck[i] = between(i, previous, deck[previous], next, deck[next]);
+      deck[i] = between(i, previous, itemAt(deck, previous), next, itemAt(deck, next));
     }
   }
   const end = line.length - 1;
-  if (along[first] > MAX_REACH_PAST_OUTLINE_M) {
+  if (itemAt(along, first) > MAX_REACH_PAST_OUTLINE_M) {
     for (let i = 0; i < first; i++) {
-      deck[i] = between(i, 0, own[0], first, deck[first]);
+      deck[i] = between(i, 0, firstOf(own), first, itemAt(deck, first));
     }
   }
-  if (along[end] - along[last] > MAX_REACH_PAST_OUTLINE_M) {
+  if (itemAt(along, end) - itemAt(along, last) > MAX_REACH_PAST_OUTLINE_M) {
     for (let i = last + 1; i <= end; i++) {
-      deck[i] = between(i, last, deck[last], end, own[end]);
+      deck[i] = between(i, last, itemAt(deck, last), end, itemAt(own, end));
     }
   }
   return deck;
@@ -275,13 +279,13 @@ function meetDecks<T extends DeckLine>(
   crosses: (ramp: Point[]) => boolean,
 ): { line: Point[]; heights: number[] }[] {
   const along = distancesAlong(l.line);
-  const length = along[along.length - 1];
+  const length = lastOf(along);
   const deck = l.deck;
   if (deck) {
-    const a = start === undefined ? 0 : start - deck[0];
-    const b = end === undefined ? 0 : end - deck[deck.length - 1];
+    const a = start === undefined ? 0 : start - firstOf(deck);
+    const b = end === undefined ? 0 : end - lastOf(deck);
     if (Math.abs(a) > MEET_TOLERANCE_M || Math.abs(b) > MEET_TOLERANCE_M) {
-      l.deck = deck.map((h, i) => h + a + ((b - a) * along[i]) / (length || 1));
+      l.deck = deck.map((h, i) => h + a + ((b - a) * itemAt(along, i)) / (length || 1));
     }
     return [];
   }
@@ -292,13 +296,14 @@ function meetDecks<T extends DeckLine>(
     const ground = heightAt(...p);
     return target === undefined || ground === undefined || Math.abs(target - ground) <= MEET_TOLERANCE_M ? 0 : Math.abs(target - ground) / grade;
   };
-  let a = reach(start, l.line[0]);
-  let b = reach(end, l.line[l.line.length - 1]);
+  const [lineStart, lineEnd] = [firstOf(l.line), lastOf(l.line)];
+  let a = reach(start, lineStart);
+  let b = reach(end, lineEnd);
   const isOverGround = (target: number, p: Point) => target > (heightAt(...p) ?? Infinity);
   const tooShortForBothRamps = a > 0 && b > 0 && a + b > length;
-  if (tooShortForBothRamps && start !== undefined && end !== undefined && isOverGround(start, l.line[0]) && isOverGround(end, l.line[l.line.length - 1]) && !crosses(l.line)) {
+  if (tooShortForBothRamps && start !== undefined && end !== undefined && isOverGround(start, lineStart) && isOverGround(end, lineEnd) && !crosses(l.line)) {
     const line = part(l.line, along, 0, length, RAMP_STEP_M);
-    const heights = distancesAlong(line).map((d, i) => Math.max(start + ((end - start) * d) / length, heightAt(...line[i]) ?? -Infinity));
+    const heights = distancesAlong(line).map((d, i) => Math.max(start + ((end - start) * d) / length, heightAt(...itemAt(line, i)) ?? -Infinity));
     l.line = line;
     l.deck = heights;
     return [{ line, heights }];
@@ -332,19 +337,20 @@ function meetDecks<T extends DeckLine>(
     }
     const line = part(l.line, along, from, to, RAMP_STEP_M);
     const ground = line.map((p) => heightAt(...p) ?? target);
-    const [h0, h1] = atStart ? [target, ground[ground.length - 1]] : [ground[0], target];
+    const [firstGround, lastGround] = [firstOf(ground), lastOf(ground)];
+    const [h0, h1] = atStart ? [target, lastGround] : [firstGround, target];
     const pieceAlong = distancesAlong(line);
-    const total = pieceAlong[pieceAlong.length - 1] || 1;
+    const total = lastOf(pieceAlong) || 1;
     const straight = pieceAlong.map((d) => h0 + ((h1 - h0) * d) / total);
-    const raised = target > (atStart ? ground[0] : ground[ground.length - 1]);
-    return raised ? { line, deck: straight.map((h, i) => Math.max(h, ground[i])) } : { line, floor: straight.map((h, i) => Math.min(h, ground[i])) };
+    const raised = target > (atStart ? firstGround : lastGround);
+    return raised ? { line, deck: straight.map((h, i) => Math.max(h, itemAt(ground, i))) } : { line, floor: straight.map((h, i) => Math.min(h, itemAt(ground, i))) };
   });
   const ramps = made.flatMap((piece) => {
     const heights = piece.deck ?? piece.floor;
     return heights ? [{ line: piece.line, heights }] : [];
   });
-  const [head, ...rest] = made;
-  for (const piece of rest) {
+  const head = firstOf(made);
+  for (const piece of made.slice(1)) {
     const copy = { ...l, line: piece.line };
     delete copy.deck;
     delete copy.floor;
@@ -367,11 +373,12 @@ function meetDecks<T extends DeckLine>(
 }
 
 function part(line: Point[], along: number[], from: number, to: number, step?: number): Point[] {
-  const at = (d: number): Point => pointAlong(line, Math.min(d, along[along.length - 1])) ?? line[line.length - 1];
+  const at = (d: number): Point => pointAlong(line, Math.min(d, lastOf(along))) ?? lastOf(line);
   const points: Point[] = [at(from)];
-  for (let i = 0; i < line.length; i++) {
-    if (along[i] > from + 1e-9 && along[i] < to - 1e-9) {
-      points.push(line[i]);
+  for (const [i, p] of line.entries()) {
+    const d = itemAt(along, i);
+    if (d > from + 1e-9 && d < to - 1e-9) {
+      points.push(p);
     }
   }
   points.push(at(to));
@@ -387,8 +394,7 @@ function waysAngleRad(members: DeckLine[], polygon: Polygon): number | undefined
   // doubled angles, so a way and the same way reversed add up
   let [c, s, total] = [0, 0, 0];
   for (const m of members) {
-    for (let i = 1; i < m.line.length; i++) {
-      const [a, b] = [m.line[i - 1], m.line[i]];
+    for (const [a, b] of pairsOf(m.line)) {
       if (pointInPolygon([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], polygon)) {
         const [de, dn] = [b[0] - a[0], b[1] - a[1]];
         const length = Math.hypot(de, dn);
@@ -419,7 +425,7 @@ function deckProfile(members: DeckLine[], polygon: Polygon, along: (p: Point) =>
     for (const m of members) {
       const deck = m.deck;
       if (deck) {
-        points.push(...m.line.map((p, i) => ({ t: along(p), h: deck[i] })));
+        points.push(...m.line.map((p, i) => ({ t: along(p), h: itemAt(deck, i) })));
       }
     }
   }
@@ -447,9 +453,9 @@ export function onOutline(line: Point[], polygon: Polygon, lineBox: Rect = bound
 function insideShare(line: Point[], polygon: Polygon): number {
   let inside = 0;
   let total = 0;
-  for (let i = 0; i + 1 < line.length; i++) {
-    const length = Math.hypot(line[i + 1][0] - line[i][0], line[i + 1][1] - line[i][1]);
-    const mid: Point = [(line[i][0] + line[i + 1][0]) / 2, (line[i][1] + line[i + 1][1]) / 2];
+  for (const [a, b] of pairsOf(line)) {
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const mid: Point = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     total += length;
     if (pointInPolygon(mid, polygon)) {
       inside += length;
@@ -467,20 +473,7 @@ function samples(line: Point[]): Point[] {
     }
     result.push(p);
   }
-  result.push(line[line.length - 1]);
-  return result;
-}
-
-function densify(line: Point[], step: number): Point[] {
-  const result: Point[] = [line[0]];
-  for (let i = 1; i < line.length; i++) {
-    const [a, c] = [line[i - 1], line[i]];
-    const parts = Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1]) / step);
-    for (let k = 1; k < parts; k++) {
-      result.push([a[0] + ((c[0] - a[0]) * k) / parts, a[1] + ((c[1] - a[1]) * k) / parts]);
-    }
-    result.push(c);
-  }
+  result.push(lastOf(line));
   return result;
 }
 
@@ -491,13 +484,14 @@ function acrossPieces(polygon: Polygon, angle: number, length: number): { vertic
   const turnedBack = ([x, y]: Point): Point => [x * c - y * s, x * s + y * c];
   const corners = [polygon.outer, ...polygon.holes].flat().map(turnedAlongX);
   const all = triangulate(polygon);
+  const corner = (i: number) => itemAt(corners, itemAt(all, i));
   const xs = corners.map(([x]) => x);
   const [minX, maxX] = [Math.min(...xs), Math.max(...xs)];
   const count = Math.max(1, Math.ceil((maxX - minX) / length));
   const step = (maxX - minX) / count;
   const cuts = Array.from({ length: count }, () => new Array<Ring>());
   for (let i = 0; i + 2 < all.length; i += 3) {
-    const triangle = [corners[all[i]], corners[all[i + 1]], corners[all[i + 2]]];
+    const triangle = [corner(i), corner(i + 1), corner(i + 2)];
     if (ringArea(triangle) < 0) {
       triangle.reverse();
     }
@@ -506,7 +500,7 @@ function acrossPieces(polygon: Polygon, angle: number, length: number): { vertic
     for (let k = Math.max(0, Math.floor((low - minX) / step)); k < count && minX + k * step < high; k++) {
       const cut = clipBetween(clipBetween(triangle, minX + k * step, true), k === count - 1 ? maxX : minX + (k + 1) * step, false);
       if (cut.length >= 3) {
-        cuts[k].push(cut);
+        itemAt(cuts, k).push(cut);
       }
     }
   }
@@ -529,8 +523,7 @@ function acrossPieces(polygon: Polygon, angle: number, length: number): { vertic
 function clipBetween(ring: Ring, at: number, above: boolean): Ring {
   const keep = ([x]: Point) => (above ? x >= at : x <= at);
   const result: Ring = [];
-  for (let i = 0; i < ring.length; i++) {
-    const [p, q] = [ring[i], ring[(i + 1) % ring.length]];
+  for (const [p, q] of ringEdges(ring)) {
     if (keep(p)) {
       result.push(p);
     }
@@ -548,8 +541,7 @@ function joined(pieces: Ring[]): Polygon[] {
   const key = ([x, y]: Point) => `${x.toFixed(6)},${y.toFixed(6)}`;
   const sides = new Map<string, [Point, Point]>();
   for (const piece of pieces) {
-    for (let i = 0; i < piece.length; i++) {
-      const [p, q] = [piece[i], piece[(i + 1) % piece.length]];
+    for (const [p, q] of ringEdges(piece)) {
       const reverse = `${key(q)}>${key(p)}`;
       if (sides.has(reverse)) {
         sides.delete(reverse);
@@ -584,7 +576,7 @@ function joined(pieces: Ring[]): Polygon[] {
   }
   const outers = rings.filter((r) => ringArea(r) > 0);
   const holes = rings.filter((r) => ringArea(r) < 0);
-  return outers.map((outer) => ({ outer, holes: holes.filter((hole) => pointInRing(hole[0], outer)) }));
+  return outers.map((outer) => ({ outer, holes: holes.filter((hole) => pointInRing(firstOf(hole), outer)) }));
 }
 
 function withoutStraights(ring: Ring): Ring {
@@ -592,7 +584,7 @@ function withoutStraights(ring: Ring): Ring {
   for (let changed = true; changed && result.length > 3; ) {
     changed = false;
     for (let i = 0; i < result.length && result.length > 3; i++) {
-      const [p, q, r] = [result[(i + result.length - 1) % result.length], result[i], result[(i + 1) % result.length]];
+      const [p, q, r] = [itemAt(result, (i + result.length - 1) % result.length), itemAt(result, i), itemAt(result, (i + 1) % result.length)];
       if (distanceToSegment(q, p, r) < STRAIGHT_M) {
         result = [...result.slice(0, i), ...result.slice(i + 1)];
         changed = true;
@@ -602,8 +594,10 @@ function withoutStraights(ring: Ring): Ring {
   return result;
 }
 
+type Corner = [east: number, north: number, height: number];
+
 /** Rise over run of the plane through three points [east, north, height] */
-function slope([a, b, c]: number[][]): number {
+function slope(a: Corner, b: Corner, c: Corner): number {
   const [ux, uy, uz] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
   const [vx, vy, vz] = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
   const [nx, ny, nz] = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
@@ -637,13 +631,13 @@ function nearestOnDecks(decks: IndexedDeck[], p: Point, within: number): { point
     }
     const { triangles, vertices } = deck;
     for (let i = 0; i + 2 < triangles.length; i += 3) {
-      const corners = [vertices[triangles[i]], vertices[triangles[i + 1]], vertices[triangles[i + 2]]];
-      const weights = barycentric(p, corners[0], corners[1], corners[2]);
+      const [a, b, c] = [itemAt(vertices, itemAt(triangles, i)), itemAt(vertices, itemAt(triangles, i + 1)), itemAt(vertices, itemAt(triangles, i + 2))];
+      const weights = barycentric(p, a, b, c);
       if (weights && weights.every((w) => w >= -1e-6)) {
         return { point: p, distance: 0 };
       }
-      for (let k = 0; k < 3; k++) {
-        const q = nearestOnSegment(p, corners[k], corners[(k + 1) % 3]);
+      for (const [from, to] of ringEdges([a, b, c])) {
+        const q = nearestOnSegment(p, from, to);
         const distance = Math.hypot(q[0] - p[0], q[1] - p[1]);
         if (distance <= within && (!best || distance < best.distance)) {
           best = { point: q, distance };

@@ -1,8 +1,9 @@
 // OSM does not tell a tunnel's depth: the floors are solved (floors.ts) from the ground at its portals and over it.
 import { pointAlong } from "./bridges.ts";
-import { densify, distancesAlong, distanceToRing, distanceToSegment, grownRect, inRect, lineLength, pointsEveryMeter, MinHeap, nearestOnLine, pointInPolygon, pointKey, pushTo, rectsMeet, type Point } from "./geometry.ts";
+import { densify, distancesAlong, distanceToRing, distanceToSegment, grownRect, inRect, lineLength, pointsEveryMeter, MinHeap, nearestOnLine, pointInPolygon, pointKey, pushTo, rectsMeet, ringEdges, type Point } from "./geometry.ts";
 import { openPassages } from "./passages.ts";
 import { inTunnel, offStructures, profileOf } from "./profile.ts";
+import { firstOf, itemAt, lastOf, pairsOf } from "./sequences.ts";
 import { bounds, LANE_WIDTH_M, type Building, type MapFeatures, type Opening, type Road } from "./osm.ts";
 import { BORED_TUNNEL_CLEARANCE_M, isRoad, MIN_ROAD_CLEARANCE_M, ROOF_THICKNESS_M, ROOM_SIDE_M, STAIRS_GRADE, TUNNEL_GRADE, userOf, WALKWAYS, widthOf, type Way } from "./ways.ts";
 
@@ -90,14 +91,14 @@ export function uncoverAtGrade(features: MapFeatures, heightAt: (e: number, n: n
     return parent === k ? k : root(parent);
   };
   for (const { way } of tunnels) {
-    const [first, ...rest] = way.line.map((p) => root(pointKey(p)));
-    for (const k of rest) {
-      networks.set(k, first);
+    const roots = way.line.map((p) => root(pointKey(p)));
+    for (const k of roots.slice(1)) {
+      networks.set(k, firstOf(roots));
     }
   }
   const byNetwork = new Map<string, typeof tunnels>();
   for (const tunnel of tunnels) {
-    const k = root(pointKey(tunnel.way.line[0]));
+    const k = root(pointKey(firstOf(tunnel.way.line)));
     pushTo(byNetwork, k, tunnel);
   }
   const passages: { line: Point[]; width: number; height: number; railway: boolean }[] = [];
@@ -121,7 +122,7 @@ export function uncoverAtGrade(features: MapFeatures, heightAt: (e: number, n: n
   const rooms = passages.map((passage) => {
     const halfWidth = passage.width / 2 + ROOM_SIDE_M;
     const points = densify(passage.line, AT_GRADE_STEP_M).flatMap((p, i, all) => {
-      const [a, c] = [all[Math.max(0, i - 1)], all[Math.min(all.length - 1, i + 1)]];
+      const [a, c] = [itemAt(all, Math.max(0, i - 1)), itemAt(all, Math.min(all.length - 1, i + 1))];
       const length = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1;
       const [se, sn] = [(-(c[1] - a[1]) / length) * halfWidth, ((c[0] - a[0]) / length) * halfWidth];
       return [p, [p[0] + se, p[1] + sn], [p[0] - se, p[1] - sn]] satisfies Point[];
@@ -134,7 +135,7 @@ export function uncoverAtGrade(features: MapFeatures, heightAt: (e: number, n: n
     if (near.length === 0) {
       continue;
     }
-    const outline = densify([...b.polygon.outer, b.polygon.outer[0]], AT_GRADE_STEP_M);
+    const outline = densify([...b.polygon.outer, firstOf(b.polygon.outer)], AT_GRADE_STEP_M);
     const low = Math.min(...outline.map((p) => heightAt(...p) ?? Infinity));
     for (const { passage, points } of near) {
       const under = points.filter((p) => inRect(p, box) && pointInPolygon(p, b.polygon));
@@ -175,8 +176,7 @@ const SHORT_PIER_M = 2;
 
 function toCorners(rings: Point[][], o: Opening): Opening {
   for (const ring of rings) {
-    for (let i = 0; i < ring.length; i++) {
-      const [a, c] = [ring[i], ring[(i + 1) % ring.length]];
+    for (const [a, c] of ringEdges(ring)) {
       const length = Math.hypot(c[0] - a[0], c[1] - a[1]);
       const along = (p: Point) => ((p[0] - a[0]) * (c[0] - a[0]) + (p[1] - a[1]) * (c[1] - a[1])) / length;
       const off = (p: Point) => Math.abs((p[0] - a[0]) * (c[1] - a[1]) - (p[1] - a[1]) * (c[0] - a[0])) / length;
@@ -195,7 +195,7 @@ function toCorners(rings: Point[][], o: Opening): Opening {
 }
 
 export function lowestGround(b: Building, heightAt: (e: number, n: number) => number | undefined): number {
-  return Math.min(...densify([...b.polygon.outer, b.polygon.outer[0]], OUTLINE_STEP_M).map((p) => heightAt(...p) ?? Infinity));
+  return Math.min(...densify([...b.polygon.outer, firstOf(b.polygon.outer)], OUTLINE_STEP_M).map((p) => heightAt(...p) ?? Infinity));
 }
 
 /** Of a building's walls, under its lowest ground */
@@ -205,8 +205,8 @@ export function openPortals(buildings: Building[], basements: Road[], roads: Roa
   const outside = new Map<string, Point>();
   for (const r of roads) {
     if (!inTunnel(r) && r.line.length >= 2) {
-      outside.set(pointKey(r.line[0]), r.line[1]);
-      outside.set(pointKey(r.line[r.line.length - 1]), r.line[r.line.length - 2]);
+      outside.set(pointKey(firstOf(r.line)), itemAt(r.line, 1));
+      outside.set(pointKey(lastOf(r.line)), itemAt(r.line, r.line.length - 2));
     }
   }
   const lows = new Map<Building, number>();
@@ -219,15 +219,16 @@ export function openPortals(buildings: Building[], basements: Road[], roads: Roa
     }
     const line = [...r.line];
     const floors = [...floor];
-    const first = outside.get(pointKey(r.line[0]));
-    if (first) {
-      line.unshift(toward(r.line[0], first, PORTAL_STUB_M));
-      floors.unshift(floor[0]);
+    const [start, end] = [firstOf(r.line), lastOf(r.line)];
+    const beforeStart = outside.get(pointKey(start));
+    if (beforeStart) {
+      line.unshift(toward(start, beforeStart, PORTAL_STUB_M));
+      floors.unshift(firstOf(floor));
     }
-    const last = outside.get(pointKey(r.line[r.line.length - 1]));
-    if (last) {
-      line.push(toward(r.line[r.line.length - 1], last, PORTAL_STUB_M));
-      floors.push(floor[floor.length - 1]);
+    const pastEnd = outside.get(pointKey(end));
+    if (pastEnd) {
+      line.push(toward(end, pastEnd, PORTAL_STUB_M));
+      floors.push(lastOf(floor));
     }
     const room = roomHeight(r);
     const reach = bounds(line);
@@ -241,10 +242,11 @@ export function openPortals(buildings: Building[], basements: Road[], roads: Roa
       const added = b.passages?.splice(before) ?? [];
       for (const o of added) {
         const at = nearestOnLine(line, [(o.from[0] + o.to[0]) / 2, (o.from[1] + o.to[1]) / 2]);
-        const [a, c] = [line[at.segment], line[at.segment + 1]];
+        const [a, c] = [itemAt(line, at.segment), itemAt(line, at.segment + 1)];
+        const [floorA, floorC] = [itemAt(floors, at.segment), itemAt(floors, at.segment + 1)];
         const length = Math.hypot(c[0] - a[0], c[1] - a[1]);
         const t = length > 0 ? Math.hypot(at.point[0] - a[0], at.point[1] - a[1]) / length : 0;
-        const ground = floors[at.segment] + (floors[at.segment + 1] - floors[at.segment]) * t;
+        const ground = floorA + (floorC - floorA) * t;
         if (ground + room > lowest(b) - WALL_FOOTING_M) {
           (b.passages ??= []).push(toCorners([b.polygon.outer, ...b.polygon.holes], { ...o, ground }));
           count++;
@@ -316,7 +318,7 @@ function findPortals(features: MapFeatures, tunnels: Way[], nodes: Map<string, T
   const byEnd = new Map<string, Way[]>();
   for (const way of [...features.roads, ...features.rails]) {
     if (!inTunnels.has(way) && way.line.length >= 2) {
-      for (const p of [way.line[0], way.line[way.line.length - 1]]) {
+      for (const p of [firstOf(way.line), lastOf(way.line)]) {
         pushTo(byEnd, key(p), way);
       }
     }
@@ -326,11 +328,11 @@ function findPortals(features: MapFeatures, tunnels: Way[], nodes: Map<string, T
     if (p) {
       return [p];
     }
-    const end = outward[outward.length - 1];
+    const end = lastOf(outward);
     const length = lineLength(outward);
     return (byEnd.get(key(end)) ?? [])
       .filter((next) => next !== way)
-      .map((next) => pointAlong(key(next.line[0]) === key(end) ? next.line : [...next.line].reverse(), d - length))
+      .map((next) => pointAlong(key(firstOf(next.line)) === key(end) ? next.line : [...next.line].reverse(), d - length))
       .filter((q) => q !== undefined);
   };
   for (const way of [...features.roads, ...features.rails]) {
@@ -339,7 +341,7 @@ function findPortals(features: MapFeatures, tunnels: Way[], nodes: Map<string, T
     }
     const storeys = levels.get(way);
     for (const outward of [way.line, [...way.line].reverse()]) {
-      const node = nodes.get(key(outward[0]));
+      const node = nodes.get(key(firstOf(outward)));
       if (node && node.storeys && storeys && !storeys.some((s) => node.storeys?.includes(s))) {
         // on another storey: it goes on from a lift
         continue;
@@ -426,7 +428,7 @@ function portalWalls(roads: Road[], tunnels: Way[], nodes: Map<string, TunnelNod
   for (const [k, node] of nodes) {
     if (node.portal !== undefined && !node.stairs) {
       const line = inFromPortal(nodes, k, PORTAL_WALL_M);
-      const top = modelAt(...line[line.length - 1]);
+      const top = modelAt(...lastOf(line));
       if (top !== undefined && line.length >= 2) {
         walls.push({ line, halfWidth: node.halfWidth, top });
       }
@@ -452,14 +454,14 @@ export function fitRoomsUnderDecks(roads: Road[], deckOver: (p: Point, layer: nu
       continue;
     }
     let room = roomHeight(way);
-    for (let i = 0; i + 1 < way.line.length; i++) {
-      const [a, b] = [way.line[i], way.line[i + 1]];
+    for (const [i, [a, b]] of pairsOf(way.line).entries()) {
+      const [floorA, floorB] = [itemAt(floor, i), itemAt(floor, i + 1)];
       const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1])));
       for (let k = 0; k <= steps; k++) {
         const t = k / steps;
         const over = deckOver([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], way.layer);
         if (over) {
-          room = Math.min(room, over.deck - ROOF_THICKNESS_M - (floor[i] + (floor[i + 1] - floor[i]) * t));
+          room = Math.min(room, over.deck - ROOF_THICKNESS_M - (floorA + (floorB - floorA) * t));
         }
       }
     }
@@ -513,7 +515,7 @@ export function acrossRoom(nodes: Map<string, TunnelNode>, node: TunnelNode): Po
       continue;
     }
     const [ae, an] = [(-dn / length) * node.halfWidth, (de / length) * node.halfWidth];
-    for (const [e, n] of [node.p, [node.p[0] + de / 2, node.p[1] + dn / 2]]) {
+    for (const [e, n] of [node.p, [node.p[0] + de / 2, node.p[1] + dn / 2]] satisfies Point[]) {
       sides.push([e + ae, n + an], [e - ae, n - an]);
     }
   }
@@ -535,7 +537,7 @@ function inFromPortal(nodes: Map<string, TunnelNode>, start: string, length: num
       break;
     }
     if (along + step.length >= length) {
-      const a = line[line.length - 1];
+      const a = lastOf(line);
       const t = (length - along) / step.length;
       line.push([a[0] + (node.p[0] - a[0]) * t, a[1] + (node.p[1] - a[1]) * t]);
       break;
@@ -588,7 +590,7 @@ function levelWaysOver(roads: Road[], tunnels: Way[], walls: PortalWall[], model
         const h = p && modelAt(...p);
         return h !== undefined && h < wall.top - RAMP_TOLERANCE_M;
       };
-      const [first, last] = [onWall[0], onWall[onWall.length - 1]];
+      const [first, last] = [firstOf(onWall), lastOf(onWall)];
       let [from, to] = [first, last];
       while (from > 0 && first - from < LEVEL_REACH_M && lower(from - LEVEL_STEP_M)) {
         from = Math.max(0, from - LEVEL_STEP_M);
@@ -622,17 +624,13 @@ function levelWaysOver(roads: Road[], tunnels: Way[], walls: PortalWall[], model
 }
 
 function stretchOf(line: Point[], from: number, to: number): Point[] {
-  const out: Point[] = [];
-  let along = 0;
-  for (let i = 0; i < line.length; i++) {
-    const step = i > 0 ? Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]) : 0;
-    along += step;
-    if (along > from && along < to) {
-      out.push(line[i]);
-    }
-  }
-  const [a, c] = [pointAlong(line, from), pointAlong(line, to) ?? line[line.length - 1]];
-  return [...(a ? [a] : []), ...out, c];
+  const along = distancesAlong(line);
+  const between = line.filter((_, i) => {
+    const d = itemAt(along, i);
+    return d > from && d < to;
+  });
+  const [a, c] = [pointAlong(line, from), pointAlong(line, to) ?? lastOf(line)];
+  return [...(a ? [a] : []), ...between, c];
 }
 
 export function raiseToWalls(
@@ -707,7 +705,10 @@ export function pointsAround(nodes: Map<string, TunnelNode>, node: TunnelNode): 
 
 export function meetingGroups(tunnels: Way[]): { ways: Way[]; keys: Set<string> }[] {
   const parent = tunnels.map((_, i) => i);
-  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const find = (i: number): number => {
+    const next = itemAt(parent, i);
+    return next === i ? i : (parent[i] = find(next));
+  };
   const byKey = new Map<string, number>();
   tunnels.forEach((way, i) => {
     for (const p of way.line) {
@@ -732,16 +733,8 @@ export function meetingGroups(tunnels: Way[]): { ways: Way[]; keys: Set<string> 
 }
 
 function linesWithin(line: Point[], other: Point[], reach: number): boolean {
-  for (let i = 0; i + 1 < line.length; i++) {
-    for (const p of pointsEveryMeter(line[i], line[i + 1])) {
-      for (let k = 0; k + 1 < other.length; k++) {
-        if (distanceToSegment(p, other[k], other[k + 1]) < reach) {
-          return true;
-        }
-      }
-    }
-  }
-  return false;
+  const segments = pairsOf(other);
+  return pairsOf(line).some(([a, c]) => pointsEveryMeter(a, c).some((p) => segments.some(([from, to]) => distanceToSegment(p, from, to) < reach)));
 }
 
 export function splitRampsOut<T extends Way>(ways: T[], network: TunnelNetwork): number {
@@ -775,13 +768,14 @@ export function splitRampsOut<T extends Way>(ways: T[], network: TunnelNetwork):
           break;
         }
         const outward = atStart ? way.line : [...way.line].reverse();
-        const start = startAt(outward[0]);
-        if (start === undefined || (heightAt(...outward[0]) ?? start.floor) <= start.floor + RAMP_TOLERANCE_M) {
+        const first = firstOf(outward);
+        const start = startAt(first);
+        if (start === undefined || (heightAt(...first) ?? start.floor) <= start.floor + RAMP_TOLERANCE_M) {
           continue;
         }
         const floor = start.floor;
         const along = distancesAlong(outward);
-        const length = along[along.length - 1];
+        const length = lastOf(along);
         const reach = Math.min(start.reach, length);
         const grade = isRoad(way) && RISING.has(way.kind) ? STAIRS_GRADE : TUNNEL_GRADE;
         const flat = Math.min(start.levelLength ?? 0, length);
@@ -797,7 +791,7 @@ export function splitRampsOut<T extends Way>(ways: T[], network: TunnelNetwork):
             break;
           }
         }
-        const last = outward[outward.length - 1];
+        const last = lastOf(outward);
         const endPoint = end >= length - 0.01 ? last : (pointAlong(outward, end) ?? last);
         const ground = heightAt(...endPoint) ?? floor;
         const goesOn =
@@ -812,16 +806,16 @@ export function splitRampsOut<T extends Way>(ways: T[], network: TunnelNetwork):
           const reachOn = (start.fromRamp ? start.reach : RAMP_PAST_SHORT_WAY_M) - length;
           onward.set(pointKey(last), { floor: Math.min(top, onward.get(pointKey(last))?.floor ?? Infinity), reach: reachOn, fromRamp: true });
         }
-        const ramp: Point[] = [...outward.filter((_, i) => along[i] < end), endPoint];
+        const ramp: Point[] = [...outward.filter((_, i) => itemAt(along, i) < end), endPoint];
         const level = flat < end ? flat : 0;
         const rising = along.findIndex((a) => a >= level);
-        if (level > 0 && along[rising] - level > 0.01) {
-          ramp.splice(rising, 0, pointAlong(outward, level) ?? outward[rising]);
+        if (level > 0 && itemAt(along, rising) - level > 0.01) {
+          ramp.splice(rising, 0, pointAlong(outward, level) ?? itemAt(outward, rising));
         }
         const heights = distancesAlong(ramp).map((d) => (end > level ? floor + ((top - floor) * Math.max(0, d - level)) / (end - level) : floor));
         ramp.forEach((p, i) => {
           if (i > 0 && i < ramp.length - 1 && (ends.get(pointKey(p)) ?? 0) > 0) {
-            onward.set(pointKey(p), { floor: Math.min(heights[i], onward.get(pointKey(p))?.floor ?? Infinity), reach: RAMP_REACH_M, fromRamp: true });
+            onward.set(pointKey(p), { floor: Math.min(itemAt(heights, i), onward.get(pointKey(p))?.floor ?? Infinity), reach: RAMP_REACH_M, fromRamp: true });
           }
         });
         count++;
@@ -829,7 +823,7 @@ export function splitRampsOut<T extends Way>(ways: T[], network: TunnelNetwork):
           way.floor = atStart ? heights : heights.reverse();
           break;
         }
-        const rest = [endPoint, ...outward.filter((_, i) => along[i] > end)];
+        const rest = [endPoint, ...outward.filter((_, i) => itemAt(along, i) > end)];
         way.line = atStart ? rest : rest.reverse();
         added.push({ ...way, line: atStart ? ramp : ramp.reverse(), floor: atStart ? heights : heights.reverse() });
       }

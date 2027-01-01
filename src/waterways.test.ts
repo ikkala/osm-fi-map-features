@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Point } from "./geometry.ts";
 import type { Area } from "./osm.ts";
+import { firstOf, lastOf } from "./sequences.ts";
+import { defined } from "./testing.ts";
 import type { Tile } from "./tiles.ts";
 import { cutWaterways, nonIncreasing, parseWaterways, setWaterLevels, type WaterwayLine } from "./waterways.ts";
 
@@ -43,7 +45,8 @@ test("waterway lines are read the way they are drawn; areas tagged as waterways,
       ["w6", "river", undefined, false, true],
     ],
   );
-  assert.ok(lines[0].line[0][1] > lines[0].line[1][1]);
+  const drawn = defined(lines[0]).line;
+  assert.ok(firstOf(drawn)[1] > lastOf(drawn)[1]);
 });
 
 test("a run that would rise downstream is pooled at its median, so a few high points do not lift the water", () => {
@@ -78,9 +81,9 @@ test("a flowing water falls along its waterway, level across it, and the waterwa
     assert.ok(level !== undefined && Math.abs(level - (100 - e / 100)) < 0.03, `at ${e}: ${level}`);
   }
   assert.equal(levels.waterways.length, 1);
-  const [stretch] = levels.waterways;
-  assert.ok(stretch.line[0][0] >= 0 && stretch.line[stretch.line.length - 1][0] <= 100);
-  assert.ok(stretch.levels[0] > stretch.levels[stretch.levels.length - 1]);
+  const stretch = firstOf(levels.waterways);
+  assert.ok(firstOf(stretch.line)[0] >= 0 && lastOf(stretch.line)[0] <= 100);
+  assert.ok(firstOf(stretch.levels) > lastOf(stretch.levels));
   assert.ok(stretch.widths.every((w) => w === 20), stretch.widths.join(" "));
   assert.equal(stretch.line.length, 2);
 });
@@ -132,9 +135,9 @@ test("a waterway is cut at the tiles' edges, its levels and widths along it", ()
     [0, 1].map((x) => [`${x}_0`, { x, y: 0, roads: [], rails: [], buildings: [], areas: [], trees: [], lamps: [], crossings: [], signals: [], gates: [], barriers: [], playEquipment: [], bridgeDecks: [] }]),
   );
   cutWaterways(tiles, [{ osm: "w1", kind: "river", network: "w1", line: [[50, 50], [150, 50]], levels: [100, 99], widths: [20, 30] }], 100);
-  const [west] = tiles.get("0_0")?.waterways ?? [];
-  const [east] = tiles.get("1_0")?.waterways ?? [];
-  assert.deepEqual(west.line, [[50, 50], [100, 50]]);
-  assert.deepEqual(west.levels, [100, 99.5]);
-  assert.deepEqual(east.widths, [25, 30]);
+  const west = tiles.get("0_0")?.waterways?.[0];
+  const east = tiles.get("1_0")?.waterways?.[0];
+  assert.deepEqual(west?.line, [[50, 50], [100, 50]]);
+  assert.deepEqual(west?.levels, [100, 99.5]);
+  assert.deepEqual(east?.widths, [25, 30]);
 });

@@ -36,9 +36,9 @@ test("nodes, lines and outlines of playground equipment, with their tags; playgr
       ["w4", "sandpit", 22, 11, 0, 4, 2],
     ],
   );
-  assert.deepEqual([parsed[0].capacity, parsed[0].baby, parsed[0].material, parsed[0].colour], [4, true, "metal", "#3c3e40"]);
-  assert.equal(parsed[1].colour, undefined);
-  const sandpit = parsed[2];
+  const [swing, slide, sandpit] = [defined(parsed[0]), defined(parsed[1]), defined(parsed[2])];
+  assert.deepEqual([swing.capacity, swing.baby, swing.material, swing.colour], [4, true, "metal", "#3c3e40"]);
+  assert.equal(slide.colour, undefined);
   assert.equal(sandpit.theme, "ship");
   const counterClockwise = [[24, 10], [24, 12], [20, 12], [20, 10]];
   assert.deepEqual(defined(sandpit.outline).map(([e, n]) => [round(e), round(n)]), counterClockwise);

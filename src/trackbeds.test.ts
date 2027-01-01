@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Point } from "./geometry.ts";
+import { distancesAlong, type Point } from "./geometry.ts";
 import type { Rail } from "./osm.ts";
+import { firstOf, itemAt, lastOf, pairsOf } from "./sequences.ts";
 import { defined } from "./testing.ts";
 import { setTrackBeds } from "./trackbeds.ts";
 
@@ -41,23 +42,16 @@ test("tunnels and bridges get no bed, trams do, and straight level stretches kee
 });
 
 function maxBendM(rail: Rail, span = 10): number {
-  const line = rail.line;
   const bed = defined(rail.bed);
-  const along = [0];
-  for (let i = 1; i < line.length; i++) {
-    along.push(along[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));
-  }
+  const along = distancesAlong(rail.line);
+  const segments = pairsOf(along.map((d, i) => ({ d, h: itemAt(bed, i) })));
   const at = (d: number) => {
-    for (let i = 1; i < line.length; i++) {
-      if (d <= along[i] || i === line.length - 1) {
-        const t = along[i] > along[i - 1] ? (d - along[i - 1]) / (along[i] - along[i - 1]) : 0;
-        return bed[i - 1] + (bed[i] - bed[i - 1]) * t;
-      }
-    }
-    return bed[0];
+    const [a, b] = segments.find(([, end]) => d <= end.d) ?? lastOf(segments);
+    const t = b.d > a.d ? (d - a.d) / (b.d - a.d) : 0;
+    return a.h + (b.h - a.h) * t;
   };
   let most = 0;
-  for (let d = span; d <= along[along.length - 1] - span; d += 1) {
+  for (let d = span; d <= lastOf(along) - span; d += 1) {
     most = Math.max(most, Math.abs(at(d) - (at(d - span) + at(d + span)) / 2));
   }
   return most;
@@ -93,12 +87,11 @@ test("a tramway's bed under a deck leaves a tram its room there, rounded down to
   const tram = rail("w1", [[0, 0], [200, 0]], { kind: "light_rail" });
   const ceiling = ([e]: Point) => (Math.abs(e - 100) <= 2.5 ? 99 : undefined);
   setTrackBeds([tram], () => 100, ceiling);
-  const line = tram.line;
   const bed = defined(tram.bed);
-  for (let i = 1; i < line.length; i++) {
+  for (const [a, b] of pairsOf(tram.line.map(([e], i) => ({ e, h: itemAt(bed, i) })))) {
     for (const e of [97.5, 100, 102.5]) {
-      if (line[i - 1][0] <= e && line[i][0] >= e) {
-        const h = bed[i - 1] + ((bed[i] - bed[i - 1]) * (e - line[i - 1][0])) / (line[i][0] - line[i - 1][0]);
+      if (a.e <= e && b.e >= e) {
+        const h = a.h + ((b.h - a.h) * (e - a.e)) / (b.e - a.e);
         assert.ok(h <= 99 + 1e-6, `${h} at ${e}`);
       }
     }
@@ -126,9 +119,10 @@ test("a tramway branching off another's middle ends at that one's bed there", ()
   setTrackBeds([main, branch], () => 100, ceiling);
   const i = main.line.findIndex(([e]) => e === 100);
   assert.ok(i >= 0);
-  const at = defined(main.bed)[i];
+  const at = itemAt(defined(main.bed), i);
   assert.ok(at <= 99 + 1e-6, `main at ${at}`);
-  assert.ok(Math.abs(defined(branch.bed)[0] - at) < 0.05, `branch at ${defined(branch.bed)[0]}, main at ${at}`);
+  const branchStart = firstOf(defined(branch.bed));
+  assert.ok(Math.abs(branchStart - at) < 0.05, `branch at ${branchStart}, main at ${at}`);
 });
 
 test("a deck too near a tramway's ends for its curves to pass under is left over it", () => {

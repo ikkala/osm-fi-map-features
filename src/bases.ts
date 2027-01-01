@@ -1,5 +1,6 @@
 import { partOutlines } from "./buildingParts.ts";
-import { inRect, pointInPolygon, rectsMeet, ringCentroid, type Point, type Polygon, type Ring } from "./geometry.ts";
+import { inRect, pointInPolygon, rectsMeet, ringCentroid, ringEdges, type Point, type Polygon, type Ring } from "./geometry.ts";
+import { present } from "./sequences.ts";
 import { bounds, LEVEL_HEIGHT_M, type Area, type Building, type Entrance } from "./osm.ts";
 import { platformTopAt } from "./platforms.ts";
 
@@ -106,7 +107,8 @@ function raiseOverWays(b: Building, ways: { line: Point[] }[], heightAt: (e: num
   let high = -Infinity;
   for (const { line } of ways) {
     for (let i = 0; i + 1 < line.length; i++) {
-      const [a, c] = [line[i], line[i + 1]];
+      const a = present(line[i]);
+      const c = present(line[i + 1]);
       if (Math.max(a[0], c[0]) < box.minX || Math.min(a[0], c[0]) > box.maxX || Math.max(a[1], c[1]) < box.minY || Math.min(a[1], c[1]) > box.maxY) {
         continue;
       }
@@ -146,8 +148,7 @@ function highestPlatformUnder(b: Building, platforms: Area[]): number {
 
 function alongRing(ring: Ring): Point[] {
   const points: Point[] = [];
-  for (let i = 0; i < ring.length; i++) {
-    const [a, c] = [ring[i], ring[(i + 1) % ring.length]];
+  for (const [a, c] of ringEdges(ring)) {
     const steps = Math.max(1, Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1]) / SAMPLE_M));
     for (let k = 0; k < steps; k++) {
       points.push([a[0] + ((c[0] - a[0]) * k) / steps, a[1] + ((c[1] - a[1]) * k) / steps]);
@@ -161,13 +162,15 @@ function highestLidUnder(b: Building, lids: { line: Point[]; lid: number[] }[]):
   let top = -Infinity;
   for (const { line, lid } of lids) {
     for (let i = 0; i + 1 < line.length; i++) {
-      const [a, c] = [line[i], line[i + 1]];
+      const a = present(line[i]);
+      const c = present(line[i + 1]);
+      const [lidA, lidC] = [present(lid[i]), present(lid[i + 1])];
       const steps = Math.max(1, Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1]) / SAMPLE_M));
       for (let k = 0; k <= steps; k++) {
         const t = k / steps;
         const p: Point = [a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t];
         if (inRect(p, box) && pointInPolygon(p, b.polygon)) {
-          top = Math.max(top, lid[i] + (lid[i + 1] - lid[i]) * t);
+          top = Math.max(top, lidA + (lidC - lidA) * t);
         }
       }
     }

@@ -67,8 +67,8 @@ test("districts are read in meters: a relation's rings stitched with their holes
   ]);
   assert.deepEqual(warnings, ["r6 (Rikki): 1 unclosed ring(s) dropped"]);
   const [centre, block] = districts;
-  assert.equal(centre.polygons.length, 1);
-  assert.equal(centre.polygons[0].holes.length, 1);
+  assert.ok(centre && block);
+  assert.deepEqual(centre.polygons.map(({ holes }) => holes.length), [1]);
   assert.ok(Math.abs(centre.area - (1000 * 1000 - 100 * 100)) < 50, String(centre.area));
   // the label node's point, and without a label the centroid
   assert.ok(Math.abs(centre.center[0] - 700) < 0.5 && Math.abs(centre.center[1] - 700) < 0.5);

@@ -49,7 +49,7 @@ export function checkComments(root: string, [mode, file, text]: string[]): strin
     save(root, present(root));
     return [];
   }
-  if (mode === "--allow" && text !== undefined && isCommentFree(file)) {
+  if (mode === "--allow" && file !== undefined && text !== undefined && isCommentFree(file)) {
     const allowed = readAllowed(root);
     save(root, allowed.set(file, (allowed.get(file) ?? new Set()).add(text)));
     return [];

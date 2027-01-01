@@ -52,7 +52,7 @@ test("tileHeights samples the tile grid from the south-west and fills gaps with 
 test("latticeProjection is exact for a linear projection, inside the tile and at its edges", () => {
   const linear = (e: number, n: number): [number, number] => [300_000 + 0.9 * e - 0.1 * n, 6_800_000 + 0.1 * e + 0.9 * n];
   const at = latticeProjection({ x: 2, y: -3 }, 250, 10, linear);
-  for (const [e, n] of [[500, -750], [750, -500], [612.3, -611.7], [749.99, -500.01]]) {
+  for (const [e, n] of [[500, -750], [750, -500], [612.3, -611.7], [749.99, -500.01]] as const) {
     const [x, y] = at(e, n);
     const [ex, ey] = linear(e, n);
     assert.ok(Math.abs(x - ex) < 1e-6 && Math.abs(y - ey) < 1e-6, `at ${e}, ${n}: ${x}, ${y}`);

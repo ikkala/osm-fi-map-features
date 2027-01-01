@@ -3,6 +3,7 @@
 import { bounds, type Area, type AreaKind, type Building } from "./osm.ts";
 import { boxCentre, distanceToRing, grownRect, inRect, orientedBox, pointInPolygon, RectGrid, ringArea, ringCentroid, type Point, type Polygon } from "./geometry.ts";
 import { groundInside } from "./platforms.ts";
+import { itemAt } from "./sequences.ts";
 
 export interface Pitch {
   osm: string;
@@ -50,8 +51,8 @@ export function setLevelTops(areas: Area[], heightAt: (e: number, n: number) => 
       continue;
     }
     const cut = Math.floor(heights.length * OUTLIER_SHARE);
-    if (heights[heights.length - 1 - cut] - heights[cut] <= LEVEL_WITHIN_M) {
-      area.top = heights[Math.floor(heights.length / 2)];
+    if (itemAt(heights, heights.length - 1 - cut) - itemAt(heights, cut) <= LEVEL_WITHIN_M) {
+      area.top = itemAt(heights, Math.floor(heights.length / 2));
       count++;
     }
   }

@@ -14,5 +14,6 @@ test("a known tunnel floor has its tunnel's name, a latitude, a longitude, a flo
 
 test("the floors read from a stream", async () => {
   const text = JSON.stringify({ floors: [{ tunnel: "Tunneli", latitude: 61.5, longitude: 23.76, floor: 70.5, source: "plan 1" }] });
-  assert.equal((await readTunnelFloors(Readable.from([text.slice(0, 20), text.slice(20)])))[0].floor, 70.5);
+  const floors = await readTunnelFloors(Readable.from([text.slice(0, 20), text.slice(20)]));
+  assert.deepEqual(floors.map(({ floor }) => floor), [70.5]);
 });

@@ -34,10 +34,10 @@ test("roofColour is the median of the lit pixels inside, away from the edges, wi
     outer: [[e, n], [e + size, n], [e + size, n + size], [e, n + size]] satisfies [number, number][],
     holes: [],
   });
-  const [wall, shadow, roof]: [number, number, number][] = [[255, 255, 255], [30, 30, 40], [180, 60, 50]];
   const r = raster((e, n) => {
     const onRoof = e >= 1005.5 && e <= 1014.5 && n >= 5005.5 && n <= 5014.5;
-    return !onRoof ? wall : n < 5008 ? shadow : roof;
+    const inShadow = n < 5008;
+    return !onRoof ? [255, 255, 255] : inShadow ? [30, 30, 40] : [180, 60, 50];
   });
   assert.equal(roofColour(r, square(1005, 5005, 10), [0, 0, 0]), "#b43c32");
   // (180 - 20) * 255 / 235 = 174, (60 - 30) * 255 / 225 = 34, (50 - 40) * 255 / 215 = 12

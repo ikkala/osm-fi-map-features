@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { firstOf } from "./sequences.ts";
+import { defined } from "./testing.ts";
 
 const BROWSER_MODULES = ["tiles", "far", "startDates", "geometry", "projection", "edits", "ground", "cells"];
 const BROWSER_IMPORTS = new Set(["earcut default", "node:crypto createHash", "node:zlib inflateSync", "node:zlib zstdDecompressSync"]);
@@ -12,8 +14,8 @@ const BROWSER_IMPORTS = new Set(["earcut default", "node:crypto createHash", "no
 const IMPORTING = /^(?:import|export)\s+(?:(?!type\b)(\*(?:\s+as\s+\w+)?|\w+|(?:\w+\s*,\s*)?\{[^}]*\})\s+from\s+)?"([^"]+)"/gm;
 
 function loadedModules(code: string): { from: string; names: string[] }[] {
-  return [...code.matchAll(IMPORTING)].map(([, what = "*", from]) => {
-    const named = (/\{([^}]*)\}/.exec(what)?.[1] ?? "").split(",").map((name) => name.trim().split(/\s+/)[0]);
+  return [...code.matchAll(IMPORTING)].map(([, what = "*", from = ""]) => {
+    const named = (/\{([^}]*)\}/.exec(what)?.[1] ?? "").split(",").map((name) => firstOf(name.trim().split(/\s+/)));
     const whole = what.replace(/,?\s*\{[^}]*\}/, "");
     return { from, names: [...(whole === "" ? [] : [whole.startsWith("*") ? "*" : "default"]), ...named.filter((name) => name !== "" && name !== "type")] };
   });
@@ -45,5 +47,5 @@ test("an import a page has none of is found through the modules between, one of 
     "cells.ts": 'import { inflateSync, deflateRawSync } from "node:zlib";\nexport * from "node:path";',
     "ortho.ts": 'import fs from "node:fs";',
   };
-  assert.deepEqual(outsideImports(["far"], (file) => code[file]), ["node:zlib deflateRawSync (far.ts -> cells.ts)", "node:path * (far.ts -> cells.ts)"]);
+  assert.deepEqual(outsideImports(["far"], (file) => defined(code[file], file)), ["node:zlib deflateRawSync (far.ts -> cells.ts)", "node:path * (far.ts -> cells.ts)"]);
 });

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { Point } from "./geometry.ts";
+import { ringArea, type Point } from "./geometry.ts";
 import type { Building } from "./osm.ts";
-import { ridgeRoofs } from "./roofRidges.ts";
+import { ridgeRoofs, roofTriangles } from "./roofRidges.ts";
 import { without } from "./testing.ts";
 
 const building = (outer: Point[], fields: Partial<Building> = {}): Building => ({
@@ -20,10 +20,8 @@ const building = (outer: Point[], fields: Partial<Building> = {}): Building => (
 const BENDING_WING: Point[] = [[0, 0], [10, 0], [12, 10], [10, 20], [0, 20], [2, 10]];
 
 function shareAt(faces: { points: number[]; triangles: number[] }, p: Point): number | undefined {
-  const at = (i: number) => [faces.points[3 * i], faces.points[3 * i + 1], faces.points[3 * i + 2]];
-  for (let t = 0; t < faces.triangles.length; t += 3) {
-    const [a, b, c] = [0, 1, 2].map((k) => at(faces.triangles[t + k]));
-    const d = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
+  for (const [a, b, c] of roofTriangles(faces)) {
+    const d= (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
     const l1 = ((b[1] - c[1]) * (p[0] - c[0]) + (c[0] - b[0]) * (p[1] - c[1])) / d;
     const l2 = ((c[1] - a[1]) * (p[0] - c[0]) + (a[0] - c[0]) * (p[1] - c[1])) / d;
     const l3 = 1 - l1 - l2;
@@ -91,7 +89,8 @@ test("a cross gable's ridge goes to it alone, not to the longer roof under it", 
 
 test("a wing's ridge running into the main ridge: its slopes go on into the main roof, a valley between", () => {
   const block = building([[0, 0], [20, 0], [20, 10], [0, 10]]);
-  const [main, wing]: Point[][] = [[[0, 5], [15, 5]], [[10, 0], [10, 5]]];
+  const main: Point[] = [[0, 5], [15, 5]];
+  const wing: Point[] = [[10, 0], [10, 5]];
   assert.equal(ridgeRoofs([block], [main, wing]), 1);
   const faces = block.roofFaces;
   assert.ok(faces);
@@ -127,14 +126,11 @@ test("a slope's side turning in near the ridge's end folds no triangle under it"
   assert.equal(ridgeRoofs([block], [[[-67.1, -508.7], [-52.5, -499.5]]]), 1);
   const faces = block.roofFaces;
   assert.ok(faces);
-  const at = (i: number) => [faces.points[3 * i], faces.points[3 * i + 1]];
   let covered = 0;
-  for (let t = 0; t < faces.triangles.length; t += 3) {
-    const [a, b, c] = [0, 1, 2].map((k) => at(faces.triangles[t + k]));
+  for (const [a, b, c] of roofTriangles(faces)) {
     covered += Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2;
   }
-  const outer = block.polygon.outer;
-  const area = Math.abs(outer.reduce((sum, [x, y], i) => sum + x * outer[(i + 1) % outer.length][1] - outer[(i + 1) % outer.length][0] * y, 0)) / 2;
+  const area = Math.abs(ringArea(block.polygon.outer));
   assert.ok(Math.abs(covered - area) < 0.01, `${covered} over ${area}`);
 });
 
@@ -151,9 +147,7 @@ test("cross gables over a hipped roof: no triangle upright in the wall beside a 
     const share = shareAt(faces, p);
     assert.ok(share !== undefined && share < 0.3, `${share} at ${p}`);
   }
-  const at = (i: number) => [faces.points[3 * i], faces.points[3 * i + 1]];
-  for (let t = 0; t < faces.triangles.length; t += 3) {
-    const [a, b, c] = [0, 1, 2].map((k) => at(faces.triangles[t + k]));
+  for (const [a, b, c] of roofTriangles(faces)) {
     const twice = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
     assert.ok(twice > 0.1 * Math.max(Math.hypot(b[0] - a[0], b[1] - a[1]), Math.hypot(c[0] - a[0], c[1] - a[1]), Math.hypot(c[0] - b[0], c[1] - b[1])), `upright ${a} ${b} ${c}`);
   }

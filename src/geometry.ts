@@ -1,4 +1,5 @@
 import earcut from "earcut";
+import { firstOf, itemAt, lastOf, pairsOf, present } from "./sequences.ts";
 
 /** [east, north] in meters */
 export type Point = [number, number];
@@ -27,9 +28,8 @@ export function pointsEveryMeter(a: Point, c: Point): Point[] {
 }
 
 export function densify(line: Point[], maxStep: number): Point[] {
-  const out: Point[] = [line[0]];
-  for (let i = 1; i < line.length; i++) {
-    const [a, c] = [line[i - 1], line[i]];
+  const out: Point[] = [firstOf(line)];
+  for (const [a, c] of pairsOf(line)) {
     const pieces = Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1]) / maxStep);
     for (let k = 1; k < pieces; k++) {
       out.push([a[0] + ((c[0] - a[0]) * k) / pieces, a[1] + ((c[1] - a[1]) * k) / pieces]);
@@ -42,38 +42,55 @@ export function densify(line: Point[], maxStep: number): Point[] {
 /** `along` is the line's distancesAlong, `d` a distance as they are */
 export function pointAt(line: Point[], along: number[], d: number): Point {
   for (let i = 1; i < line.length; i++) {
-    if (d <= along[i] || i === line.length - 1) {
-      const span = along[i] - along[i - 1];
-      const t = span > 0 ? Math.min(Math.max((d - along[i - 1]) / span, 0), 1) : 0;
-      return [line[i - 1][0] + (line[i][0] - line[i - 1][0]) * t, line[i - 1][1] + (line[i][1] - line[i - 1][1]) * t];
+    const end = present(along[i]);
+    if (d <= end || i === line.length - 1) {
+      const start = present(along[i - 1]);
+      const [a, c] = [present(line[i - 1]), present(line[i])];
+      const span = end - start;
+      const t = span > 0 ? Math.min(Math.max((d - start) / span, 0), 1) : 0;
+      return [a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t];
     }
   }
-  return line[0];
+  return firstOf(line);
 }
 
 export function lineStretch(line: Point[], along: number[], from: number, to: number): Point[] {
   const points: Point[] = [pointAt(line, along, from)];
-  for (let i = 0; i < line.length; i++) {
-    if (along[i] > from && along[i] < to) {
-      points.push(line[i]);
+  for (const [i, p] of line.entries()) {
+    const d = present(along[i]);
+    if (d > from && d < to) {
+      points.push(p);
     }
   }
   points.push(pointAt(line, along, to));
-  return points.filter((p, i) => i === 0 || Math.hypot(p[0] - points[i - 1][0], p[1] - points[i - 1][1]) > 1e-6);
+  return points.filter((p, i) => {
+    const previous = points[i - 1];
+    return !previous || Math.hypot(p[0] - previous[0], p[1] - previous[1]) > 1e-6;
+  });
 }
 
 export function lineLength(line: Point[]): number {
   let length = 0;
-  for (let i = 1; i < line.length; i++) {
-    length += Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
+  let previous: Point | undefined;
+  for (const p of line) {
+    if (previous) {
+      length += Math.hypot(p[0] - previous[0], p[1] - previous[1]);
+    }
+    previous = p;
   }
   return length;
 }
 
 export function distancesAlong(line: Point[], start = 0): number[] {
   const along = [start];
-  for (let i = 1; i < line.length; i++) {
-    along.push(along[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));
+  let length = start;
+  let previous: Point | undefined;
+  for (const p of line) {
+    if (previous) {
+      length += Math.hypot(p[0] - previous[0], p[1] - previous[1]);
+      along.push(length);
+    }
+    previous = p;
   }
   return along;
 }
@@ -83,23 +100,22 @@ export function inRect([x, y]: Point, box: Rect): boolean {
 }
 
 export function halfwayAlong(line: Point[]): Point {
-  const lengths = line.slice(1).map((p, i) => Math.hypot(p[0] - line[i][0], p[1] - line[i][1]));
-  let left = lengths.reduce((sum, length) => sum + length, 0) / 2;
-  for (let i = 0; i < lengths.length; i++) {
-    if (left <= lengths[i] && lengths[i] > 0) {
-      const t = left / lengths[i];
-      return [line[i][0] + (line[i + 1][0] - line[i][0]) * t, line[i][1] + (line[i + 1][1] - line[i][1]) * t];
+  const segments = pairsOf(line).map(([a, c]) => ({ a, c, length: Math.hypot(c[0] - a[0], c[1] - a[1]) }));
+  let left = segments.reduce((sum, { length }) => sum + length, 0) / 2;
+  for (const { a, c, length } of segments) {
+    if (left <= length && length > 0) {
+      const t = left / length;
+      return [a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t];
     }
-    left -= lengths[i];
+    left -= length;
   }
-  return line[0];
+  return firstOf(line);
 }
 
 export function segmentGrid(lines: { line: Point[]; half: number }[], cell: number, over: Rect, margin: number): RectGrid<{ a: Point; b: Point; half: number }> {
   const grid = new RectGrid<{ a: Point; b: Point; half: number }>(cell, over);
   for (const { line, half } of lines) {
-    for (let i = 0; i + 1 < line.length; i++) {
-      const [a, b] = [line[i], line[i + 1]];
+    for (const [a, b] of pairsOf(line)) {
       const r = half + margin;
       grid.add({ minX: Math.min(a[0], b[0]) - r, minY: Math.min(a[1], b[1]) - r, maxX: Math.max(a[0], b[0]) + r, maxY: Math.max(a[1], b[1]) + r }, { a, b, half });
     }
@@ -127,8 +143,8 @@ export function pushTo<K, V>(map: Map<K, V[]>, key: K, value: V): void {
 export function clipPolyline(line: Point[], rect: Rect): Point[][] {
   const result: Point[][] = [];
   let current: Point[] = [];
-  for (let i = 0; i + 1 < line.length; i++) {
-    const segment = clipSegment(line[i], line[i + 1], rect);
+  for (const [from, to] of pairsOf(line)) {
+    const segment = clipSegment(from, to, rect);
     if (!segment) {
       continue;
     }
@@ -189,32 +205,26 @@ function clipSegment(a: Point, b: Point, rect: Rect): [Point, Point] | undefined
  * connecting edges, which still fills correctly
  */
 export function clipRing(ring: Ring, rect: Rect): Ring | undefined {
-  const inside = [
-    (p: Point) => p[0] >= rect.minX,
-    (p: Point) => p[0] <= rect.maxX,
-    (p: Point) => p[1] >= rect.minY,
-    (p: Point) => p[1] <= rect.maxY,
-  ];
-  const intersect = [
-    (a: Point, b: Point) => atX(a, b, rect.minX),
-    (a: Point, b: Point) => atX(a, b, rect.maxX),
-    (a: Point, b: Point) => atY(a, b, rect.minY),
-    (a: Point, b: Point) => atY(a, b, rect.maxY),
+  const edges = [
+    { inside: (p: Point) => p[0] >= rect.minX, intersect: (a: Point, b: Point) => atX(a, b, rect.minX) },
+    { inside: (p: Point) => p[0] <= rect.maxX, intersect: (a: Point, b: Point) => atX(a, b, rect.maxX) },
+    { inside: (p: Point) => p[1] >= rect.minY, intersect: (a: Point, b: Point) => atY(a, b, rect.minY) },
+    { inside: (p: Point) => p[1] <= rect.maxY, intersect: (a: Point, b: Point) => atY(a, b, rect.maxY) },
   ];
   let output = ring;
-  for (let edge = 0; edge < 4 && output.length > 0; edge++) {
+  for (const { inside, intersect } of edges) {
     const input = output;
     output = [];
-    for (let i = 0; i < input.length; i++) {
-      const current = input[i];
-      const previous = input[(i + input.length - 1) % input.length];
-      const currentIn = inside[edge](current);
-      if (currentIn !== inside[edge](previous)) {
-        output.push(intersect[edge](previous, current));
+    let previous = input[input.length - 1];
+    for (const current of input) {
+      const currentIn = inside(current);
+      if (previous && currentIn !== inside(previous)) {
+        output.push(intersect(previous, current));
       }
       if (currentIn) {
         output.push(current);
       }
+      previous = current;
     }
   }
   const cleaned = dedupe(output);
@@ -255,7 +265,7 @@ export function dedupe(points: Point[]): Point[] {
       result.push(p);
     }
   }
-  while (result.length > 1 && samePoint(result[0], result[result.length - 1])) {
+  while (result.length > 1 && samePoint(firstOf(result), lastOf(result))) {
     result.pop();
   }
   return result;
@@ -274,16 +284,16 @@ export function polygonArea(polygon: Polygon): number {
   return Math.abs(ringArea(polygon.outer)) - polygon.holes.reduce((sum, hole) => sum + Math.abs(ringArea(hole)), 0);
 }
 
-export function ringEdges<P>(ring: readonly P[]): [P, P][] {
-  return ring.map((p, i) => [p, ring[(i + 1) % ring.length]]);
+export function ringEdges<P extends {} | null>(ring: readonly P[]): [P, P][] {
+  return ring.map((p, i) => [p, present(ring[(i + 1) % ring.length])]);
 }
 
 /** Positive for counter-clockwise rings, negative for clockwise */
 export function ringArea(ring: Ring): number {
   let sum = 0;
   for (let i = 0; i < ring.length; i++) {
-    const [x1, y1] = ring[i];
-    const [x2, y2] = ring[(i + 1) % ring.length];
+    const [x1, y1] = present(ring[i]);
+    const [x2, y2] = present(ring[(i + 1) % ring.length]);
     sum += x1 * y2 - x2 * y1;
   }
   return sum / 2;
@@ -292,7 +302,7 @@ export function ringArea(ring: Ring): number {
 export function ringCentroid(ring: Ring): Point {
   const area = ringArea(ring);
   if (Math.abs(area) < 1e-9) {
-    return ring[0];
+    return firstOf(ring);
   }
   let cx = 0;
   let cy = 0;
@@ -360,20 +370,29 @@ export function boxCentre(ring: Ring, angleRad: number): Point {
 export function distanceToRing(point: Point, ring: Ring): number {
   let best = Infinity;
   for (let i = 0; i < ring.length; i++) {
-    best = Math.min(best, distanceToSegment(point, ring[i], ring[(i + 1) % ring.length]));
+    const a = ring[i];
+    const c = ring[i + 1] ?? ring[0];
+    if (a && c) {
+      best = Math.min(best, distanceToSegment(point, a, c));
+    }
   }
   return best;
 }
 
 export function pointInRing(point: Point, ring: Ring): boolean {
   const [x, y] = point;
+  let previous = ring[ring.length - 1];
+  if (!previous) {
+    return false;
+  }
   let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, yi] = ring[i];
-    const [xj, yj] = ring[j];
+  for (const current of ring) {
+    const [xi, yi] = current;
+    const [xj, yj] = previous;
     if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) {
       inside = !inside;
     }
+    previous = current;
   }
   return inside;
 }
@@ -409,11 +428,12 @@ function ringTest(ring: Ring): (point: Point) => boolean {
   // monotonic in y, so an edge from y1 to y2 is in the bands of every y between them
   const bandOf = (y: number) => Math.min(count - 1, Math.floor((y - minY) / height));
   // each edge as xi, yi, xj, yj, as pointInRing has them
-  const bands: number[][] = Array.from({ length: count }, () => []);
+  const bands: [xi: number, yi: number, xj: number, yj: number][][] = Array.from({ length: count }, () => []);
   for (const [[xj, yj], [xi, yi]] of ringEdges(ring)) {
     if (yi !== yj) {
+      const edge: [number, number, number, number] = [xi, yi, xj, yj];
       for (let band = bandOf(Math.min(yi, yj)); band <= bandOf(Math.max(yi, yj)); band++) {
-        bands[band].push(xi, yi, xj, yj);
+        itemAt(bands, band).push(edge);
       }
     }
   }
@@ -422,13 +442,12 @@ function ringTest(ring: Ring): (point: Point) => boolean {
     if (!(y >= minY && y < maxY)) {
       return false;
     }
-    const edges = bands[bandOf(y)];
     let inside = false;
-    for (let k = 0; k < edges.length; k += 4) {
-      const xi = edges[k];
-      const yi = edges[k + 1];
-      const xj = edges[k + 2];
-      const yj = edges[k + 3];
+    for (const edge of itemAt(bands, bandOf(y))) {
+      const xi = edge[0];
+      const yi = edge[1];
+      const xj = edge[2];
+      const yj = edge[3];
       if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) {
         inside = !inside;
       }
@@ -503,24 +522,25 @@ export function indexOwnBoxes(boxes: readonly Rect[]): (rect: Rect) => number[] 
   return indexBoxes(boxes, over);
 }
 
-export function stitchRings<T>(ways: T[][], same: (a: T, b: T) => boolean): { rings: T[][]; unclosed: number } {
+export function stitchRings<T extends {} | null>(ways: T[][], same: (a: T, b: T) => boolean): { rings: T[][]; unclosed: number } {
   const rings: T[][] = [];
   const open = ways.filter((way) => way.length >= 2).map((way) => [...way]);
   let unclosed = 0;
   for (let ring = open.pop(); ring !== undefined; ring = open.pop()) {
-    while (!same(ring[0], ring[ring.length - 1])) {
-      const end = ring[ring.length - 1];
-      const index = open.findIndex((way) => same(way[0], end) || same(way[way.length - 1], end));
+    while (!same(firstOf(ring), lastOf(ring))) {
+      const end = lastOf(ring);
+      const index = open.findIndex((way) => same(firstOf(way), end) || same(lastOf(way), end));
       if (index < 0) {
         break;
       }
-      const [next] = open.splice(index, 1);
-      if (!same(next[0], end)) {
+      const next = itemAt(open, index);
+      open.splice(index, 1);
+      if (!same(firstOf(next), end)) {
         next.reverse();
       }
       ring.push(...next.slice(1));
     }
-    if (same(ring[0], ring[ring.length - 1]) && ring.length >= 4) {
+    if (same(firstOf(ring), lastOf(ring)) && ring.length >= 4) {
       rings.push(ring.slice(0, -1));
     } else {
       unclosed++;
@@ -556,10 +576,12 @@ export function simplifyLine(line: Point[], tolerance: number, kept: (p: Point) 
   }
   for (let range = stack.pop(); range !== undefined; range = stack.pop()) {
     const [first, last] = range;
+    const [a, c] = [itemAt(line, first), itemAt(line, last)];
     let maxDistance = 0;
     let index = -1;
     for (let i = first + 1; i < last; i++) {
-      const distance = distanceToSegment(line[i], line[first], line[last]);
+      const p = line[i];
+      const distance = p ? distanceToSegment(p, a, c) : 0;
       if (distance > maxDistance) {
         maxDistance = distance;
         index = i;
@@ -578,14 +600,18 @@ export function simplifyRing(ring: Ring, tolerance: number): Ring {
     return ring;
   }
   // split at the point farthest from the first one so both halves are open lines
+  const start = firstOf(ring);
   let far = 1;
-  for (let i = 2; i < ring.length; i++) {
-    if (squaredDistance(ring[i], ring[0]) > squaredDistance(ring[far], ring[0])) {
+  let farthest = squaredDistance(itemAt(ring, far), start);
+  for (const [i, p] of ring.entries()) {
+    const distance = squaredDistance(p, start);
+    if (distance > farthest) {
       far = i;
+      farthest = distance;
     }
   }
   const a = simplifyLine(ring.slice(0, far + 1), tolerance);
-  const b = simplifyLine([...ring.slice(far), ring[0]], tolerance);
+  const b = simplifyLine([...ring.slice(far), start], tolerance);
   const result = [...a, ...b.slice(1, -1)];
   return result.length >= 3 ? result : ring;
 }
@@ -604,13 +630,16 @@ export function nearestOnSegment(p: Point, a: Point, c: Point): Point {
 
 /** `segment` is the index of the point the segment starts at */
 export function nearestOnLine(line: Point[], p: Point): { point: Point; distance: number; segment: number } {
-  let best = { point: line[0], distance: Math.hypot(line[0][0] - p[0], line[0][1] - p[1]), segment: 0 };
-  for (let i = 0; i + 1 < line.length; i++) {
-    const q = nearestOnSegment(p, line[i], line[i + 1]);
+  let a = firstOf(line);
+  let best = { point: a, distance: Math.hypot(a[0] - p[0], a[1] - p[1]), segment: 0 };
+  for (let i = 1; i < line.length; i++) {
+    const c = itemAt(line, i);
+    const q = nearestOnSegment(p, a, c);
     const distance = Math.hypot(q[0] - p[0], q[1] - p[1]);
     if (distance < best.distance) {
-      best = { point: q, distance, segment: i };
+      best = { point: q, distance, segment: i - 1 };
     }
+    a = c;
   }
   return best;
 }
@@ -662,10 +691,13 @@ export class MinHeap<T> {
     entries.push({ item, value });
     for (let i = entries.length - 1; i > 0; ) {
       const parent = (i - 1) >> 1;
-      if (entries[parent].value <= entries[i].value) {
+      const above = itemAt(entries, parent);
+      const entry = itemAt(entries, i);
+      if (above.value <= entry.value) {
         break;
       }
-      [entries[parent], entries[i]] = [entries[i], entries[parent]];
+      entries[parent] = entry;
+      entries[i] = above;
       i = parent;
     }
   }
@@ -678,17 +710,22 @@ export class MinHeap<T> {
       entries[0] = last;
       for (let i = 0; ; ) {
         const [l, r] = [2 * i + 1, 2 * i + 2];
+        const [left, right] = [entries[l], entries[r]];
         let smallest = i;
-        if (l < entries.length && entries[l].value < entries[smallest].value) {
+        let least = last;
+        if (left && left.value < least.value) {
           smallest = l;
+          least = left;
         }
-        if (r < entries.length && entries[r].value < entries[smallest].value) {
+        if (right && right.value < least.value) {
           smallest = r;
+          least = right;
         }
         if (smallest === i) {
           break;
         }
-        [entries[smallest], entries[i]] = [entries[i], entries[smallest]];
+        entries[smallest] = last;
+        entries[i] = least;
         i = smallest;
       }
     }
@@ -698,11 +735,12 @@ export class MinHeap<T> {
 
 export function lineCrossings(a: Point[], b: Point[]): Point[] {
   const found: Point[] = [];
-  for (let i = 0; i + 1 < a.length; i++) {
-    for (let j = 0; j + 1 < b.length; j++) {
-      const hit = crossing(a[i], a[i + 1], b[j], b[j + 1], 0);
+  const others = pairsOf(b);
+  for (const [from, to] of pairsOf(a)) {
+    for (const [p, q] of others) {
+      const hit = crossing(from, to, p, q, 0);
       if (hit) {
-        found.push([a[i][0] + (a[i + 1][0] - a[i][0]) * hit.at, a[i][1] + (a[i + 1][1] - a[i][1]) * hit.at]);
+        found.push([from[0] + (to[0] - from[0]) * hit.at, from[1] + (to[1] - from[1]) * hit.at]);
       }
     }
   }

@@ -20,6 +20,7 @@ import { latLonMeters, type GeoPoint } from "./projection.ts";
 import { COURSE_KINDS, RIDE_KINDS, setCourseHeights, type Ride } from "./rides.ts";
 import { outOfTunnelsAndSpans } from "./profile.ts";
 import { lower, parseSeamark, type Seamark } from "./seamarks.ts";
+import { firstOf, lastOf, pairsOf } from "./sequences.ts";
 import { RAIL_WIDTH_M, WALKWAYS } from "./ways.ts";
 import { FAIRWAY_SELECTORS } from "./waterRoutes.ts";
 
@@ -243,7 +244,7 @@ function harbourShape(tags: Record<string, string>, { osm, point, outline, holes
 function harbourOf(pier: Pier, harbours: HarbourShape[]): Harbour | undefined {
   const points = pier.line ?? pier.outline ?? [];
   const path = pier.line ? points : [...points, ...points.slice(0, 1)];
-  const distance = (p: Point) => Math.min(...path.slice(1).map((b, i) => distanceToSegment(p, path[i], b)));
+  const distance = (p: Point) => Math.min(...pairsOf(path).map(([a, b]) => distanceToSegment(p, a, b)));
   const around = harbours.flatMap(({ harbour, polygon }) =>
     polygon && (harbour.osm === pier.osm || points.some((p) => pointInPolygon(p, polygon))) ? [{ harbour, size: polygonArea(polygon) }] : [],
   );
@@ -316,7 +317,7 @@ interface Shape {
 }
 
 function wayShape(osm: string, raw: Point[], tags: Record<string, string>): Shape | undefined {
-  const closed = raw.length >= 4 && raw[0][0] === raw[raw.length - 1][0] && raw[0][1] === raw[raw.length - 1][1];
+  const closed = raw.length >= 4 && firstOf(raw)[0] === lastOf(raw)[0] && firstOf(raw)[1] === lastOf(raw)[1];
   const points = dedupe(raw);
   // its loop is a line, no area
   const course =
@@ -325,7 +326,7 @@ function wayShape(osm: string, raw: Point[], tags: Record<string, string>): Shap
     const outline = ringArea(points) > 0 ? points : [...points].reverse();
     return { osm, point: ringCentroid(outline), outline };
   }
-  const line = closed && course ? [...points, points[0]] : points;
+  const line = closed && course ? [...points, firstOf(points)] : points;
   if (line.length < 2) {
     return undefined;
   }

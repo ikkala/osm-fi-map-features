@@ -41,7 +41,7 @@ test("parseBusinesses keeps businesses in meters, not other amenities", () => {
       ["n5", "office", "it", undefined, undefined, undefined, undefined],
     ],
   );
-  assert.ok(near(businesses[0].point, [0, 0]));
+  assert.ok(near(defined(businesses[0]).point, [0, 0]));
 });
 
 test("lowestLevel reads lists and ranges", () => {

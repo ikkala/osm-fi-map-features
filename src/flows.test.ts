@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { estimateMotorTraffic, pullFlows, type FlowCount, type FlowRoad } from "./flows.ts";
+import { firstOf, itemAt } from "./sequences.ts";
 import { defined } from "./testing.ts";
 
 const roads: FlowRoad[] = [
@@ -17,7 +18,7 @@ const roads: FlowRoad[] = [
 const goingOnBeyond: FlowRoad = { osm: "w1", kind: "secondary", name: "Teiskontie", line: [[200, 0], [450, 0]] };
 
 test("roads get the map's walking and cycling and their kind's cars, none where cars may not drive", () => {
-  assert.equal(estimateMotorTraffic(roads[0]), 7000);
+  assert.equal(estimateMotorTraffic(firstOf(roads)), 7000);
   assert.equal(estimateMotorTraffic({ kind: "residential", motorVehicle: "destination", line: [] }), 50);
   const { flows, counted } = pullFlows(roads, roads, []);
   assert.equal(counted, false);
@@ -42,15 +43,15 @@ test("counts pull their road far along it, the side streets and other ways littl
   assert.equal(counted, true);
   const at = (index: number) => defined(flows.find((f) => f.index === index));
   const teiskontie = defined(at(0).motor);
-  assert.ok(teiskontie[2] > 18000 && teiskontie[0] > 12000, `Teiskontie ${teiskontie.join(", ")}`);
+  assert.ok(itemAt(teiskontie, 2) > 18000 && firstOf(teiskontie) > 12000, `Teiskontie ${teiskontie.join(", ")}`);
   const sideStreet = defined(at(1).motor);
   assert.equal(sideStreet[2], 7000);
   const footway = defined(at(4).footfall);
-  assert.ok(Math.abs(footway[1] - 2000) / 2000 < 0.15, `footway ${footway.join(", ")}`);
-  assert.ok(defined(at(5).footfall)[0] > 1000);
+  assert.ok(Math.abs(itemAt(footway, 1) - 2000) / 2000 < 0.15, `footway ${footway.join(", ")}`);
+  assert.ok(defined(at(5).footfall?.[0]) > 1000);
   // a street counted on one sidewalk has about twice the count
   const street = defined(at(6).footfall);
-  assert.ok(Math.abs(street[0] - 1800) / 1800 < 0.2, `street ${street.join(", ")}`);
+  assert.ok(Math.abs(firstOf(street) - 1800) / 1800 < 0.2, `street ${street.join(", ")}`);
 });
 
 test("a street where only some may drive keeps its few cars, and its motor count is left out", () => {
@@ -58,9 +59,9 @@ test("a street where only some may drive keeps its few cars, and its motor count
   const crossing: FlowRoad = { osm: "w2", kind: "tertiary", name: "Puutarhakatu", line: [[100, -100], [100, 100]] };
   const { flows, counted } = pullFlows([transit, crossing], [transit, crossing], [{ mode: "driving", point: [50, 2], daily: 2400, whole: false }]);
   assert.equal(counted, false);
-  assert.deepEqual(flows[0].motor, [50, 50, 50]);
-  assert.deepEqual(flows[1].motor, [3500, 3500]);
+  assert.deepEqual(flows[0]?.motor, [50, 50, 50]);
+  assert.deepEqual(flows[1]?.motor, [3500, 3500]);
   const crossingCounted = pullFlows([transit, crossing], [transit, crossing], [{ mode: "driving", point: [102, 10], daily: 9000, whole: false }]);
-  assert.deepEqual(crossingCounted.flows[0].motor, [50, 50, 50]);
-  assert.ok(defined(crossingCounted.flows[1].motor)[1] > 7000);
+  assert.deepEqual(crossingCounted.flows[0]?.motor, [50, 50, 50]);
+  assert.ok(defined(crossingCounted.flows[1]?.motor?.[1]) > 7000);
 });

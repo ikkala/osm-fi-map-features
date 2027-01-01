@@ -1,8 +1,9 @@
 // The elevation model is bare ground, so a deck runs from the ground at one end of a span (bridge ways joined end to
 // end) to the other, through the heights that steps up to it tell. The model smooths the cut under a bridge into a wider
 // hollow, so an end's height is taken where the approach to it stops rising steeply.
-import type { Point } from "./geometry.ts";
+import { distancesAlong, lineLength, type Point } from "./geometry.ts";
 import { inTunnel, isBridge } from "./profile.ts";
+import { firstOf, itemAt, lastOf, pairsOf, present } from "./sequences.ts";
 
 export interface BridgeLine {
   bridge: boolean;
@@ -49,6 +50,8 @@ const BOARDWALK_SPAN_M = 6;
 const BOARDWALK_STEP_M = 2;
 const BOARDWALK_STRAIGHT_M = 0.05;
 
+const lineEnds = (line: Point[]): [Point, Point] => [firstOf(line), lastOf(line)];
+
 /** Returns how many points of spans steps told the height of */
 export function setBridgeDecks<T extends BridgeLine>(
   lines: T[],
@@ -70,14 +73,14 @@ export function setBridgeDecks<T extends BridgeLine>(
     }
   }
   const spanning = (l: T) => isBridge(l) && l.boardwalk !== true;
-  const bridgeEnds = new Set(lines.filter((l) => spanning(l) && l.line.length >= 2).flatMap((l) => [key(l.line[0]), key(l.line[l.line.length - 1])]));
+  const bridgeEnds = new Set(lines.filter((l) => spanning(l) && l.line.length >= 2).flatMap((l) => lineEnds(l.line).map(key)));
   const carried = new Set(
-    lines.filter((l) => !isBridge(l) && l.line.length >= 2 && through(l) && bridgeEnds.has(key(l.line[0])) && bridgeEnds.has(key(l.line[l.line.length - 1]))),
+    lines.filter((l) => !isBridge(l) && l.line.length >= 2 && through(l) && lineEnds(l.line).every((p) => bridgeEnds.has(key(p)))),
   );
   const stepped = new Map<string, { h: number; by: T }[]>();
   const telling = (l: T) => !isBridge(l) && l.stepCount !== undefined && l.stepCount > 0 && l.incline !== undefined && l.line.length >= 2;
   for (const l of lines.filter(telling)) {
-    const [start, end] = [l.line[0], l.line[l.line.length - 1]];
+    const [start, end] = lineEnds(l.line);
     const rise = (l.incline === "up" ? 1 : -1) * (l.stepCount ?? 0) * RISER_M;
     for (const [at, from, up] of [[end, start, rise], [start, end, -rise]] as const) {
       const ground = heightAt(...from);
@@ -110,8 +113,11 @@ export function setBridgeDecks<T extends BridgeLine>(
   };
   const elevated = new Set(
     lines.filter((l) => {
-      const [a, b] = [l.line[0], l.line[l.line.length - 1]];
-      return !isBridge(l) && !carried.has(l) && !inTunnel(l) && (l.layer ?? 0) > 0 && l.line.length >= 2 && (liftedAt(l, a, b) || liftedAt(l, b, a));
+      if (isBridge(l) || carried.has(l) || inTunnel(l) || (l.layer ?? 0) <= 0 || l.line.length < 2) {
+        return false;
+      }
+      const [a, b] = lineEnds(l.line);
+      return liftedAt(l, a, b) || liftedAt(l, b, a);
     }),
   );
   const spanned = (l: T) => spanning(l) || carried.has(l) || elevated.has(l);
@@ -119,14 +125,14 @@ export function setBridgeDecks<T extends BridgeLine>(
   const onward = new Map<string, T[]>();
   for (const l of lines) {
     if (!spanned(l) && l.line.length >= 2) {
-      for (const p of [l.line[0], l.line[l.line.length - 1]]) {
+      for (const p of lineEnds(l.line)) {
         onward.set(key(p), [...(onward.get(key(p)) ?? []), l]);
       }
     }
   }
   const byEnd = new Map<string, T[]>();
   for (const b of bridges) {
-    for (const p of [b.line[0], b.line[b.line.length - 1]]) {
+    for (const p of lineEnds(b.line)) {
       const list = byEnd.get(key(p)) ?? [];
       list.push(b);
       byEnd.set(key(p), list);
@@ -143,17 +149,16 @@ export function setBridgeDecks<T extends BridgeLine>(
     done.add(start);
     const extend = (atEnd: boolean) => {
       for (;;) {
-        const edge = atEnd ? span[span.length - 1] : span[0];
+        const edge = atEnd ? lastOf(span) : firstOf(span);
         const line = edge.bridge.line;
-        const free = (edge.reversed !== atEnd ? line[line.length - 1] : line[0]);
-        const next = (byEnd.get(key(free)) ?? []).filter((b) => b !== edge.bridge);
-        if (next.length !== 1 || done.has(next[0]) || (byEnd.get(key(free)) ?? []).length !== 2 || landsOn(free)) {
+        const free = edge.reversed !== atEnd ? lastOf(line) : firstOf(line);
+        const [next, ...others] = (byEnd.get(key(free)) ?? []).filter((b) => b !== edge.bridge);
+        if (!next || others.length > 0 || done.has(next) || (byEnd.get(key(free)) ?? []).length !== 2 || landsOn(free)) {
           return;
         }
-        const nextLine = next[0].line;
-        const startsHere = key(nextLine[0]) === key(free);
-        const item = { bridge: next[0], reversed: atEnd ? !startsHere : startsHere };
-        done.add(next[0]);
+        const startsHere = key(firstOf(next.line)) === key(free);
+        const item = { bridge: next, reversed: atEnd ? !startsHere : startsHere };
+        done.add(next);
         if (atEnd) {
           span.push(item);
         } else {
@@ -166,39 +171,31 @@ export function setBridgeDecks<T extends BridgeLine>(
 
     const points: { p: Point; owner: T; index: number }[] = [];
     for (const { bridge, reversed } of span) {
-      const indices = bridge.line.map((_, i) => i);
-      if (reversed) {
-        indices.reverse();
-      }
-      for (const i of indices) {
-        points.push({ p: bridge.line[i], owner: bridge, index: i });
-      }
+      const own = bridge.line.map((p, index) => ({ p, owner: bridge, index }));
+      points.push(...(reversed ? own.reverse() : own));
     }
-    const distances = [0];
-    for (let i = 1; i < points.length; i++) {
-      distances.push(distances[i - 1] + Math.hypot(points[i].p[0] - points[i - 1].p[0], points[i].p[1] - points[i - 1].p[1]));
-    }
-    spans.push({ span, points, distances });
+    spans.push({ span, points, distances: distancesAlong(points.map(({ p }) => p)) });
   }
+  const spanEnds = ({ points }: { points: { p: Point }[] }): [Point, Point] => [firstOf(points).p, lastOf(points).p];
 
   // a junction of bridge lines has no ground of its own: it hangs between the spans' other ends like a stretched net
   const junction = (k: string) => (byEnd.get(k) ?? []).length > 2;
   const ends = new Map<string, { height: number | undefined; approaches: Approach<T>[] }>();
-  const farEnd = ({ line: { line }, atStart }: Approach<T>) => (atStart ? line[line.length - 1] : line[0]);
+  const farEnd = ({ line: { line }, atStart }: Approach<T>) => (atStart ? lastOf(line) : firstOf(line));
   const waysPast = (a: Approach<T>): Approach<T>[] => {
     const far = farEnd(a);
     const past = (onward.get(key(far)) ?? []).filter((l) => l !== a.line);
     const allOnGround = past.every((l) => onGround(l) && !telling(l) && l.deck === undefined);
-    return lineLength(a.line.line) < APPROACH_STEP_M && !byEnd.has(key(far)) && allOnGround ? past.map((l) => approach(l, key(l.line[0]) === key(far), heightAt, room.inOutline)) : [];
+    return lineLength(a.line.line) < APPROACH_STEP_M && !byEnd.has(key(far)) && allOnGround ? past.map((l) => approach(l, key(firstOf(l.line)) === key(far), heightAt, room.inOutline)) : [];
   };
-  for (const { points } of spans) {
-    for (const end of [points[0].p, points[points.length - 1].p]) {
+  for (const s of spans) {
+    for (const end of spanEnds(s)) {
       if (ends.has(key(end)) || junction(key(end))) {
         continue;
       }
       const leading = onward.get(key(end)) ?? [];
       const lifting = (byEnd.get(key(end)) ?? []).some((b) => elevated.has(b));
-      const approaches = lifting ? [] : leading.filter((l) => l.deck === undefined).map((l) => approach(l, key(l.line[0]) === key(end), heightAt, room.inOutline));
+      const approaches = lifting ? [] : leading.filter((l) => l.deck === undefined).map((l) => approach(l, key(firstOf(l.line)) === key(end), heightAt, room.inOutline));
       const through = (atPoint.get(key(end)) ?? []).filter((o) => !spanned(o));
       // an end going into a building is at whatever floor, not at the ground
       const free = (indoors(end) && leading.length === 0) || (lifting && through.length === 0);
@@ -211,14 +208,15 @@ export function setBridgeDecks<T extends BridgeLine>(
   for (let round = 0; round < MAX_JUNCTION_ROUNDS; round++) {
     let moved = 0;
     const sums = new Map<string, { sum: number; weight: number }>();
-    for (const { points, distances } of spans) {
-      const total = distances[distances.length - 1];
-      const [k0, k1] = [key(points[0].p), key(points[points.length - 1].p)];
-      for (const [k, other] of [[k0, k1], [k1, k0]]) {
+    for (const s of spans) {
+      const total = lastOf(s.distances);
+      const [p0, p1] = spanEnds(s);
+      const [k0, k1] = [key(p0), key(p1)];
+      for (const [k, other] of [[k0, k1], [k1, k0]] as const) {
         const h = heightOf(other);
         if (junction(k) && k !== other && total > 0 && h !== undefined) {
-          const s = sums.get(k) ?? { sum: 0, weight: 0 };
-          sums.set(k, { sum: s.sum + h / total, weight: s.weight + 1 / total });
+          const { sum, weight } = sums.get(k) ?? { sum: 0, weight: 0 };
+          sums.set(k, { sum: sum + h / total, weight: weight + 1 / total });
         }
       }
     }
@@ -249,14 +247,14 @@ export function setBridgeDecks<T extends BridgeLine>(
   type Span = (typeof spans)[number];
   const landings = new Map<Span, Point>();
   for (const s of spans) {
-    const { span, points, distances } = s;
+    const { span, distances } = s;
     const own = new Set(span.map(({ bridge }) => bridge));
-    const [a, b] = [points[0].p, points[points.length - 1].p];
+    const [a, b] = spanEnds(s);
     for (const [on, off] of [[a, b], [b, a]] as const) {
       const h = toldAt(off);
       const decks = hostsOf(on, own).filter((l) => l.boardwalk !== true);
-      if (h !== undefined && distances[distances.length - 1] <= MAX_LANDING_LENGTH_M && decks.length > 0 && hostsOf(off, own).length === 0) {
-        stepped.set(key(on), [...(stepped.get(key(on)) ?? []), { h, by: span[0].bridge }]);
+      if (h !== undefined && lastOf(distances) <= MAX_LANDING_LENGTH_M && decks.length > 0 && hostsOf(off, own).length === 0) {
+        stepped.set(key(on), [...(stepped.get(key(on)) ?? []), { h, by: firstOf(span).bridge }]);
         landings.set(s, on);
       }
     }
@@ -270,12 +268,12 @@ export function setBridgeDecks<T extends BridgeLine>(
       return h ?? -Infinity;
     }
     const caps = end.approaches.map(({ line, atStart }) => {
-      const along = atStart ? line.line : [...line.line].reverse();
+      const segments = pairsOf(atStart ? line.line : [...line.line].reverse());
       let d = 0;
-      for (let i = 1; i < along.length; i++) {
-        d += Math.hypot(along[i][0] - along[i - 1][0], along[i][1] - along[i - 1][1]);
-        if (i === along.length - 1 || room.crosses?.(line, along[i]) === true) {
-          return (heightAt(...along[i]) ?? -Infinity) + grade * d;
+      for (const [i, [p, q]] of segments.entries()) {
+        d += Math.hypot(q[0] - p[0], q[1] - p[1]);
+        if (i === segments.length - 1 || room.crosses?.(line, q) === true) {
+          return (heightAt(...q) ?? -Infinity) + grade * d;
         }
       }
       return -Infinity;
@@ -290,12 +288,12 @@ export function setBridgeDecks<T extends BridgeLine>(
   }
   const ownOf = (s: Span) => new Set(s.span.map(({ bridge }) => bridge));
   const sharedCap = (s: Span, p: Point, h: number | undefined, grade: number) => {
-    const [s0, s1] = [s.points[0].p, s.points[s.points.length - 1].p];
+    const [s0, s1] = spanEnds(s);
     const other = key(p) === key(s0) ? s1 : s0;
     const fellows = new Set([...outlinesOf(s)].flatMap((o) => byOutline.get(o) ?? []));
     fellows.delete(s);
     const caps = [...fellows].flatMap((t) => {
-      const [q0, q1] = [t.points[0].p, t.points[t.points.length - 1].p];
+      const [q0, q1] = spanEnds(t);
       const q = Math.hypot(q0[0] - p[0], q0[1] - p[1]) <= Math.hypot(q1[0] - p[0], q1[1] - p[1]) ? q0 : q1;
       const hq = hostedAt(q, ownOf(t)) ?? heightOf(key(q));
       return key(q) === key(other) || hq === undefined ? [] : [landingCap(q, hq, grade, ownOf(t))];
@@ -306,21 +304,22 @@ export function setBridgeDecks<T extends BridgeLine>(
   const deckSpan = (s: Span) => {
     const { span, points, distances } = s;
     const own = ownOf(s);
-    const total = distances[distances.length - 1];
+    const total = lastOf(distances);
+    const [start, end] = spanEnds(s);
     const on = landings.get(s);
     const level = on && hostedAt(on, own);
-    const first = level ?? hostedAt(points[0].p, own) ?? heightOf(key(points[0].p));
-    const last = level ?? hostedAt(points[points.length - 1].p, own) ?? heightOf(key(points[points.length - 1].p));
+    const first = level ?? hostedAt(start, own) ?? heightOf(key(start));
+    const last = level ?? hostedAt(end, own) ?? heightOf(key(end));
     const toldBySteps: { d: number; h: number }[] = points.flatMap(({ p, owner }, i) => {
       const h = level === undefined ? toldAt(p, owner) : undefined;
-      return h === undefined ? [] : [{ d: distances[i], h }];
+      return h === undefined ? [] : [{ d: itemAt(distances, i), h }];
     });
     told += toldBySteps.length;
     const distancesByOwner = new Map<T, Map<number, number>>();
-    points.forEach(({ owner, index }, i) => distancesByOwner.set(owner, (distancesByOwner.get(owner) ?? new Map<number, number>()).set(index, distances[i])));
-    const grade = room.grade(span[0].bridge);
+    points.forEach(({ owner, index }, i) => distancesByOwner.set(owner, (distancesByOwner.get(owner) ?? new Map<number, number>()).set(index, itemAt(distances, i))));
+    const grade = room.grade(firstOf(span).bridge);
     const [a0, b0] = [first ?? toldBySteps[0]?.h ?? last, last ?? toldBySteps[toldBySteps.length - 1]?.h ?? first];
-    const [capA, capB] = [sharedCap(s, points[0].p, a0, grade), sharedCap(s, points[points.length - 1].p, b0, grade)];
+    const [capA, capB] = [sharedCap(s, start, a0, grade), sharedCap(s, end, b0, grade)];
     const least = span.flatMap(({ bridge }) =>
       room.least(bridge).map(({ p, h }) => {
         const d = alongLine(bridge.line, distancesByOwner.get(bridge) ?? new Map<number, number>(), p);
@@ -341,8 +340,8 @@ export function setBridgeDecks<T extends BridgeLine>(
     if (plain && least.some((k) => k.h > along(plain, k.d) + 1e-9)) {
       span.forEach(({ bridge }) => room.raised?.(bridge));
     }
-    const a = landing(a0, 0, points[0].p);
-    const b = landing(b0, total, points[points.length - 1].p);
+    const a = landing(a0, 0, start);
+    const b = landing(b0, total, end);
     const profile = a === undefined || b === undefined ? undefined : upperHull([{ d: 0, h: a }, ...toldBySteps, ...least, { d: total, h: b }]);
     const curves = profile ? crests(profile) : [];
     const base = (d: number) => (profile ? rounded(profile, curves, d) : undefined);
@@ -362,8 +361,9 @@ export function setBridgeDecks<T extends BridgeLine>(
       const deck: number[] = [];
       bridge.line.forEach((p, j) => {
         const d = at.get(j) ?? 0;
-        if (j > 0) {
-          const [q, d0] = [bridge.line[j - 1], at.get(j - 1) ?? 0];
+        const q = bridge.line[j - 1];
+        if (q) {
+          const d0 = at.get(j - 1) ?? 0;
           for (const x of over(curves, d0, d, lifted)) {
             const t = (x - d0) / (d - d0);
             const r: Point = [q[0] + (p[0] - q[0]) * t, q[1] + (p[1] - q[1]) * t];
@@ -378,9 +378,9 @@ export function setBridgeDecks<T extends BridgeLine>(
       bridge.deck = deck;
     }
   };
-  const waits = ({ span, points }: (typeof spans)[number]) => {
-    const own = new Set(span.map((s) => s.bridge));
-    return [points[0].p, points[points.length - 1].p].some((p) => hostsOf(p, own).some((h) => h.deck === undefined && h.boardwalk !== true));
+  const waits = (s: Span) => {
+    const own = ownOf(s);
+    return spanEnds(s).some((p) => hostsOf(p, own).some((h) => h.deck === undefined && h.boardwalk !== true));
   };
   let pending = spans;
   while (pending.length > 0) {
@@ -392,7 +392,7 @@ export function setBridgeDecks<T extends BridgeLine>(
   }
   // steps up to an end may have told its deck higher than the ground there
   const deckEnd = (k: string) => {
-    const heights = (byEnd.get(k) ?? []).flatMap((b) => (b.deck ? [key(b.line[0]) === k ? b.deck[0] : b.deck[b.deck.length - 1]] : []));
+    const heights = (byEnd.get(k) ?? []).flatMap((b) => (b.deck ? [key(firstOf(b.line)) === k ? firstOf(b.deck) : lastOf(b.deck)] : []));
     return heights.length > 0 ? Math.max(...heights) : undefined;
   };
   const overDip = (a: Approach<T>, height: number) => {
@@ -431,8 +431,8 @@ function setBoardwalkDeck(boardwalk: BridgeLine, heightAt: (e: number, n: number
   const samples: { p: Point; d: number; point: boolean }[] = [];
   let d = 0;
   boardwalk.line.forEach((p, i) => {
-    if (i > 0) {
-      const q = boardwalk.line[i - 1];
+    const q = boardwalk.line[i - 1];
+    if (q) {
       const length = Math.hypot(p[0] - q[0], p[1] - q[1]);
       const steps = Math.ceil(length / BOARDWALK_STEP_M);
       for (let k = 1; k < steps; k++) {
@@ -442,18 +442,13 @@ function setBoardwalkDeck(boardwalk: BridgeLine, heightAt: (e: number, n: number
     }
     samples.push({ p, d, point: true });
   });
-  const measured = samples.map((s) => heightAt(...s.p));
-  if (measured.every((h) => h === undefined)) {
+  const measured = samples.map((s) => ({ d: s.d, h: heightAt(...s.p) }));
+  const known = measured.flatMap(({ d, h }) => (h === undefined ? [] : [{ d, h }]));
+  if (known.length === 0) {
     return;
   }
-  const ground = measured.map((h, i) => {
-    if (h !== undefined) {
-      return h;
-    }
-    const nearest = measured.flatMap((m, j) => (m === undefined ? [] : [{ m, far: Math.abs(samples[j].d - samples[i].d) }])).sort((a, b) => a.far - b.far)[0];
-    return nearest.m;
-  });
-  const highest = (from: number, to: number) => Math.max(...ground.filter((_, j) => samples[j].d >= from - 1e-9 && samples[j].d <= to + 1e-9));
+  const ground = measured.map(({ d, h }) => ({ d, h: h ?? firstOf(known.map((m) => ({ h: m.h, far: Math.abs(m.d - d) })).sort((a, b) => a.far - b.far)).h }));
+  const highest = (from: number, to: number) => Math.max(...ground.filter((g) => g.d >= from - 1e-9 && g.d <= to + 1e-9).map((g) => g.h));
   const deck = samples.map(({ d: at }) => {
     const starts = samples.filter((s) => s.d >= at - BOARDWALK_SPAN_M - 1e-9 && s.d <= at + 1e-9).map((s) => s.d);
     const ends = samples.filter((s) => s.d >= at - 1e-9 && s.d <= at + BOARDWALK_SPAN_M + 1e-9).map((s) => s.d);
@@ -463,9 +458,11 @@ function setBoardwalkDeck(boardwalk: BridgeLine, heightAt: (e: number, n: number
   const keep = (a: number, b: number) => {
     let worst = -1;
     let most = BOARDWALK_STRAIGHT_M;
+    const [fromM, toM] = [itemAt(samples, a).d, itemAt(samples, b).d];
+    const [fromHeight, toHeight] = [itemAt(deck, a), itemAt(deck, b)];
     for (let i = a + 1; i < b; i++) {
-      const t = (samples[i].d - samples[a].d) / (samples[b].d - samples[a].d);
-      const off = Math.abs(deck[i] - (deck[a] + (deck[b] - deck[a]) * t));
+      const t = (itemAt(samples, i).d - fromM) / (toM - fromM);
+      const off = Math.abs(itemAt(deck, i) - (fromHeight + (toHeight - fromHeight) * t));
       if (off > most) {
         [worst, most] = [i, off];
       }
@@ -476,13 +473,12 @@ function setBoardwalkDeck(boardwalk: BridgeLine, heightAt: (e: number, n: number
       keep(worst, b);
     }
   };
-  const points = [...kept].sort((a, b) => a - b);
-  for (let i = 0; i + 1 < points.length; i++) {
-    keep(points[i], points[i + 1]);
+  for (const [a, b] of pairsOf([...kept].sort((a, b) => a - b))) {
+    keep(a, b);
   }
   const indices = [...kept].sort((a, b) => a - b);
-  boardwalk.line = indices.map((i) => samples[i].p);
-  boardwalk.deck = indices.map((i) => Math.round(deck[i] * 100) / 100);
+  boardwalk.line = indices.map((i) => itemAt(samples, i).p);
+  boardwalk.deck = indices.map((i) => Math.round(itemAt(deck, i) * 100) / 100);
 }
 
 /** The lowest line above all the heights that bends one way only */
@@ -490,11 +486,11 @@ export function upperHull(points: { d: number; h: number }[]): { d: number; h: n
   const sorted = [...points].sort((p, q) => p.d - q.d || q.h - p.h);
   const hull: { d: number; h: number }[] = [];
   for (const p of sorted) {
-    if (hull.length > 0 && hull[hull.length - 1].d === p.d) {
+    if (hull[hull.length - 1]?.d === p.d) {
       continue;
     }
     while (hull.length >= 2) {
-      const [o, q] = [hull[hull.length - 2], hull[hull.length - 1]];
+      const [o, q] = [itemAt(hull, hull.length - 2), lastOf(hull)];
       if ((q.d - o.d) * (p.h - o.h) - (q.h - o.h) * (p.d - o.d) < 0) {
         break;
       }
@@ -516,7 +512,7 @@ export interface Crest {
 export function crests(profile: { d: number; h: number }[]): Crest[] {
   const curves: Crest[] = [];
   for (let i = 1; i + 1 < profile.length; i++) {
-    const [p, q, r] = [profile[i - 1], profile[i], profile[i + 1]];
+    const [p, q, r] = [itemAt(profile, i - 1), itemAt(profile, i), itemAt(profile, i + 1)];
     const [before, after] = [(q.h - p.h) / (q.d - p.d), (r.h - q.h) / (r.d - q.d)];
     const gradeChange = before - after;
     const length = Math.min(CREST_RADIUS_M * gradeChange, q.d - p.d, r.d - q.d);
@@ -548,20 +544,21 @@ function over(curves: Crest[], d0: number, d1: number, more: number[] = []): num
     }
   }
   found.sort((x, y) => (d1 >= d0 ? x - y : y - x));
-  return found.filter((x, i) => i === 0 || Math.abs(x - found[i - 1]) > 1e-6);
+  return found.filter((x, i) => i === 0 || Math.abs(x - itemAt(found, i - 1)) > 1e-6);
 }
 
 function along(profile: { d: number; h: number }[], d: number): number {
-  if (d <= profile[0].d) {
-    return profile[0].h;
+  let p = firstOf(profile);
+  if (d <= p.d) {
+    return p.h;
   }
-  for (let i = 1; i < profile.length; i++) {
-    if (d <= profile[i].d) {
-      const [p, q] = [profile[i - 1], profile[i]];
+  for (const q of profile) {
+    if (d <= q.d) {
       return p.h + ((q.h - p.h) * (d - p.d)) / (q.d - p.d || 1);
     }
+    p = q;
   }
-  return profile[profile.length - 1].h;
+  return p.h;
 }
 
 interface Approach<T> {
@@ -576,8 +573,7 @@ interface Approach<T> {
 /** How far along a line its nearest point to p is, `at` the distances of the line's points by their index */
 function alongLine(line: Point[], at: Map<number, number>, p: Point): number {
   let best = { distance: Infinity, d: 0 };
-  for (let i = 0; i + 1 < line.length; i++) {
-    const [a, c] = [line[i], line[i + 1]];
+  for (const [i, [a, c]] of pairsOf(line).entries()) {
     const lengthSq = (c[0] - a[0]) ** 2 + (c[1] - a[1]) ** 2;
     const t = lengthSq > 0 ? Math.min(Math.max(((p[0] - a[0]) * (c[0] - a[0]) + (p[1] - a[1]) * (c[1] - a[1])) / lengthSq, 0), 1) : 0;
     const distance = Math.hypot(a[0] + (c[0] - a[0]) * t - p[0], a[1] + (c[1] - a[1]) * t - p[1]);
@@ -591,10 +587,6 @@ function alongLine(line: Point[], at: Map<number, number>, p: Point): number {
 
 function risingTops<T>(ways: Approach<T>[]): (number | undefined)[] {
   return ways.every((way) => way.length > 0) ? ways.map((way) => way.top) : [];
-}
-
-function lineLength(line: Point[]): number {
-  return line.reduce((sum, p, i) => (i === 0 ? 0 : sum + Math.hypot(p[0] - line[i - 1][0], p[1] - line[i - 1][1])), 0);
 }
 
 function embankment<T extends BridgeLine>(a: Approach<T>, height: number, grade: number, heightAt: (e: number, n: number) => number | undefined): Approach<T> {
@@ -620,7 +612,7 @@ function embankment<T extends BridgeLine>(a: Approach<T>, height: number, grade:
 function approach<T extends BridgeLine>(line: T, atStart: boolean, heightAt: (e: number, n: number) => number | undefined, inOutline: (p: Point) => boolean = () => false): Approach<T> {
   const points = atStart ? line.line : [...line.line].reverse();
   let length = 0;
-  let top = heightAt(...points[0]);
+  let top = heightAt(...firstOf(points));
   const steps = Array.from({ length: APPROACH_REACH_M / APPROACH_STEP_M }, (_, i) => (i + 1) * APPROACH_STEP_M).map((d) => ({ d, p: pointAlong(points, d) }));
   const pastOutlines = steps.filter(({ p }) => !p || !inOutline(p));
   for (const { d, p } of pastOutlines.some(({ p }) => p) ? pastOutlines : steps) {
@@ -642,28 +634,28 @@ function approach<T extends BridgeLine>(line: T, atStart: boolean, heightAt: (e:
 
 function raiseApproach<T extends BridgeLine>(lines: T[], a: Approach<T>, height: number, heightAt: (e: number, n: number) => number | undefined, foot?: number): void {
   const points = a.atStart ? a.line.line : [...a.line.line].reverse();
-  const ramp: Point[] = [points[0]];
+  const ramp: Point[] = [firstOf(points)];
   let travelled = 0;
   let i = 1;
   for (; i < points.length; i++) {
-    const step = Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
+    const [q, p] = [itemAt(points, i - 1), itemAt(points, i)];
+    const step = Math.hypot(p[0] - q[0], p[1] - q[1]);
     const past = travelled + step - a.length;
     if (i < points.length - 1 ? past >= 0 : past > SAME_LENGTH_M) {
       break;
     }
     travelled += step;
-    ramp.push(points[i]);
+    ramp.push(p);
   }
   const end = pointAlong(points, a.length);
   const whole = i >= points.length || !end;
   if (!whole) {
     ramp.push(end);
   }
-  const low = foot ?? heightAt(...ramp[ramp.length - 1]) ?? height;
-  let along = 0;
+  const low = foot ?? heightAt(...lastOf(ramp)) ?? height;
+  const distances = distancesAlong(ramp);
   const deck = ramp.map((p, k) => {
-    along += k > 0 ? Math.hypot(p[0] - ramp[k - 1][0], p[1] - ramp[k - 1][1]) : 0;
-    const t = a.length > 0 ? Math.min(along / a.length, 1) : 1;
+    const t = a.length > 0 ? Math.min(itemAt(distances, k) / a.length, 1) : 1;
     return Math.max(height + (low - height) * t, heightAt(...p) ?? -Infinity);
   });
   if (whole) {
@@ -677,8 +669,7 @@ function raiseApproach<T extends BridgeLine>(lines: T[], a: Approach<T>, height:
 
 export function pointAlong(points: Point[], d: number): Point | undefined {
   let left = d;
-  for (let i = 1; i < points.length; i++) {
-    const [a, c] = [points[i - 1], points[i]];
+  for (const [a, c] of pairsOf(points)) {
     const step = Math.hypot(c[0] - a[0], c[1] - a[1]);
     if (left <= step) {
       const k = step > 0 ? left / step : 0;
@@ -691,17 +682,19 @@ export function pointAlong(points: Point[], d: number): Point | undefined {
 
 export function deckAt(line: Point[], deck: number[], p: Point): number {
   let best = Infinity;
-  let height = deck[0];
+  let height = firstOf(deck);
   for (let i = 0; i + 1 < line.length; i++) {
-    const [ax, ay] = line[i];
-    const dx = line[i + 1][0] - ax;
-    const dy = line[i + 1][1] - ay;
+    const [ax, ay] = present(line[i]);
+    const next = present(line[i + 1]);
+    const dx = next[0] - ax;
+    const dy = next[1] - ay;
     const lengthSq = dx * dx + dy * dy;
     const t = lengthSq > 0 ? Math.min(Math.max(((p[0] - ax) * dx + (p[1] - ay) * dy) / lengthSq, 0), 1) : 0;
     const distance = Math.hypot(ax + dx * t - p[0], ay + dy * t - p[1]);
     if (distance < best) {
       best = distance;
-      height = deck[i] + (deck[i + 1] - deck[i]) * t;
+      const start = present(deck[i]);
+      height = start + (present(deck[i + 1]) - start) * t;
     }
   }
   return height;

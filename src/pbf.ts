@@ -1,5 +1,6 @@
 // The field numbers are those of OpenStreetMap's PBF format: https://wiki.openstreetmap.org/wiki/PBF_Format
 import { inflateSync, zstdDecompressSync } from "node:zlib";
+import { itemAt } from "./sequences.ts";
 
 type Tags = Record<string, string>;
 
@@ -36,6 +37,7 @@ export interface OsmData {
 const SUPPORTED_FEATURES = new Set(["OsmSchema-V0.6", "DenseNodes"]);
 const MEMBER_TYPES: readonly MemberType[] = ["node", "way", "relation"];
 const NANODEGREES_PER_OSM_UNIT = 100;
+const CUT_SHORT = "PBF: the file is cut short";
 
 class ProtobufMessage {
   readonly #bytes: Uint8Array;
@@ -65,7 +67,7 @@ class ProtobufMessage {
     let value = 0;
     let scale = 1;
     for (;;) {
-      const byte = this.#bytes[this.#advance(1)];
+      const byte = this.#byte();
       value += (byte & 0x7f) * scale;
       if (byte < 0x80) {
         return value;
@@ -77,7 +79,7 @@ class ProtobufMessage {
   int64(): number {
     let value = 0n;
     for (let shift = 0n; ; shift += 7n) {
-      const byte = this.#bytes[this.#advance(1)];
+      const byte = this.#byte();
       value |= BigInt(byte & 0x7f) << shift;
       if (byte < 0x80) {
         return Number(BigInt.asIntN(64, value));
@@ -100,10 +102,19 @@ class ProtobufMessage {
     return new ProtobufMessage(this.#bytes, start, this.#at);
   }
 
+  #byte(): number {
+    const byte = this.#bytes[this.#at];
+    if (byte === undefined) {
+      throw new Error(CUT_SHORT);
+    }
+    this.#at++;
+    return byte;
+  }
+
   #advance(byteCount: number): number {
     const start = this.#at;
     if (start + byteCount > this.#bytes.length) {
-      throw new Error("PBF: the file is cut short");
+      throw new Error(CUT_SHORT);
     }
     this.#at += byteCount;
     return start;
@@ -138,6 +149,22 @@ class ProtobufMessage {
 
 const unsigned = (m: ProtobufMessage) => m.varint();
 const signed = (m: ProtobufMessage) => m.zigzag();
+
+function stringAt(strings: string[], index: number | undefined): string {
+  const s = index === undefined ? undefined : strings[index];
+  if (s === undefined) {
+    throw new Error(`PBF: no string ${index} in the block's table`);
+  }
+  return s;
+}
+
+function memberType(index: number | undefined): MemberType {
+  const type = index === undefined ? undefined : MEMBER_TYPES[index];
+  if (type === undefined) {
+    throw new Error(`PBF: unknown type of a relation's member ${index}`);
+  }
+  return type;
+}
 
 class GrowingColumn {
   #values = new Float64Array(1024);
@@ -234,7 +261,7 @@ export function readOsmPbf(file: Uint8Array): OsmData {
       return undefined;
     }
     const tags: Tags = {};
-    keys.forEach((key, i) => (tags[strings[key]] = strings[values[i]]));
+    keys.forEach((key, i) => (tags[stringAt(strings, key)] = stringAt(strings, values[i])));
     return tags;
   };
 
@@ -319,14 +346,20 @@ export function readOsmPbf(file: Uint8Array): OsmData {
           }
           let [id, la, lo, kv] = [0, 0, 0, 0];
           for (let i = 0; i < ids.length; i++) {
-            id += ids[i];
-            la += las[i];
-            lo += los[i];
+            const idDelta = ids[i];
+            const latDelta = las[i];
+            const lonDelta = los[i];
+            if (idDelta === undefined || latDelta === undefined || lonDelta === undefined) {
+              throw new Error("PBF: a node without its coordinates");
+            }
+            id += idDelta;
+            la += latDelta;
+            lo += lonDelta;
             let tags: Tags | undefined;
             // each node's keys and values in turn, ended by a 0; none at all when no node has tags
-            while (kv < keysValues.length && keysValues[kv] !== 0) {
+            for (let key = keysValues[kv]; key !== undefined && key !== 0; key = keysValues[kv]) {
               tags ??= {};
-              tags[strings[keysValues[kv]]] = strings[keysValues[kv + 1]];
+              tags[stringAt(strings, key)] = stringAt(strings, keysValues[kv + 1]);
               kv += 2;
             }
             kv++;
@@ -375,7 +408,7 @@ export function readOsmPbf(file: Uint8Array): OsmData {
           relationMembers.push(
             memberIds.map((delta, i) => {
               ref += delta;
-              return { type: MEMBER_TYPES[types[i]], ref, role: strings[roles[i]] };
+              return { type: memberType(types[i]), ref, role: stringAt(strings, roles[i]) };
             }),
           );
           relationTags.push(tagsOf(strings, keys, values));
@@ -390,9 +423,9 @@ export function readOsmPbf(file: Uint8Array): OsmData {
   const nodes = sortedById({ ids: nodeIds.done(), lat: Int32Array.from(lat.done()), lon: Int32Array.from(lon.done()), tags: nodeTags });
   const refs = wayRefs.done();
   const nodeIndex = new Int32Array(refs.length);
-  for (let i = 0; i < refs.length; i++) {
-    nodeIndex[i] = indexOf(nodes.ids, refs[i]);
-  }
+  refs.forEach((ref, i) => {
+    nodeIndex[i] = indexOf(nodes.ids, ref);
+  });
   return {
     ...(timestamp !== undefined && { timestamp }),
     nodes,
@@ -410,7 +443,7 @@ export function indexOf(ascendingIds: Float64Array, id: number): number {
     if (at === id) {
       return middle;
     }
-    if (at < id) {
+    if (at !== undefined && at < id) {
       low = middle + 1;
     } else {
       high = middle - 1;
@@ -420,10 +453,12 @@ export function indexOf(ascendingIds: Float64Array, id: number): number {
 }
 
 function ascending(ids: Float64Array): boolean {
-  for (let i = 1; i < ids.length; i++) {
-    if (ids[i] <= ids[i - 1]) {
+  let previous = -Infinity;
+  for (const id of ids) {
+    if (id <= previous) {
       return false;
     }
+    previous = id;
   }
   return true;
 }
@@ -433,7 +468,7 @@ function ascendingOrder(ids: Float64Array): Uint32Array | undefined {
   if (ascending(ids)) {
     return undefined;
   }
-  return Uint32Array.from(ids.keys()).sort((a, b) => ids[a] - ids[b]);
+  return Uint32Array.from(ids.keys()).sort((a, b) => itemAt(ids, a) - itemAt(ids, b));
 }
 
 function sortedById(nodes: OsmData["nodes"]): OsmData["nodes"] {
@@ -444,10 +479,10 @@ function sortedById(nodes: OsmData["nodes"]): OsmData["nodes"] {
   const newIndex = new Uint32Array(by.length);
   by.forEach((old, i) => (newIndex[old] = i));
   return {
-    ids: nodes.ids.map((_, i) => nodes.ids[by[i]]),
-    lat: nodes.lat.map((_, i) => nodes.lat[by[i]]),
-    lon: nodes.lon.map((_, i) => nodes.lon[by[i]]),
-    tags: new Map([...nodes.tags].map(([old, tags]) => [newIndex[old], tags])),
+    ids: Float64Array.from(by, (old) => itemAt(nodes.ids, old)),
+    lat: Int32Array.from(by, (old) => itemAt(nodes.lat, old)),
+    lon: Int32Array.from(by, (old) => itemAt(nodes.lon, old)),
+    tags: new Map([...nodes.tags].map(([old, tags]) => [itemAt(newIndex, old), tags])),
   };
 }
 
@@ -458,13 +493,14 @@ function sortedWays(ways: OsmData["ways"]): OsmData["ways"] {
   }
   const start = new Uint32Array(by.length + 1);
   const nodeIndex = new Int32Array(ways.nodeIndex.length);
+  let end = 0;
   by.forEach((old, i) => {
-    const from = ways.start[old];
-    const to = ways.start[old + 1];
-    nodeIndex.set(ways.nodeIndex.subarray(from, to), start[i]);
-    start[i + 1] = start[i] + to - from;
+    const wayNodes = ways.nodeIndex.subarray(itemAt(ways.start, old), itemAt(ways.start, old + 1));
+    nodeIndex.set(wayNodes, end);
+    end += wayNodes.length;
+    start[i + 1] = end;
   });
-  return { ids: ways.ids.map((_, i) => ways.ids[by[i]]), start, nodeIndex, tags: Array.from(by, (old) => ways.tags[old]) };
+  return { ids: Float64Array.from(by, (old) => itemAt(ways.ids, old)), start, nodeIndex, tags: Array.from(by, (old) => ways.tags[old]) };
 }
 
 function sortedRelations(relations: OsmData["relations"]): OsmData["relations"] {
@@ -473,8 +509,8 @@ function sortedRelations(relations: OsmData["relations"]): OsmData["relations"] 
     return relations;
   }
   return {
-    ids: relations.ids.map((_, i) => relations.ids[by[i]]),
-    members: Array.from(by, (old) => relations.members[old]),
+    ids: Float64Array.from(by, (old) => itemAt(relations.ids, old)),
+    members: Array.from(by, (old) => itemAt(relations.members, old)),
     tags: Array.from(by, (old) => relations.tags[old]),
   };
 }

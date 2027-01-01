@@ -1,6 +1,7 @@
 import { distanceToRing, indexBoxes, inRect, pointInPolygon, pushTo, rectsMeet, ringArea, ringCentroid, type Point, type Polygon } from "./geometry.ts";
 import { bounds, LEVEL_HEIGHT_M, type Building, type MapFeatures, type Road } from "./osm.ts";
 import { inTunnel } from "./profile.ts";
+import { itemAt } from "./sequences.ts";
 import { WALKWAYS } from "./ways.ts";
 
 /** Vehicles in Finland may be 4.4 m tall */
@@ -13,7 +14,7 @@ export function raiseRoofsOverRoads(features: MapFeatures): void {
   for (const roof of roofs) {
     const box = bounds(roof.polygon.outer);
     const under = near(box).some((index) =>
-      roads[index].line.some((p, i, line) => {
+      itemAt(roads, index).line.some((p, i, line) => {
         const next = line[i + 1] ?? p;
         const steps = Math.max(1, Math.ceil(Math.hypot(next[0] - p[0], next[1] - p[1])));
         for (let k = 0; k < steps; k++) {
@@ -50,7 +51,7 @@ function partHolders(buildings: Building[]): Map<Building, Building[]> {
     }
     const shares = around.length === 1 ? [1] : around.map((o) => shareCovered(part.polygon, [o]));
     const most = Math.max(...shares);
-    const holders = around.filter((_, i) => shares[i] >= most - PART_HOLDER_SLACK).sort((a, b) => a.area - b.area);
+    const holders = around.filter((_, i) => itemAt(shares, i) >= most - PART_HOLDER_SLACK).sort((a, b) => a.area - b.area);
     result.set(part, holders.map(({ b }) => b));
   }
   return result;
@@ -60,7 +61,9 @@ function partHolders(buildings: Building[]): Map<Building, Building[]> {
 export function partOutlines(buildings: Building[]): Map<Building, Building> {
   const result = new Map<Building, Building>();
   for (const [part, [outline]] of partHolders(buildings)) {
-    result.set(part, outline);
+    if (outline) {
+      result.set(part, outline);
+    }
   }
   return result;
 }
@@ -228,8 +231,8 @@ const ON_WALL_M = 0.1;
 function lineEntersPolygon(line: Point[], polygon: Polygon): boolean {
   const rings = [polygon.outer, ...polygon.holes];
   const box = bounds(polygon.outer);
-  for (let i = 0; i < line.length; i++) {
-    const [p, next] = [line[i], line[i + 1] ?? line[i]];
+  for (const [i, p] of line.entries()) {
+    const next = line[i + 1] ?? p;
     if (!rectsMeet(bounds([p, next]), box)) {
       continue;
     }

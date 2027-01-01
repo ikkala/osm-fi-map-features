@@ -3,6 +3,7 @@ import { Readable } from "node:stream";
 import { test } from "node:test";
 import { applyOsmEdits, isEditOfFile, parseOsmEdits, readOsmEdits } from "./edits.ts";
 import type { OsmElement } from "./osm.ts";
+import { firstOf, itemAt } from "./sequences.ts";
 
 const FILE = `<?xml version='1.0' encoding='UTF-8'?>
 <osm version='0.6' generator='JOSM'>
@@ -55,11 +56,11 @@ test("parseOsmEdits takes the changed and new elements, and the ways whose nodes
   const edits = parseOsmEdits(FILE);
   const summary = edits.map((edit) => `${edit.action} ${edit.element.type}/${edit.element.id}`);
   assert.deepEqual(summary, ["modify node/4", "modify way/10", "delete way/12", "modify way/13", "create way/-5", "modify way/14"]);
-  const office = edits[1].element;
+  const office = itemAt(edits, 1).element;
   assert.equal(office.type, "way");
   assert.deepEqual(office.tags, { building: "office", "building:levels": "2", name: "A & B" });
   assert.equal(office.type === "way" ? office.geometry?.length : undefined, 4);
-  const withoutItsNodes = edits[5].element;
+  const withoutItsNodes = itemAt(edits, 5).element;
   assert.equal(withoutItsNodes.type === "way" ? withoutItsNodes.geometry : "not a way", undefined);
 });
 
@@ -107,10 +108,10 @@ test("applyOsmEdits changes, leaves out and adds elements", () => {
   assert.equal(missing, 0);
   const ids = elements.map((e) => `${e.type}/${e.id}`);
   assert.deepEqual(ids, ["way/10", "way/14", "node/4", "node/5", "way/-5", "way/13"]);
-  const office = elements[0];
+  const office = firstOf(elements);
   assert.deepEqual(office.tags, { building: "office", "building:levels": "2", name: "A & B" });
-  assert.equal(office.type === "way" ? office.geometry?.[1].lon : undefined, 23.701);
-  const withoutItsNodes = elements[1];
+  assert.equal(office.type === "way" ? office.geometry?.[1]?.lon : undefined, 23.701);
+  const withoutItsNodes = itemAt(elements, 1);
   assert.deepEqual(withoutItsNodes.type === "way" ? withoutItsNodes.geometry : undefined, [{ lat: 2, lon: 2 }, { lat: 3, lon: 3 }]);
   assert.deepEqual(elements[2], { type: "node", id: 4, tags: { entrance: "main" }, lat: 61.502, lon: 23.702 });
   const changesOnly = applyOsmEdits(fetched, edits, false);
@@ -145,7 +146,7 @@ test("applyOsmEdits adds a building whose first shop tag is an edit's, which the
 
 test("applyOsmEdits moves the centre of a response of centres", () => {
   const fetched: OsmElement[] = [{ type: "way", id: 10, tags: { shop: "kiosk" }, center: { lat: 0, lon: 0 } }];
-  const [way] = applyOsmEdits(fetched, parseOsmEdits(FILE), false).elements;
+  const way = firstOf(applyOsmEdits(fetched, parseOsmEdits(FILE), false).elements);
   assert.equal(way.type, "way");
   if (way.type === "way") {
     assert.equal(way.geometry, undefined);
@@ -182,8 +183,8 @@ test("applyOsmEdits moves a relation's member ways with their nodes", () => {
     <node id='3' version='1' lat='1' lon='1' />
     <way id='20' version='1'><nd ref='1' /><nd ref='2' /><nd ref='3' /><nd ref='1' /></way>
   </osm>`);
-  const [water] = applyOsmEdits(fetched, edits, false).elements;
+  const water = firstOf(applyOsmEdits(fetched, edits, false).elements);
   const members = water.type === "relation" ? water.members : undefined;
-  assert.deepEqual(members?.[0].geometry?.[1], { lat: 2, lon: 0 });
-  assert.deepEqual(members?.[1].geometry, ring);
+  assert.deepEqual(members?.[0]?.geometry?.[1], { lat: 2, lon: 0 });
+  assert.deepEqual(members?.[1]?.geometry, ring);
 });

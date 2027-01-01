@@ -5,6 +5,7 @@ import { distanceToSegment, indexBoxes, nearestOnLine, pointInPolygon, type Poin
 import { bounds, type BridgeDeck, type BridgeOutline } from "./osm.ts";
 import { DECK_EDGE_M, LID_EDGE_M, widthOf, type Way } from "./ways.ts";
 import { inTunnel, isBridge } from "./profile.ts";
+import { itemAt, pairsOf } from "./sequences.ts";
 
 const OUTLINE_REACH_M = 30;
 const LEAST_BRIDGE_LAYER = 1;
@@ -23,8 +24,8 @@ interface Span {
 
 interface Piece {
   osm: string;
-  corners: Point[];
-  heights: number[];
+  corners: [Point, Point, Point];
+  heights: [number, number, number];
 }
 
 export interface CoverNear {
@@ -73,8 +74,12 @@ export class DeckIndex {
     this.#pieces = (built ?? []).flatMap((d) => {
       const found: Piece[] = [];
       for (let i = 0; i + 2 < d.triangles.length; i += 3) {
-        const ks = [d.triangles[i], d.triangles[i + 1], d.triangles[i + 2]];
-        found.push({ osm: d.osm, corners: ks.map((k) => d.vertices[k]), heights: ks.map((k) => d.heights[k]) });
+        const [a, b, c] = [itemAt(d.triangles, i), itemAt(d.triangles, i + 1), itemAt(d.triangles, i + 2)];
+        found.push({
+          osm: d.osm,
+          corners: [itemAt(d.vertices, a), itemAt(d.vertices, b), itemAt(d.vertices, c)],
+          heights: [itemAt(d.heights, a), itemAt(d.heights, b), itemAt(d.heights, c)],
+        });
       }
       return found;
     });
@@ -100,11 +105,11 @@ export class DeckIndex {
   coversNear(p: Point, reach: number): CoverNear[] {
     const found: CoverNear[] = [];
     for (const index of this.#nearCovers(grow({ minX: p[0], minY: p[1], maxX: p[0], maxY: p[1] }, reach))) {
-      const cover = this.#covers[index];
+      const cover = itemAt(this.#covers, index);
       let distance = Infinity;
       let segment = 0;
       for (let i = 0; i + 1 < cover.line.length; i++) {
-        const away = distanceToSegment(p, cover.line[i], cover.line[i + 1]);
+        const away = distanceToSegment(p, itemAt(cover.line, i), itemAt(cover.line, i + 1));
         if (away < distance) {
           distance = away;
           segment = i;
@@ -120,7 +125,7 @@ export class DeckIndex {
   on(p: Point, margin: number): { way: Way; deck: number } | undefined {
     let found: { way: Way; deck: number; distance: number } | undefined;
     for (const index of this.#nearDecked(grow({ minX: p[0], minY: p[1], maxX: p[0], maxY: p[1] }, margin))) {
-      const { way, deck, half } = this.#decked[index];
+      const { way, deck, half } = itemAt(this.#decked, index);
       const near = nearestOnLine(way.line, p);
       if (near.distance <= half + margin && (!found || near.distance < found.distance)) {
         found = { way, deck: deckAt(way.line, deck, near.point), distance: near.distance };
@@ -136,13 +141,14 @@ export class DeckIndex {
     let within: DeckOver | undefined;
     let nearestWithinD = 0;
     for (const index of this.#nearSpans({ minX: e, minY: n, maxX: e, maxY: n })) {
-      const span = this.#spans[index];
+      const span = itemAt(this.#spans, index);
       if (span.layer <= layer || span.deck.length === 0 || !inside(grow(span.box, OUTLINE_REACH_M), p)) {
         continue;
       }
       const last = span.line.length - 2;
       for (let i = 0; i <= last; i++) {
-        const [a, b] = [span.line[i], span.line[i + 1]];
+        const a = itemAt(span.line, i);
+        const b = itemAt(span.line, i + 1);
         const d = distanceToSegment(p, a, b) - span.half - margin;
         const t = ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / Math.max(1e-12, (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2);
         const pastEnds = (i === 0 && t < 0) || (i === last && t > 1);
@@ -169,8 +175,8 @@ export class DeckIndex {
     const [e, n] = p;
     return (
       this.#nearSpans({ minX: e, minY: n, maxX: e, maxY: n }).some((index) => {
-        const { line, box, half } = this.#spans[index];
-        return inside(grow(box, half), p) && line.some((a, i) => i + 1 < line.length && distanceToSegment(p, a, line[i + 1]) <= half);
+        const { line, box, half } = itemAt(this.#spans, index);
+        return inside(grow(box, half), p) && pairsOf(line).some(([a, b]) => distanceToSegment(p, a, b) <= half);
       }) || this.#outlines.some(({ polygon, box, bridged }) => bridged && inside(box, p) && pointInPolygon(p, polygon))
     );
   }
@@ -179,7 +185,7 @@ export class DeckIndex {
     const [e, n] = p;
     let lowest: DeckOver | undefined;
     for (const index of this.#nearPieces({ minX: e, minY: n, maxX: e, maxY: n })) {
-      const { corners, heights, osm } = this.#pieces[index];
+      const { corners, heights, osm } = itemAt(this.#pieces, index);
       const [[ax, ay], [bx, by], [cx, cy]] = corners;
       const area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
       if (Math.abs(area) < 1e-9) {

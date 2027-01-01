@@ -1,10 +1,11 @@
 // A linear program for each group of tunnels that touch: every bound may be missed at its cost, so that those that
 // cannot all hold give way by priority. A hall is where the rooms of tunnels of one layer overlap: they share a floor.
 import { deckAt } from "./bridges.ts";
-import { densify, distanceToRing, distanceToSegment, grownRect, indexOwnBoxes, inRect, pointsEveryMeter, MinHeap, nearestOnLine, nearestOnSegment, pointInPolygon, pointKey, pushTo, rectsMeet, RESOLUTION_M, type Point, type Rect } from "./geometry.ts";
+import { densify, distanceToRing, grownRect, indexOwnBoxes, inRect, pointsEveryMeter, MinHeap, nearestOnLine, nearestOnSegment, pointInPolygon, pointKey, pushTo, rectsMeet, RESOLUTION_M, type Point, type Rect } from "./geometry.ts";
 import type { LinearProgram, SolveLp } from "./lp.ts";
 import { bounds, type Building, type MapFeatures, type Road } from "./osm.ts";
 import { inTunnel, isBridge } from "./profile.ts";
+import { firstOf, itemAt, lastOf, pairsOf } from "./sequences.ts";
 import { acrossRoom, BED_M, COVER_M, lowestGround, pointsAround, leastCosts, WALL_FOOTING_M, WATER_DEPTH_M, type TunnelNetwork, type TunnelNode } from "./tunnels.ts";
 import { isRoad, ROOM_SIDE_M, TUNNEL_GRADE, widthOf, type Way } from "./ways.ts";
 
@@ -133,11 +134,12 @@ function optimize(network: TunnelNetwork, groups: { keys: string[]; ways: Way[] 
       // a group of tunnels with no bound
       continue;
     }
-    keys.forEach((k, i) => floors.set(k, x[i]));
-    for (const { column: c, k, bound } of slacks.filter(({ column: c }) => x[c] >= RESOLUTION_M / 2)) {
+    keys.forEach((k, i) => floors.set(k, itemAt(x, i)));
+    for (const { column: c, k, bound } of slacks) {
+      const by = itemAt(x, c);
       const way = through.get(k)?.[0]?.osm ?? k;
-      if (x[c] > (missed.get(`${way} ${bound}`)?.by ?? 0)) {
-        missed.set(`${way} ${bound}`, { way, bound, at: nodes.get(k)?.p ?? [0, 0], by: x[c] });
+      if (by >= RESOLUTION_M / 2 && by > (missed.get(`${way} ${bound}`)?.by ?? 0)) {
+        missed.set(`${way} ${bound}`, { way, bound, at: nodes.get(k)?.p ?? [0, 0], by });
       }
     }
   }
@@ -145,11 +147,9 @@ function optimize(network: TunnelNetwork, groups: { keys: string[]; ways: Way[] 
 }
 
 function bends(line: Point[]): { k: string; terms: [string, number][]; allowed: number }[] {
-  const keys = line.map(pointKey);
-  const length = (i: number) => Math.hypot(line[i + 1][0] - line[i][0], line[i + 1][1] - line[i][1]);
-  return keys.slice(1, -1).flatMap((k, i) => {
-    const [before, after] = [length(i), length(i + 1)];
-    const terms: [string, number][] = [[k, 1], [keys[i], -after / (before + after)], [keys[i + 2], -before / (before + after)]];
+  const segments = pairsOf(line).map(([a, c]) => ({ from: pointKey(a), to: pointKey(c), length: Math.hypot(c[0] - a[0], c[1] - a[1]) }));
+  return pairsOf(segments).flatMap(([{ from, to: k, length: before }, { to, length: after }]) => {
+    const terms: [string, number][] = [[k, 1], [from, -after / (before + after)], [to, -before / (before + after)]];
     return before > 0 && after > 0 ? [{ k, terms, allowed: (MAX_BEND_M * before * after) / BEND_SPAN_M ** 2 }] : [];
   });
 }
@@ -197,9 +197,9 @@ function branchesAt(tunnels: Way[], nodes: Map<string, TunnelNode>, through: Map
     }
     const out = ways.map((way) => {
       const i = way.line.findIndex((p) => pointKey(p) === k);
-      const q = way.line[i === 0 ? 1 : i - 1];
+      const q = itemAt(way.line, i === 0 ? 1 : i - 1);
       const length = Math.hypot(q[0] - node.p[0], q[1] - node.p[1]) || 1;
-      return { way, runsThrough: i > 0 && i < way.line.length - 1, direction: [(q[0] - node.p[0]) / length, (q[1] - node.p[1]) / length] };
+      return { way, runsThrough: i > 0 && i < way.line.length - 1, direction: [(q[0] - node.p[0]) / length, (q[1] - node.p[1]) / length] satisfies Point };
     });
     const runs = out.filter((o) => o.runsThrough);
     const straightest =
@@ -218,10 +218,8 @@ function branchesAt(tunnels: Way[], nodes: Map<string, TunnelNode>, through: Map
 
 function hallEdges(a: Way, b: Way, reach: number, network: TunnelNetwork): Point[] {
   const inside = (x: Point) => nearestOnLine(b.line, x).distance < reach;
-  const line = [...a.line];
   const edges: Point[] = [];
-  for (const [k, p] of line.slice(0, -1).entries()) {
-    const q = line[k + 1];
+  for (const [p, q] of pairsOf(a.line)) {
     const at = (t: number): Point => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
     let [into, out] = inside(p) ? [0, 1] : [1, 0];
     while (inside(p) !== inside(q) && Math.abs(out - into) * Math.hypot(q[0] - p[0], q[1] - p[1]) > RESOLUTION_M) {
@@ -253,7 +251,7 @@ function touching(network: TunnelNetwork, pairs: [string, string][]): { keys: st
       }
     }
   }
-  network.tunnels.forEach((way) => groupOf.get(pointKey(way.line[0]))?.ways.push(way));
+  network.tunnels.forEach((way) => groupOf.get(pointKey(firstOf(way.line)))?.ways.push(way));
   return [...new Set(groupOf.values())];
 }
 
@@ -261,7 +259,7 @@ function touching(network: TunnelNetwork, pairs: [string, string][]): { keys: st
 function besideOn(way: Way, p: Point, reach: number, { nodes, through, levels }: TunnelNetwork, add = true): Point | undefined {
   const line = way.line;
   const { point, distance, segment } = nearestOnLine(line, p);
-  const [a, c] = [line[segment], line[segment + 1]];
+  const [a, c] = [itemAt(line, segment), itemAt(line, segment + 1)];
   const length = Math.hypot(c[0] - a[0], c[1] - a[1]);
   const along = length > 0 ? ((p[0] - a[0]) * (c[0] - a[0]) + (p[1] - a[1]) * (c[1] - a[1])) / length : 0;
   const past = (segment === 0 && -along > PAST_END_M) || (segment === line.length - 2 && along - length > PAST_END_M);
@@ -297,7 +295,8 @@ function covers(features: MapFeatures, network: TunnelNetwork, underBridge: (p: 
   const { nodes, heightAt } = network;
   const portalsOf = (inBuilding: boolean): [string, number][] =>
     [...nodes].filter(([, node]) => node.portal !== undefined && !node.stairs && (node.inBuilding === true) === inBuilding).map(([k]) => [k, 0]);
-  const [fromOpen, fromHouse] = [false, true].map((inBuilding) => leastCosts(nodes, portalsOf(inBuilding), (length) => length));
+  const distancesFrom = (portals: [string, number][]) => leastCosts(nodes, portals, (length) => length);
+  const [fromOpen, fromHouse] = [distancesFrom(portalsOf(false)), distancesFrom(portalsOf(true))];
   const waters = features.areas.filter((a) => a.kind === "water").map((a) => ({ polygon: a.polygon, box: bounds(a.polygon.outer) }));
   const inWater = (p: Point) => waters.some(({ polygon, box }) => inRect(p, box) && pointInPolygon(p, polygon));
   const cover: [string, number][] = [];
@@ -339,14 +338,17 @@ function underFootings(buildings: Building[], network: TunnelNetwork, basements:
   }
   const boxes = standing.map((b) => bounds(b.polygon.outer));
   const near = indexOwnBoxes(boxes);
-  const under = (node: TunnelNode) => near(grownRect(bounds([node.p]), node.halfWidth)).filter((i) => pointInPolygon(node.p, standing[i].polygon) || distanceToRing(node.p, standing[i].polygon.outer) < node.halfWidth);
+  const under = (node: TunnelNode) => near(grownRect(bounds([node.p]), node.halfWidth)).filter((i) => {
+    const { polygon } = itemAt(standing, i);
+    return pointInPolygon(node.p, polygon) || distanceToRing(node.p, polygon.outer) < node.halfWidth;
+  });
   // a tunnel that ends at a building, or a car park under it, goes into it rather than under its footings
   const aisles = new Set(network.tunnels.filter((w) => isRoad(w) && w.service === "parking_aisle"));
   const entered = new Set(
     [...nodes].filter(([k, node]) => node.next.length === 1 || node.stairs || node.sideStairs || (through.get(k) ?? []).some((w) => aisles.has(w))).flatMap(([, node]) => under(node)),
   );
   const lows = new Map<number, number>();
-  const lowest = (i: number) => lows.get(i) ?? lows.set(i, lowestGround(standing[i], heightAt)).get(i) ?? Infinity;
+  const lowest = (i: number) => lows.get(i) ?? lows.set(i, lowestGround(itemAt(standing, i), heightAt)).get(i) ?? Infinity;
   const found: [string, number][] = [];
   for (const [k, node] of nodes) {
     if (!(through.get(k) ?? []).some((w) => basements.has(w))) {
@@ -411,13 +413,8 @@ function underWays(
     .filter((b) => b.shelter !== undefined)
     .map((b) => ({ polygon: b.polygon, box: bounds(b.polygon.outer) }));
   const inBox = (p: Point, { box }: { box: Rect }, margin = 0) => inRect(p, grownRect(box, margin));
-  const endUnder = (q: Point, roof: (typeof roofs)[number]) => {
-    const ring = roof.polygon.outer;
-    return (
-      inBox(q, roof, OVER_PORTAL_M) &&
-      (pointInPolygon(q, roof.polygon) || ring.some((a, i) => distanceToSegment(q, a, ring[(i + 1) % ring.length]) < OVER_PORTAL_M))
-    );
-  };
+  const endUnder = (q: Point, roof: (typeof roofs)[number]) =>
+    inBox(q, roof, OVER_PORTAL_M) && (pointInPolygon(q, roof.polygon) || distanceToRing(q, roof.polygon.outer) < OVER_PORTAL_M);
   const floors: [string, number][] = [];
   for (const tunnel of tunnels) {
     const reach = widthOf(tunnel) / 2 + ROOM_SIDE_M;
@@ -425,11 +422,11 @@ function underWays(
     const points = new Set(tunnel.line.map(pointKey));
     const last = tunnel.line.length - 1;
     const freeEnds = [
-      [tunnel.line[0], tunnel.line[1]],
-      [tunnel.line[last], tunnel.line[last - 1]],
+      { q: firstOf(tunnel.line), r: itemAt(tunnel.line, 1) },
+      { q: itemAt(tunnel.line, last), r: itemAt(tunnel.line, last - 1) },
     ]
-      .filter(([q]) => nodes.get(pointKey(q))?.next.length === 1)
-      .map(([q, r]) => {
+      .filter(({ q }) => nodes.get(pointKey(q))?.next.length === 1)
+      .map(({ q, r }) => {
         const length = Math.hypot(r[0] - q[0], r[1] - q[1]) || 1;
         return { q, inward: [(r[0] - q[0]) / length, (r[1] - q[1]) / length] satisfies Point };
       });
@@ -456,15 +453,15 @@ function underWays(
       ) {
         continue;
       }
-      for (let i = 0; i + 1 < tunnel.line.length; i++) {
-        const [a, c] = [tunnel.line[i], tunnel.line[i + 1]];
+      const waySegments = pairsOf(way.line);
+      for (const [a, c] of pairsOf(tunnel.line)) {
         let deepest = Infinity;
         for (const p of pointsEveryMeter(a, c)) {
           if (freeEnds.some(({ q }) => Math.hypot(q[0] - p[0], q[1] - p[1]) < OVER_PORTAL_M) || underRoof(p)) {
             continue;
           }
-          for (let k = 0; k + 1 < way.line.length; k++) {
-            const at = nearestOnSegment(p, way.line[k], way.line[k + 1]);
+          for (const [from, to] of waySegments) {
+            const at = nearestOnSegment(p, from, to);
             const distance = Math.hypot(at[0] - p[0], at[1] - p[1]);
             const ground = distance <= margin && !pastPortal(p, at, margin) && !underBridge(at) ? heightAt(...at) : undefined;
             if (ground !== undefined) {
@@ -516,7 +513,7 @@ function hang(nodes: Map<string, TunnelNode>): [string, number][] {
   }
   const ends = new Map<string, { other: string; length: number }[]>();
   for (const { keys: s, along } of stretches) {
-    const [a, b, length] = [s[0], s[s.length - 1], along[along.length - 1]];
+    const [a, b, length] = [firstOf(s), lastOf(s), lastOf(along)];
     if (a !== b && length > 0) {
       pushTo(ends, a, { other: b, length });
       pushTo(ends, b, { other: a, length });
@@ -549,9 +546,9 @@ function hang(nodes: Map<string, TunnelNode>): [string, number][] {
   }
 
   return stretches.flatMap(({ keys: s, along }) => {
-    const [a, b] = [value.get(s[0]), value.get(s[s.length - 1])];
-    const total = along[along.length - 1];
-    return s.map((k, i): [string, number] => [k, a !== undefined && b !== undefined ? a + (b - a) * (total > 0 ? along[i] / total : 0) : (a ?? b ?? Infinity)]);
+    const [a, b] = [value.get(firstOf(s)), value.get(lastOf(s))];
+    const total = lastOf(along);
+    return s.map((k, i): [string, number] => [k, a !== undefined && b !== undefined ? a + (b - a) * (total > 0 ? itemAt(along, i) / total : 0) : (a ?? b ?? Infinity)]);
   });
 }
 
@@ -568,14 +565,14 @@ function stretchesBetween(nodes: Map<string, TunnelNode>, isKey: (node: TunnelNo
       const along = [0];
       let step = first;
       for (;;) {
-        walked.add(edge(keys[keys.length - 1], step.key));
+        const previous = lastOf(keys);
+        walked.add(edge(previous, step.key));
         keys.push(step.key);
-        along.push(along[along.length - 1] + step.length);
+        along.push(lastOf(along) + step.length);
         const node = nodes.get(step.key);
         if (!node || isKey(node) || step.key === start) {
           break;
         }
-        const previous = keys[keys.length - 2];
         const onward = node.next.find((n) => n.key !== previous);
         if (!onward) {
           break;

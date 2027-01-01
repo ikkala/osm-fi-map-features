@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import type { CacheOptions } from "./cache.ts";
-import { distanceToRing, pointInPolygon, pushTo, type Point, type Polygon } from "./geometry.ts";
+import { distanceToRing, pointInPolygon, type Point, type Polygon } from "./geometry.ts";
 import { field, isObject } from "./json.ts";
 import type { TmBox } from "./elevation.ts";
+import { itemAt } from "./sequences.ts";
 
 export const ORTHO_ATTRIBUTION = "Orthophoto © Maanmittauslaitos (CC BY 4.0)";
 
@@ -38,7 +39,7 @@ export interface Raster {
 /** Only the kind the WCS sends: uncompressed, 8 bits a channel */
 export function parseTiff(bytes: Uint8Array): { width: number; height: number; rgb: Uint8Array } {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const order = String.fromCharCode(bytes[0], bytes[1]);
+  const order = String.fromCharCode(...bytes.subarray(0, 2));
   if ((order !== "II" && order !== "MM") || view.getUint16(2, order === "II") !== 42) {
     throw new Error(`not a TIFF: ${new TextDecoder().decode(bytes.subarray(0, 200))}`);
   }
@@ -90,11 +91,14 @@ export function darkPoint(raster: Raster): [number, number, number] {
   const channelDark = (channel: number) => {
     const histogram = new Uint32Array(256);
     for (let i = channel; i < raster.rgb.length; i += 3) {
-      histogram[raster.rgb[i]]++;
+      const value = raster.rgb[i];
+      if (value !== undefined) {
+        histogram[value] = (histogram[value] ?? 0) + 1;
+      }
     }
     let sum = 0;
-    for (let value = 0; value < 256; value++) {
-      sum += histogram[value];
+    for (const [value, count] of histogram.entries()) {
+      sum += count;
       if (sum >= pixels * 0.001) {
         return value;
       }
@@ -129,15 +133,14 @@ export function roofColour(raster: Raster, outline: Polygon, dark: [number, numb
     return undefined;
   }
   const { rgb } = raster;
-  const luminance = (i: number) => 0.299 * rgb[i] + 0.587 * rgb[i + 1] + 0.114 * rgb[i + 2];
+  const luminance = (i: number) => 0.299 * itemAt(rgb, i) + 0.587 * itemAt(rgb, i + 1) + 0.114 * itemAt(rgb, i + 2);
   const lit = pixels.map((i) => ({ i, l: luminance(i) })).sort((a, b) => a.l - b.l).slice(Math.floor(pixels.length / 3));
   return (
     "#" +
-    [0, 1, 2]
-      .map((channel) => {
-        const values = lit.map(({ i }) => rgb[i + channel]).sort((a, b) => a - b);
-        const median = values[values.length >> 1];
-        const d = dark[channel];
+    dark
+      .map((d, channel) => {
+        const values = lit.map(({ i }) => itemAt(rgb, i + channel)).sort((a, b) => a - b);
+        const median = itemAt(values, values.length >> 1);
         const value = Math.round(((median - d) * 255) / (255 - d));
         return Math.min(255, Math.max(0, value)).toString(16).padStart(2, "0");
       })
@@ -185,29 +188,29 @@ export async function fetchRoofColours(
   outlines: Polygon[],
   options: CacheOptions & { apiKey: string; log?: (message: string) => void },
 ): Promise<RoofColourResult> {
-  const keys = outlines.map(outlineKey);
   const result: RoofColourResult = { colours: new Map(), cachedOutlines: 0, fetchedSquares: 0 };
-  const squares = new Map<string, number[]>();
+  const squares = new Map<string, { se: number; sn: number; roofs: { index: number; outline: Polygon; key: string }[] }>();
   outlines.forEach((outline, index) => {
     const box = ringBox(outline.outer);
-    const square = `${Math.floor((box.minE + box.maxE) / 2 / SQUARE_M)}_${Math.floor((box.minN + box.maxN) / 2 / SQUARE_M)}`;
-    pushTo(squares, square, index);
+    const [se, sn] = [Math.floor((box.minE + box.maxE) / 2 / SQUARE_M), Math.floor((box.minN + box.maxN) / 2 / SQUARE_M)];
+    const square = squares.get(`${se}_${sn}`) ?? { se, sn, roofs: [] };
+    square.roofs.push({ index, outline, key: outlineKey(outline) });
+    squares.set(`${se}_${sn}`, square);
   });
   const legacy = await readColours(LEGACY_CACHE_KEY, options);
-  for (const [square, indices] of squares) {
-    const cacheKey = `${CACHE_PREFIX}${square}.json`;
+  for (const [name, { se, sn, roofs }] of squares) {
+    const cacheKey = `${CACHE_PREFIX}${name}.json`;
     const known = await readColours(cacheKey, options);
     let changed = false;
-    for (const index of indices) {
-      const colour = legacy.get(keys[index]);
-      if (!known.has(keys[index]) && colour !== undefined) {
-        known.set(keys[index], colour);
+    for (const { key } of roofs) {
+      const colour = legacy.get(key);
+      if (!known.has(key) && colour !== undefined) {
+        known.set(key, colour);
         changed = true;
       }
     }
-    const missing = indices.filter((index) => !known.has(keys[index]));
+    const missing = roofs.filter(({ key }) => !known.has(key));
     if (missing.length > 0) {
-      const [se, sn] = square.split("_").map(Number);
       // the whole square, so the haze is measured the same way however few roofs are missing
       const box = {
         minE: se * SQUARE_M - SQUARE_MARGIN_M,
@@ -219,14 +222,14 @@ export async function fetchRoofColours(
       const raster = await fetchOrtho(box, options.apiKey);
       result.fetchedSquares++;
       const dark = darkPoint(raster);
-      for (const index of missing) {
-        known.set(keys[index], roofColour(raster, outlines[index], dark) ?? NO_COLOUR_IN_PHOTO);
+      for (const { key, outline } of missing) {
+        known.set(key, roofColour(raster, outline, dark) ?? NO_COLOUR_IN_PHOTO);
       }
       changed = true;
     }
-    result.cachedOutlines += indices.length - missing.length;
-    for (const index of indices) {
-      const colour = known.get(keys[index]);
+    result.cachedOutlines += roofs.length - missing.length;
+    for (const { index, key } of roofs) {
+      const colour = known.get(key);
       if (colour !== undefined && colour !== NO_COLOUR_IN_PHOTO) {
         result.colours.set(index, colour);
       }

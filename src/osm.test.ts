@@ -6,6 +6,7 @@ import { areaKind, compassDegrees, elementsWithin, fetchOverpass, meters, mergeO
 import { crossing, type Point } from "./geometry.ts";
 import { inTunnel } from "./profile.ts";
 import { LocalProjection } from "./projection.ts";
+import { firstOf } from "./sequences.ts";
 import { cutIntoTiles, tilePieces, tilesCovering, tilesCoveringAny } from "./tiles.ts";
 import { defined, parseWorld, without } from "./testing.ts";
 
@@ -47,12 +48,13 @@ test("parseOsm reads roads, buildings and multipolygon areas in meters", () => {
   const { features, warnings } = parseWorld(response.elements, origin);
   assert.deepEqual(warnings, []);
   assert.deepEqual(features.roads.map((r) => r.osm), ["w1", "w2"]);
-  const [street, footbridge] = features.roads;
+  const [street, footbridge] = [defined(features.roads[0]), defined(features.roads[1])];
   assert.equal(street.width, 6);
-  assert.ok(Math.abs(street.line[0][0] + 50) < 0.01 && Math.abs(street.line[0][1] - 10) < 0.01);
+  const [startE, startN] = firstOf(street.line);
+  assert.ok(Math.abs(startE + 50) < 0.01 && Math.abs(startN - 10) < 0.01);
   assert.deepEqual([footbridge.bridge, footbridge.layer], [true, 1]);
 
-  const [house, part, shed] = features.buildings;
+  const [house, part, shed] = [defined(features.buildings[0]), defined(features.buildings[1]), defined(features.buildings[2])];
   assert.deepEqual([house.height, house.hasParts, house.levels], [4 * 3 + 2, true, 4]);
   assert.deepEqual([part.part, part.height, part.levels], [true, 12, undefined]);
   assert.deepEqual([house.heightFromLevels, part.heightFromLevels, shed.heightFromLevels], [true, undefined, undefined]);
@@ -62,7 +64,7 @@ test("parseOsm reads roads, buildings and multipolygon areas in meters", () => {
   assert.equal(shed.height.toFixed(2), (3 + 2.5 * Math.tan((27 * Math.PI) / 180)).toFixed(2));
 
   assert.equal(features.areas.length, 1);
-  const lake = features.areas[0];
+  const lake = defined(features.areas[0]);
   assert.equal(lake.kind, "water");
   assert.equal(lake.polygon.outer.length, 4);
   assert.equal(lake.polygon.holes.length, 1);
@@ -214,12 +216,12 @@ test("cutIntoTiles cuts roads and areas at tile edges and keeps buildings whole"
   assert.equal(keys.length, 4);
   const tiles = new Map(cutIntoTiles(features, keys, 100).map((tile) => [`${tile.x}_${tile.y}`, tile]));
 
-  assert.equal(defined(tiles.get("-1_0")).roads[0].line[0][0].toFixed(2), "-50.00");
-  assert.equal(defined(defined(tiles.get("0_0")).roads.find((r) => r.osm === "w1")).line[1][0], 100);
+  assert.equal(tiles.get("-1_0")?.roads[0]?.line[0]?.[0].toFixed(2), "-50.00");
+  assert.equal(tiles.get("0_0")?.roads.find((r) => r.osm === "w1")?.line[1]?.[0], 100);
   assert.equal(defined(tiles.get("0_0")).buildings.length, 3);
   assert.deepEqual([...tiles.values()].map((tile) => tile.areas.length), [1, 1, 1, 1]);
-  assert.equal(defined(tiles.get("-1_-1")).areas[0].polygon.holes.length, 1);
-  assert.equal(defined(tiles.get("0_0")).areas[0].polygon.holes.length, 0);
+  assert.equal(tiles.get("-1_-1")?.areas[0]?.polygon.holes.length, 1);
+  assert.equal(tiles.get("0_0")?.areas[0]?.polygon.holes.length, 0);
 });
 
 test("parseOsm reads trees, shrubs and tree rows, and what grows in woods and scrub", () => {
@@ -239,7 +241,8 @@ test("parseOsm reads trees, shrubs and tree rows, and what grows in woods and sc
     ],
     origin,
   );
-  const [conifer, birch, shrub, ...row] = features.trees;
+  const [conifer, birch, shrub] = [defined(features.trees[0]), defined(features.trees[1]), defined(features.trees[2])];
+  const row = features.trees.slice(3);
   assert.deepEqual([conifer.kind, conifer.height, conifer.genus], ["conifer", 15, "picea"]);
   assert.deepEqual([birch.kind, birch.height, birch.genus, birch.trunk, birch.crown, birch.denotation], ["broadleaved", 10, "betula", 1.2, 6, "avenue"]);
   assert.equal(conifer.denotation, undefined);
@@ -272,7 +275,7 @@ test("parseOsm leaves out ways indoors, but not the ones on from a tunnel's end,
   assert.deepEqual(features.roads.map((r) => [r.osm, r.tunnel]), [["w60", true], ["w61", false], ["w62", false], ["w63", false]]);
   assert.deepEqual(features.roads.map((r) => levels.get(r)), [[0.5], [0.5, 1], [1], [1]]);
   // the wall is open where the corridor goes out, not where the stairs come in from under the ground
-  const openings = defined(features.buildings[0].passages).map((o) => [o.from, o.to].map(([e, n]) => [Math.round(e), Math.round(n)]));
+  const openings = defined(features.buildings[0]?.passages).map((o) => [o.from, o.to].map(([e, n]) => [Math.round(e), Math.round(n)]));
   assert.deepEqual(openings, [[[8, 19], [8, 21]]]);
 });
 
@@ -324,9 +327,7 @@ test("parseOsm tells the ends of the ways indoors it leaves out, where a bridge 
     origin,
   );
   assert.deepEqual(features.roads.map((r) => r.osm), ["w80"]);
-  const [start, end] = features.roads[0].line;
-  assert.ok(indoors(end));
-  assert.ok(!indoors(start));
+  assert.deepEqual(features.roads[0]?.line.map(indoors), [false, true]);
 });
 
 test("parseOsm tells the ways through buildings: covered ways and tunnels found to be passages, and building passages", () => {
@@ -416,7 +417,8 @@ test("parseOsm reads street lamps: their mount, height, direction, lamp type, sh
     ],
     origin,
   );
-  const [angled, catenary, wall, unknown, swanNeck] = features.lamps;
+  const lampAt = (i: number) => defined(features.lamps[i]);
+  const [angled, catenary, wall, unknown, swanNeck] = [lampAt(0), lampAt(1), lampAt(2), lampAt(3), lampAt(4)];
   assert.deepEqual([swanNeck.mount, swanNeck.height, swanNeck.shape], ["bent", 5, "spherical"]);
   assert.deepEqual([angled.mount, angled.height, angled.heightEstimated, angled.lampType], ["angled", 8, true, "led"]);
   assert.ok(Math.abs(angled.point[0] - 1) < 0.01 && Math.abs(angled.point[1] - 2) < 0.01);
@@ -450,9 +452,10 @@ test("parseOsm reads the painted crossings, traffic signals and gates, and fence
     streetNodes.map((s) => [s.kind, s.point[0].toFixed(1)]),
     [["crossing", "1.0"], ["crossing", "2.0"], ["signal", "5.0"], ["gate", "6.0"]],
   );
-  assert.deepEqual([streetNodes[2], streetNodes[3]].map((s) => (s.kind === "signal" ? s.direction : s.kind === "gate" ? s.width : undefined)), ["backward", 4]);
-  assert.equal(streetNodes[3].kind === "gate" ? streetNodes[3].locked : undefined, true);
-  assert.deepEqual([streetNodes[0], streetNodes[1]].map((s) => (s.kind === "crossing" ? s.signals : undefined)), [undefined, true]);
+  assert.deepEqual(
+    streetNodes.map((s) => (s.kind === "signal" ? s.direction : s.kind === "gate" ? [s.width, s.locked] : s.signals)),
+    [undefined, true, "backward", [4, true]],
+  );
   assert.deepEqual(
     features.barriers.map((b) => [b.osm, b.kind, b.height, b.heightEstimated, b.material]),
     [
@@ -463,9 +466,11 @@ test("parseOsm reads the painted crossings, traffic signals and gates, and fence
       ["w71", "wall", 1.1, undefined, "concrete"],
     ],
   );
-  assert.deepEqual([features.barriers[3].madeOf, features.barriers[3].colour, features.barriers[0].madeOf], ["cast_iron", "grey", undefined]);
-  assert.deepEqual([features.barriers[3].design, features.barriers[3].layer, features.barriers[0].layer], ["rosette", 1, undefined]);
-  assert.deepEqual([features.barriers[4].parapet, features.barriers[1].parapet], [true, undefined]);
+  const barrierAt = (i: number) => defined(features.barriers[i]);
+  const [wooden, noiseBarrier, railing, parapet] = [barrierAt(0), barrierAt(1), barrierAt(3), barrierAt(4)];
+  assert.deepEqual([railing.madeOf, railing.colour, wooden.madeOf], ["cast_iron", "grey", undefined]);
+  assert.deepEqual([railing.design, railing.layer, wooden.layer], ["rosette", 1, undefined]);
+  assert.deepEqual([parapet.parapet, noiseBarrier.parapet], [true, undefined]);
   assert.deepEqual(
     features.kerbs?.map((k) => [k.osm, k.line.map(([e, n]) => [Math.round(e), Math.round(n)])]),
     [["w69", [[0, 40], [20, 40]]]],
@@ -475,10 +480,9 @@ test("parseOsm reads the painted crossings, traffic signals and gates, and fence
 test("cutIntoTiles cuts kerbs at the tiles' edges, and gives none where the features have none", () => {
   const { features } = parseWorld([{ type: "way", id: 1, tags: { barrier: "kerb", kerb: "raised" }, geometry: [at(50, 10), at(150, 10)] }], origin);
   const keys = [{ x: 0, y: 0 }, { x: 1, y: 0 }];
-  const [west, east] = cutIntoTiles(features, keys, 100);
-  const ends = (tile: typeof west) => tile.kerbs?.map((k) => [k.osm, k.line.map(([e]) => Math.round(e))]);
-  assert.deepEqual([ends(west), ends(east)], [[["w1", [50, 100]]], [["w1", [100, 150]]]]);
-  assert.equal(cutIntoTiles(without(features, "kerbs"), keys, 100)[0].kerbs, undefined);
+  const ends = cutIntoTiles(features, keys, 100).map((tile) => tile.kerbs?.map((k) => [k.osm, k.line.map(([e]) => Math.round(e))]));
+  assert.deepEqual(ends, [[["w1", [50, 100]]], [["w1", [100, 150]]]]);
+  assert.equal(defined(cutIntoTiles(without(features, "kerbs"), keys, 100)[0]).kerbs, undefined);
 });
 
 test("parseOsm runs a closed way's line back to its start", () => {
@@ -506,10 +510,9 @@ test("trees go to the tile of their trunk and lamps to the tile of their foot, s
   const trees = [tree(50, 60), tree(150, 10), { ...tree(20, 30), genus: "tilia" }, { ...tree(20, 80), trunk: 2.54 }];
   const lamps = [{ point: [150, 70] satisfies Point, height: 8 }, { point: [150, 20] satisfies Point, height: 5 }];
   const features = { roads: [], rails: [], buildings: [], areas: [], trees, lamps, crossings: [], signals: [], gates: [], barriers: [], playEquipment: [], bridgeDecks: [] };
-  const [west, east] = cutIntoTiles(features, [{ x: 0, y: 0 }, { x: 1, y: 0 }], 100);
-  assert.deepEqual(west.trees.map((t) => t.point), [[20, 30], [50, 60], [20, 80]]);
-  assert.deepEqual(east.trees.map((t) => t.point), [[150, 10]]);
-  assert.deepEqual([west.lamps, east.lamps.map((l) => l.point)], [[], [[150, 20], [150, 70]]]);
+  const tiles = cutIntoTiles(features, [{ x: 0, y: 0 }, { x: 1, y: 0 }], 100);
+  assert.deepEqual(tiles.map((tile) => tile.trees.map((t) => t.point)), [[[20, 30], [50, 60], [20, 80]], [[150, 10]]]);
+  assert.deepEqual(tiles.map((tile) => tile.lamps.map((l) => l.point)), [[], [[150, 20], [150, 70]]]);
 });
 
 test("meters parses OSM lengths", () => {
@@ -618,7 +621,7 @@ test("a part with roof:shape=many gets its roof from the ridge line in it", () =
     ],
     origin,
   );
-  const [part] = features.buildings;
+  const part = defined(features.buildings[0]);
   assert.equal(part.roofHeight, 4);
   assert.ok(part.roofFaces);
   assert.equal(Math.max(...part.roofFaces.points.filter((_, i) => i % 3 === 2)), 1);
@@ -720,9 +723,9 @@ test("a way through a building opens its walls and is drawn on the ground", () =
   );
   const house = defined(features.buildings.find((b) => b.osm === "w40"));
   const round = (p: number[]) => p.map((v) => Math.round(v * 10) / 10);
-  const openings = defined(house.passages).map((o) => [...round([...o.from, ...o.to]), o.height]);
+  const openings = defined(house.passages).sort((a, b) => a.from[0] - b.from[0] || a.from[1] - b.from[1]);
   assert.deepEqual(
-    openings.sort((a, b) => a[0] - b[0] || a[1] - b[1]),
+    openings.map((o) => [...round([...o.from, ...o.to]), o.height]),
     [
       // the footway is 2.5 m wide (5 +- 1.25, rounded down); the west wall runs north to south
       [0, 6.2, 0, 3.7, 3],
@@ -741,9 +744,9 @@ test("a way through a building opens its walls and is drawn on the ground", () =
     ],
     origin,
   );
-  const gateOpenings = defined(gate.buildings[0].passages).map((o) => round([...o.from, ...o.to]));
+  const gateOpenings = defined(gate.buildings[0]?.passages).map(({ from, to }) => ({ from, to, n: Math.round(from[1]) }));
   assert.deepEqual(
-    gateOpenings.sort((a, b) => a[1] - b[1] || a[0] - b[0]),
+    gateOpenings.sort((a, b) => a.n - b.n || a.from[0] - b.from[0]).map(({ from, to }) => round([...from, ...to])),
     [
       [42.8, 20, 45, 20],
       [45, 20, 47.8, 20],
@@ -830,7 +833,7 @@ test("a tunnel through a building is taken for a passage, a ramp into it or a de
   assert.deepEqual([road("w51"), road("w52"), road("w53")].map(inTunnel), [false, true, true]);
   assert.deepEqual([road("w51").tunnel, road("w51").passage], [true, true]);
   // only the west and east walls open, for w51
-  assert.deepEqual(defined(features.buildings[0].passages).map((o) => Math.round(o.from[0])).sort((a, b) => a - b), [0, 20]);
+  assert.deepEqual(defined(features.buildings[0]?.passages).map((o) => Math.round(o.from[0])).sort((a, b) => a - b), [0, 20]);
 });
 
 test("a tunnel through a building ending at its far wall with no way on opens only the wall it comes in at", () => {
@@ -845,7 +848,7 @@ test("a tunnel through a building ending at its far wall with no way on opens on
   );
   const ramp = defined(features.roads.find((r) => r.osm === "w66"));
   assert.equal(ramp.passage, true);
-  const building = features.buildings[0];
+  const building = defined(features.buildings[0]);
   assert.deepEqual(defined(building.passages).map((o) => Math.round(o.from[1])), [20]);
   const rooms = defined(building.passageRooms);
   const norths = rooms.flatMap((r) => r.sections.flatMap(([a, b]) => [a[1], b[1]]));
@@ -881,9 +884,10 @@ test("an arcade along a building's front is a passage however long, as are cover
       ["w63", false],
     ],
   );
-  const openings = defined(features.buildings[0].passages).map((o) => [o.from, o.to].map(([e, n]) => [Math.round(e), Math.round(n)]));
+  const rounded = ([e, n]: Point): Point => [Math.round(e), Math.round(n)];
+  const openings = defined(features.buildings[0]?.passages).map((o) => ({ from: rounded(o.from), to: rounded(o.to) }));
   assert.deepEqual(
-    openings.sort((a, b) => a[0][0] - b[0][0] || a[0][1] - b[0][1]),
+    openings.sort((a, b) => a.from[0] - b.from[0] || a.from[1] - b.from[1]).map(({ from, to }) => [from, to]),
     [
       [[0, 19], [0, 17]],
       [[80, 9], [80, 11]],
@@ -918,7 +922,7 @@ test("a way through a building gets a room walled off from the building's inside
       walls: [[14, 0, 14, 10], [16, 10, 16, 0]],
     },
   ]);
-  assert.equal(defined(aroundCourtyard.passageRooms)[0].height, 3);
+  assert.equal(aroundCourtyard.passageRooms?.[0]?.height, 3);
 
   // turning left inside and ending there
   const house = building([[0, 0], [20, 0], [20, 10], [0, 10]]);
@@ -997,15 +1001,16 @@ test("a way through a building gets a room walled off from the building's inside
       { line: [[1, 5], [-1, 5]], width: 2.8, height: 3 },
     ],
   );
-  const mouthSides = (walls: Point[][]) => walls.filter(([a, b]) => a[1] === b[1] && Math.max(a[0], b[0]) <= 1 && Math.abs(Math.abs(a[1] - 5) - 1.4) < 0.01);
-  for (const room of [rooms(stub)[0], rooms(stub)[2]]) {
-    assert.equal(mouthSides(room.walls.map((w) => [[w[0], w[1]], [w[2], w[3]]])).length, 2, `walls ${JSON.stringify(room.walls)}`);
+  const toTenth = (v: number) => Math.round(v * 10) / 10;
+  const isMouthSide = ([a, b]: [Point, Point]) => toTenth(a[1]) === toTenth(b[1]) && toTenth(Math.max(a[0], b[0])) <= 1 && Math.abs(Math.abs(toTenth(a[1]) - 5) - 1.4) < 0.01;
+  for (const room of [defined(stub.passageRooms?.[0]), defined(stub.passageRooms?.[2])]) {
+    assert.equal(room.walls.filter(isMouthSide).length, 2, `walls ${JSON.stringify(room.walls)}`);
   }
 
   // a walk beside steps, a rail between them, is one space: their rooms meet halfway
   const beside = building([[0, 0], [20, 0], [20, 10], [0, 10]]);
   openPassages([beside], [{ line: [[-5, 4], [25, 4]], width: 2, height: 3 }, { line: [[-5, 6.4], [10, 6.4]], width: 2, height: 2.5 }]);
-  const [walk, steps] = defined(beside.passageRooms);
+  const [walk, steps] = [defined(beside.passageRooms?.[0]), defined(beside.passageRooms?.[1])];
   assert.deepEqual(steps.sections.map(round), [[0, 7.4, 0, 5.2], [10, 7.4, 10, 5.2]]);
   assert.ok(!walk.walls.some(([a, b]) => a[0] < 10 && b[0] < 10 && Math.abs(a[1] - 5) < 0.3 && Math.abs(b[1] - 5) < 0.3), `walls ${walk.walls.map(round)}`);
   assert.ok(!steps.walls.some(([a, b]) => Math.abs(a[1] - 5.2) < 0.01 && Math.abs(b[1] - 5.2) < 0.01), `walls ${steps.walls.map(round)}`);
@@ -1045,7 +1050,7 @@ test("a way through a building gets a room walled off from the building's inside
   // the corner's two walls go on past each other, so that no slit is left where they meet
   const meeting = cornerWalls.filter(([a, b]) => [a, b].every(([x, y]) => x > 10 && x < 12.5 && y > 5.7 && y < 7.6));
   assert.equal(meeting.length, 2);
-  const [[a, b], [c, d]] = meeting;
+  const [[a, b], [c, d]] = [defined(meeting[0]), defined(meeting[1])];
   const past = [crossing(a, b, c, d, 0), crossing(c, d, a, b, 0)].map((hit) => defined(hit).at);
   assert.ok(past.every((at) => at > 0.05 && at < 0.95), `cross at ${past}`);
 
@@ -1399,9 +1404,9 @@ test("a part that starts above the ground with nothing under it gets its buildin
   );
   const fillers = features.buildings.filter((b) => b.osm === "w30" && b.part);
   assert.equal(fillers.length, 1);
-  const [filler] = fillers;
+  const filler = defined(fillers[0]);
   assert.deepEqual([filler.kind, filler.minHeight, filler.height, filler.colour], ["commercial", 0, 6, "white"]);
-  assert.ok(Math.abs(filler.polygon.outer[0][0] - 5) < 0.01);
+  assert.ok(Math.abs(firstOf(filler.polygon.outer)[0] - 5) < 0.01);
 });
 
 test("a building without parts that starts above the ground with nothing under it comes down with its storeys", () => {

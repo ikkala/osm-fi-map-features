@@ -1,7 +1,8 @@
 import { nearestOnLine, pointInRing, type Point } from "./geometry.ts";
 import { DeckIndex } from "./deckIndex.ts";
 import type { Building, PassageRoom, Road } from "./osm.ts";
-import { NEAR_ROOMS_M } from "./passages.ts";
+import { NEAR_ROOMS_M, quadsOf, type Quad } from "./passages.ts";
+import { itemAt, pairsOf } from "./sequences.ts";
 
 const SIDE_M = 0.5;
 const SLOPED_M = 0.25;
@@ -18,8 +19,7 @@ function lerp(a: Point, b: Point, t: number): Point {
 
 function finer(sections: [Point, Point][]): [Point, Point][] {
   const out = sections.slice(0, 1);
-  for (let i = 1; i < sections.length; i++) {
-    const [a, b] = [sections[i - 1], sections[i]];
+  for (const [a, b] of pairsOf(sections)) {
     const [p, q] = [middleOf(a), middleOf(b)];
     const n = Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / SLOPE_STEP_M);
     for (let k = 1; k < n; k++) {
@@ -129,11 +129,7 @@ function raiseAt(room: PassageRoom, base: number, k: number, ceiling: number): b
   return true;
 }
 
-function quadsOf(room: PassageRoom): Point[][] {
-  return room.sections.slice(1).map(([left, right], i) => [room.sections[i][0], room.sections[i][1], right, left]);
-}
-
-function closeTo(p: Point, quads: Point[][]): boolean {
+function closeTo(p: Point, quads: Quad[]): boolean {
   return quads.some((quad) => pointInRing(p, quad) || nearestOnLine([...quad, quad[0]], p).distance <= NEAR_ROOMS_M);
 }
 
@@ -154,14 +150,15 @@ function sectionsNear(a: PassageRoom, b: PassageRoom): number[] {
 }
 
 function nearestSection(room: PassageRoom, p: Point): number {
-  let best = 0;
+  let nearest = { k: 0, distance: Infinity };
   for (const [k, s] of room.sections.entries()) {
-    const [m, n] = [middleOf(s), middleOf(room.sections[best])];
-    if (Math.hypot(m[0] - p[0], m[1] - p[1]) < Math.hypot(n[0] - p[0], n[1] - p[1])) {
-      best = k;
+    const m = middleOf(s);
+    const distance = Math.hypot(m[0] - p[0], m[1] - p[1]);
+    if (distance < nearest.distance) {
+      nearest = { k, distance };
     }
   }
-  return best;
+  return nearest.k;
 }
 
 function matchNearRooms(buildings: Building[]): boolean {
@@ -176,9 +173,9 @@ function matchNearRooms(buildings: Building[]): boolean {
       let changed = false;
       for (const [i, a] of rooms.entries()) {
         for (const other of rooms.slice(i + 1)) {
-          for (const [x, y] of [[a, other], [other, a]]) {
+          for (const [x, y] of [[a, other], [other, a]] satisfies [PassageRoom, PassageRoom][]) {
             for (const k of sectionsNear(x, y)) {
-              const ceiling = ceilingAt(y, base, nearestSection(y, middleOf(x.sections[k])));
+              const ceiling = ceilingAt(y, base, nearestSection(y, middleOf(itemAt(x.sections, k))));
               changed = raiseAt(x, base, k, ceiling) || changed;
             }
           }
@@ -211,7 +208,7 @@ function matchAtOpenings(buildings: Building[]): boolean {
     }
     for (const o of b.passages ?? []) {
       const at = ends.filter(({ room, k }) => {
-        const [l, r] = room.sections[k];
+        const [l, r] = itemAt(room.sections, k);
         return (near(l, o.from) && near(r, o.to)) || (near(l, o.to) && near(r, o.from));
       });
       if (at.length === 0) {

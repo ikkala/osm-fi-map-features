@@ -43,7 +43,7 @@ test("parseRoofTops reads polygons and multipolygons with their tops, not parts 
     ],
   });
   assert.deepEqual(
-    parsed.map((p) => [p.outer[0].longitude, p.holes.length, p.top]),
+    parsed.map((p) => [p.outer[0]?.longitude, p.holes.length, p.top]),
     [
       [23, 1, 116.4],
       [24, 0, 99],

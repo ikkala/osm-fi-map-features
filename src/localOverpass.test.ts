@@ -6,6 +6,7 @@ import type { OsmData } from "./pbf.ts";
 import { waterwayQuery } from "./waterways.ts";
 import { entranceQuery } from "./entrances.ts";
 import { landmarkQuery, parseLandmarks } from "./landmarks.ts";
+import { firstOf, lastOf } from "./sequences.ts";
 
 type Tags = Record<string, string>;
 
@@ -17,7 +18,7 @@ function osmData(
   const ids = nodes.map(([id]) => id);
   const nodeIndex = ways.flatMap(([, refs]) => refs.map((ref) => ids.indexOf(ref)));
   const start = [0];
-  ways.forEach(([, refs]) => start.push(start[start.length - 1] + refs.length));
+  ways.forEach(([, refs]) => start.push(lastOf(start) + refs.length));
   return {
     timestamp: "2026-12-09T02:12:08Z",
     nodes: {
@@ -132,7 +133,7 @@ test("gives the whole geometry, out of the box too, or the centre", () => {
     ],
     [[20, [{ type: "way", ref: 10, role: "outer" }, { type: "node", ref: 3, role: "label" }, { type: "relation", ref: 99, role: "" }], { natural: "water", type: "multipolygon" }]],
   );
-  const lake = answerLocally(data, unionQuery(BOX, 60, ["relation[natural=water]"])).elements[0];
+  const lake = firstOf(answerLocally(data, unionQuery(BOX, 60, ["relation[natural=water]"])).elements);
   assert.deepEqual(lake.type === "relation" && lake.members, [
     { type: "way", ref: 10, role: "outer", geometry: [{ lat: 61.505, lon: 23.71 }, { lat: 61.6, lon: 23.71 }, { lat: 61.6, lon: 23.8 }, { lat: 61.505, lon: 23.71 }] },
     { type: "node", ref: 3, role: "label", geometry: undefined, lat: 61.6, lon: 23.8 },

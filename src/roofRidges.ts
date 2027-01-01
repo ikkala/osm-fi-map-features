@@ -1,5 +1,6 @@
-import { distanceToRing, distanceToSegment, halfwayAlong, nearestOnSegment, pointInRing, pushTo, ringArea, ringEdges, type Point } from "./geometry.ts";
+import { distancesAlong, distanceToRing, distanceToSegment, halfwayAlong, nearestOnSegment, pointInRing, pushTo, ringArea, ringEdges, type Point } from "./geometry.ts";
 import type { Building } from "./osm.ts";
+import { firstOf, itemAt, lastOf } from "./sequences.ts";
 
 const SNAP_M = 0.5;
 const UPRIGHT_M = 0.1;
@@ -12,6 +13,20 @@ const UPRIGHT_M = 0.1;
 export interface RoofFaces {
   points: number[];
   triangles: number[];
+}
+
+export type RoofCorner = [east: number, north: number, share: number];
+
+export function roofTriangles({ points, triangles }: RoofFaces): [RoofCorner, RoofCorner, RoofCorner][] {
+  const cornerAt = (t: number): RoofCorner => {
+    const k = 3 * itemAt(triangles, t);
+    return [itemAt(points, k), itemAt(points, k + 1), itemAt(points, k + 2)];
+  };
+  const corners: [RoofCorner, RoofCorner, RoofCorner][] = [];
+  for (let t = 0; t < triangles.length; t += 3) {
+    corners.push([cornerAt(t), cornerAt(t + 1), cornerAt(t + 2)]);
+  }
+  return corners;
 }
 
 type Ring = { point: Point; share: number }[];
@@ -39,10 +54,11 @@ function placeRidgeEnd(ring: Ring, p: Point): Ring[number] | undefined {
     return undefined;
   }
   for (const k of [at.edge, (at.edge + 1) % ring.length]) {
-    const v = ring[k].point;
-    if (Math.hypot(v[0] - at.point[0], v[1] - at.point[1]) < 1e-3) {
-      ring[k] = { point: v, share: 1 };
-      return ring[k];
+    const { point } = itemAt(ring, k);
+    if (Math.hypot(point[0] - at.point[0], point[1] - at.point[1]) < 1e-3) {
+      const raised = { point, share: 1 };
+      ring[k] = raised;
+      return raised;
     }
   }
   const vertex = { point: at.point, share: 1 };
@@ -75,12 +91,12 @@ function hipCorner(ring: Ring, end: Point, before: Point): Ring[number] | undefi
 
 function split(ring: Ring, ridge: Point[]): [Slope, Slope] | undefined {
   const copy = [...ring];
-  const last = ridge.length - 1;
+  const [first, last] = [firstOf(ridge), lastOf(ridge)];
   const inside = (p: Point) => !onRing(copy, p) && pointInRing(p, copy.map(({ point }) => point));
-  const startHip = inside(ridge[0]) ? hipCorner(copy, ridge[0], ridge[1]) : undefined;
-  const endHip = inside(ridge[last]) ? hipCorner(copy, ridge[last], ridge[last - 1]) : undefined;
-  const start = startHip ?? placeRidgeEnd(copy, ridge[0]);
-  const end = start && (endHip ?? placeRidgeEnd(copy, ridge[last]));
+  const startHip = inside(first) ? hipCorner(copy, first, itemAt(ridge, 1)) : undefined;
+  const endHip = inside(last) ? hipCorner(copy, last, itemAt(ridge, ridge.length - 2)) : undefined;
+  const start = startHip ?? placeRidgeEnd(copy, first);
+  const end = start && (endHip ?? placeRidgeEnd(copy, last));
   if (!start || !end || start === end) {
     return undefined;
   }
@@ -89,12 +105,12 @@ function split(ring: Ring, ridge: Point[]): [Slope, Slope] | undefined {
   if (i < 0 || j < 0) {
     return undefined;
   }
-  const between: Ring = ridge.slice(startHip ? 0 : 1, endHip ? ridge.length : last).map((point) => ({ point, share: 1 }));
+  const between: Ring = ridge.slice(startHip ? 0 : 1, endHip ? ridge.length : -1).map((point) => ({ point, share: 1 }));
   const along: Ring = [start, ...between, end];
   const walk = (from: number, to: number) => {
     const out: Ring = [];
     for (let k = from; ; k = (k + 1) % copy.length) {
-      out.push(copy[k]);
+      out.push(itemAt(copy, k));
       if (k === to) {
         return out;
       }
@@ -109,13 +125,9 @@ function split(ring: Ring, ridge: Point[]): [Slope, Slope] | undefined {
 }
 
 function lengthShares(chain: Ring): number[] {
-  const out = [0];
-  for (let k = 1; k < chain.length; k++) {
-    const [a, b] = [chain[k - 1].point, chain[k].point];
-    out.push(out[k - 1] + Math.hypot(b[0] - a[0], b[1] - a[1]));
-  }
-  const total = out[out.length - 1] || 1;
-  return out.map((d) => d / total);
+  const along = distancesAlong(chain.map(({ point }) => point));
+  const total = lastOf(along) || 1;
+  return along.map((d) => d / total);
 }
 
 function addSlope(faces: RoofFaces, slope: Slope): void {
@@ -123,16 +135,17 @@ function addSlope(faces: RoofFaces, slope: Slope): void {
   // the top, and the valley runs up from the eaves
   const side = [...slope.side];
   const ridge = [...slope.ridge];
-  while (side.length > 2 && side[side.length - 2].share === 1) {
+  while (side.length > 2 && itemAt(side, side.length - 2).share === 1) {
     side.pop();
-    ridge.push(side[side.length - 1]);
+    ridge.push(lastOf(side));
   }
-  while (side.length > 2 && side[1].share === 1) {
+  while (side.length > 2 && itemAt(side, 1).share === 1) {
     side.shift();
-    ridge.unshift(side[0]);
+    ridge.unshift(firstOf(side));
   }
   const base = faces.points.length / 3;
-  for (const { point, share } of [...side, ...ridge]) {
+  const vertices = [...side, ...ridge];
+  for (const { point, share } of vertices) {
     faces.points.push(point[0], point[1], share);
   }
   const s = lengthShares(side);
@@ -143,7 +156,7 @@ function addSlope(faces: RoofFaces, slope: Slope): void {
   const upright = (a: Point, b: Point, c: Point) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) === turn;
   const inside = (a: Point, b: Point, c: Point) => upright(a, b, c) && pointInRing([(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3], ring);
   const add = (a: number, b: number, c: number) => {
-    const [p, q, t] = [a, b, c].map((k) => [faces.points[3 * (base + k)], faces.points[3 * (base + k) + 1]]);
+    const [p, q, t] = [itemAt(vertices, a).point, itemAt(vertices, b).point, itemAt(vertices, c).point];
     if (Math.abs((q[0] - p[0]) * (t[1] - p[1]) - (q[1] - p[1]) * (t[0] - p[0])) > 1e-9) {
       faces.triangles.push(base + a, base + b, base + c);
     }
@@ -158,16 +171,18 @@ function addSlope(faces: RoofFaces, slope: Slope): void {
   let k = 0;
   while (i < side.length - 1 || k < ridge.length - 1) {
     const ridgeAt = side.length + k;
-    let onSide = k === ridge.length - 1 || (i < side.length - 1 && s[i + 1] <= r[k + 1]);
-    if (i < side.length - 1 && k < ridge.length - 1) {
-      const bySide = inside(side[i].point, side[i + 1].point, ridge[k].point);
-      const byRidge = inside(side[i].point, ridge[k + 1].point, ridge[k].point);
+    const [corner, nextOnSide] = [itemAt(side, i), side[i + 1]];
+    const [top, nextOnRidge] = [itemAt(ridge, k), ridge[k + 1]];
+    let onSide = !nextOnRidge || (nextOnSide !== undefined && itemAt(s, i + 1) <= itemAt(r, k + 1));
+    if (nextOnSide && nextOnRidge) {
+      const bySide = inside(corner.point, nextOnSide.point, top.point);
+      const byRidge = inside(corner.point, nextOnRidge.point, top.point);
       if (onSide && !bySide && byRidge) {
         onSide = false;
       } else if (!onSide && !byRidge && bySide) {
         onSide = true;
       }
-      if (onSide && standing(side[i].point, side[i + 1].point, ridge[k].point)) {
+      if (onSide && standing(corner.point, nextOnSide.point, top.point)) {
         onSide = false;
       }
     }
@@ -211,9 +226,10 @@ export function ridgeRoofs(buildings: Building[], ridges: Point[][]): number {
     for (const ridge of mine) {
       const at = halfwayAlong(ridge);
       const index = rings.findIndex((ring) => pointInRing(at, ring.map(({ point }) => point)));
-      const halves = index >= 0 ? split(rings[index], ridge) : undefined;
+      const cut = rings[index];
+      const halves = cut && split(cut, ridge);
       if (halves) {
-        slopes = [...slopes.filter((slope) => slope.ring !== rings[index]), ...halves];
+        slopes = [...slopes.filter((slope) => slope.ring !== cut), ...halves];
         rings = [...rings.slice(0, index), ...halves.map((slope) => slope.ring), ...rings.slice(index + 1)];
       }
     }

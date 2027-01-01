@@ -42,7 +42,7 @@ test("bicycle parking goes to the tile its point is in, only when the import had
   const empty: MapFeatures = { roads: [], rails: [], buildings: [], areas: [], trees: [], lamps: [], crossings: [], signals: [], gates: [], barriers: [], playEquipment: [], bridgeDecks: [] };
   const keys = [{ x: 0, y: 0 }, { x: 1, y: 0 }];
   const [west, east] = cutIntoTiles({ ...empty, bicycleParkings: parseBicycleParking(elements, ORIGIN) }, keys, 100);
-  assert.deepEqual(defined(west.bicycleParkings).map((p) => p.osm), ["w3", "w4", "n1"]);
-  assert.deepEqual(defined(east.bicycleParkings).map((p) => p.osm), ["n2"]);
-  assert.equal(cutIntoTiles(empty, keys, 100)[0].bicycleParkings, undefined);
+  assert.deepEqual(defined(west?.bicycleParkings).map((p) => p.osm), ["w3", "w4", "n1"]);
+  assert.deepEqual(defined(east?.bicycleParkings).map((p) => p.osm), ["n2"]);
+  assert.equal(defined(cutIntoTiles(empty, keys, 100)[0]).bicycleParkings, undefined);
 });

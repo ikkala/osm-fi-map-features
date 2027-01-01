@@ -4,6 +4,7 @@ import { distanceToSegment, nearestOnSegment, pushTo, type Point } from "./geome
 import { type Building, type Road } from "./osm.ts";
 import { WALKWAYS } from "./ways.ts";
 import { inTunnel } from "./profile.ts";
+import { pairsOf } from "./sequences.ts";
 
 export type Mode = "walking" | "cycling";
 
@@ -158,8 +159,7 @@ function besideSidewalks(road: Road, sidewalks: SegmentGrid): boolean {
   const reach = road.width / 2 + SEPARATE_SIDEWALK_M;
   let samples = 0;
   let beside = 0;
-  for (let i = 0; i + 1 < road.line.length; i++) {
-    const [a, b] = [road.line[i], road.line[i + 1]];
+  for (const [a, b] of pairsOf(road.line)) {
     const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
     const steps = Math.max(1, Math.round(length / 10));
     for (let s = 0; s < steps; s++) {
@@ -217,8 +217,7 @@ class SegmentGrid {
   }
 
   add(road: Road): void {
-    for (let i = 0; i + 1 < road.line.length; i++) {
-      const [a, b] = [road.line[i], road.line[i + 1]];
+    for (const [a, b] of pairsOf(road.line)) {
       const seen = new Set<string>();
       const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
       const steps = Math.max(1, Math.ceil(length / this.#cell));

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { deckAt, setBridgeDecks, type BridgeLine } from "./bridges.ts";
 import type { Point } from "./geometry.ts";
 import type { Rail, Road } from "./osm.ts";
+import { firstOf, itemAt, pairsOf } from "./sequences.ts";
 import { defined } from "./testing.ts";
 import { leastDecks } from "./underbridges.ts";
 import { DECK_THICKNESS_M, GRADE, userOf, type Way } from "./ways.ts";
@@ -40,6 +41,7 @@ test("a short bridge over a hollow wider than it takes its ends' height up the w
   assert.deepEqual(west.line, [[-40, 0], [-6, 0]]);
   assert.deepEqual(drawnToBridge.line, [[40, 0], [13, 0]]);
   const [westRamp, eastRamp] = lines.slice(3);
+  assert.ok(westRamp && eastRamp);
   assert.deepEqual([westRamp.line, westRamp.deck, westRamp.bridge], [[[-6, 0], [0, 0]], [102, 102], false]);
   assert.deepEqual([eastRamp.line, eastRamp.deck], [[[13, 0], [7, 0]], [102, 102]]);
 });
@@ -60,7 +62,7 @@ test("a bridge ending short of its outline's edge takes its end's height from th
     const west: BridgeLine = { bridge: false, line: [[-60, 0], [0, 0]] };
     const bridge: BridgeLine = { bridge: true, line: [[0, 0], [10, 0]] };
     setBridgeDecks([west, bridge], ground, undefined, undefined, { least: () => [], grade: () => 0, inOutline: ([e]) => outlineEdge !== undefined && e > outlineEdge });
-    return { height: defined(bridge.deck)[0], roadFrom: west.line[1][0] };
+    return { height: defined(bridge.deck)[0], roadFrom: defined(west.line[1])[0] };
   };
   assert.deepEqual(deckEndHeight(-9), { height: 100, roadFrom: -10 });
   assert.deepEqual(deckEndHeight(-60), deckEndHeight(undefined));
@@ -201,11 +203,8 @@ test("a way above the ground that steps come up to, ending where no way goes on,
 });
 
 test("steps up to a way above the ground do not lift it where a way on the ground meets them, nor by less than half a metre", () => {
-  const onGround = (): BridgeLine[] => [
-    { bridge: false, layer: 1, line: [[0, 0], [10, 0]] },
-    { bridge: false, line: [[0, -5], [0, 0]], stepCount: 16, incline: "up" },
-  ];
-  const [met, upMet] = onGround();
+  const met: BridgeLine = { bridge: false, layer: 1, line: [[0, 0], [10, 0]] };
+  const upMet: BridgeLine = { bridge: false, line: [[0, -5], [0, 0]], stepCount: 16, incline: "up" };
   const path: BridgeLine = { bridge: false, line: [[0, 0], [-10, 0]] };
   setBridgeDecks([met, upMet, path], () => 100);
   assert.equal(met.deck, undefined);
@@ -315,7 +314,8 @@ test("a deck rises over a way under it to the room OSM tells, easing back at its
   assert.equal(ramps.length, 2);
   const eastRamp = defined(ramps.find((l) => l.line.some(([e]) => e > 60)));
   assert.deepEqual(eastRamp.line, [[60, 0], [112, 0]]);
-  assert.ok(Math.abs(defined(eastRamp.deck)[0] - 105.2) < 1e-9 && Math.abs(defined(eastRamp.deck)[1] - 100) < 1e-9);
+  const [atBridge, atGround] = defined(eastRamp.deck);
+  assert.ok(Math.abs(defined(atBridge) - 105.2) < 1e-9 && Math.abs(defined(atGround) - 100) < 1e-9);
   const westRamp = defined(ramps.find((l) => l.line.some(([e]) => e < 0)));
   assert.ok(Math.abs(Math.min(...westRamp.line.map(([e]) => e)) + 12) < 1e-9);
 });
@@ -391,20 +391,22 @@ test("tracks on one bridge outline rise together: the lowest cap of their landin
   const [north, south] = [track(0), track(4)];
   const street: BridgeLine = { bridge: false, line: [[-5, -20], [-5, 0]] };
   const bridges = [north.bridge, south.bridge];
-  const least = (l: BridgeLine) => (bridges.includes(l) ? [48, 49, 50, 51, 52].map((e) => ({ p: [e, l.line[0][1]] satisfies Point, h: 106 })) : []);
+  const northingOf = (l: BridgeLine) => firstOf(l.line)[1];
+  const least = (l: BridgeLine) => (bridges.includes(l) ? [48, 49, 50, 51, 52].map((e) => ({ p: [e, northingOf(l)] satisfies Point, h: 106 })) : []);
   const crosses = (l: BridgeLine, [e, n]: Point) => l === north.west && e === -5 && n === 0;
   const lines = [...Object.values(north), ...Object.values(south), street];
   setBridgeDecks(lines, flat, undefined, undefined, { least, grade: () => 0.1, crosses, outline: (l) => (bridges.includes(l) ? "w9" : undefined) });
   for (const e of [0, 20, 48, 50, 60]) {
-    const [a, b] = bridges.map((l) => deckAt(l.line, defined(l.deck), [e, l.line[0][1]]));
+    const heightAt = (l: BridgeLine) => deckAt(l.line, defined(l.deck), [e, northingOf(l)]);
+    const [a, b] = [heightAt(north.bridge), heightAt(south.bridge)];
     assert.ok(Math.abs(a - b) < 1e-9, `${e}: ${a} and ${b}`);
   }
   assert.ok(Math.abs(deckAt(south.bridge.line, defined(south.bridge.deck), [0, 4]) - 100.5) < 1e-9);
   for (const l of lines.filter((l) => !l.bridge && l.deck)) {
     const deck = defined(l.deck);
-    for (let i = 1; i < l.line.length; i++) {
-      const run = Math.hypot(l.line[i][0] - l.line[i - 1][0], l.line[i][1] - l.line[i - 1][1]);
-      assert.ok(Math.abs(deck[i] - deck[i - 1]) <= 0.1 * run + 1e-9);
+    for (const [i, [p, q]] of pairsOf(l.line).entries()) {
+      const run = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      assert.ok(Math.abs(itemAt(deck, i + 1) - itemAt(deck, i)) <= 0.1 * run + 1e-9);
     }
   }
 });
@@ -415,7 +417,7 @@ test("a deck rising for the room gets a point once where both its crests and the
   const east: BridgeLine = { bridge: false, line: [[60, 0], [160, 0]] };
   const least = (l: BridgeLine) => (l === bridge ? [48, 49, 50, 51, 52].map((e) => ({ p: [e, 0] satisfies Point, h: 105 })) : []);
   setBridgeDecks([west, bridge, east], () => 100, undefined, undefined, { least, grade: () => 0.1 });
-  assert.ok(bridge.line.every((p, i) => i === 0 || Math.hypot(p[0] - bridge.line[i - 1][0], p[1] - bridge.line[i - 1][1]) > 1e-6));
+  assert.ok(pairsOf(bridge.line).every(([p, q]) => Math.hypot(q[0] - p[0], q[1] - p[1]) > 1e-6));
 });
 
 test("bridge lines meeting end to end where a way on the ground leads on land there: two decks, not one over it", () => {
@@ -425,7 +427,7 @@ test("bridge lines meeting end to end where a way on the ground leads on land th
   const path: BridgeLine = { bridge: false, line: [[20, 0], [20, -30]] };
   const lines = [{ bridge: false, line: [[-20, 0], [0, 0]] satisfies Point[] }, a, b, { bridge: false, line: [[40, 0], [60, 0]] satisfies Point[] }, path];
   setBridgeDecks(lines, valley);
-  assert.ok(Math.abs(defined(a.deck)[2] - 100) < 1e-9 && Math.abs(defined(b.deck)[0] - 100) < 1e-9);
+  assert.ok(Math.abs(defined(a.deck?.[2]) - 100) < 1e-9 && Math.abs(defined(b.deck?.[0]) - 100) < 1e-9);
   assert.equal(path.deck, undefined);
 });
 

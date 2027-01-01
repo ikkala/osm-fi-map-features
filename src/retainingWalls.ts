@@ -1,5 +1,6 @@
 import { distancesAlong, pointKey, pushTo, type Point } from "./geometry.ts";
 import type { Barrier } from "./osm.ts";
+import { firstOf, itemAt, lastOf, pairsOf } from "./sequences.ts";
 
 export const STRETCH_M = 1;
 export const BUILDING_WALL_REACH_M = 8;
@@ -50,16 +51,19 @@ export function groundSteps(barriers: readonly Barrier[], heightAt: (e: number, 
   const walls = barriers.filter((b) => b.kind === "retaining_wall" && b.line.length >= 2);
   const ends = new Map<string, number>();
   for (const wall of walls) {
-    for (const p of [wall.line[0], wall.line[wall.line.length - 1]]) {
+    for (const p of [firstOf(wall.line), lastOf(wall.line)]) {
       ends.set(pointKey(p), (ends.get(pointKey(p)) ?? 0) + 1);
     }
   }
   const free = (p: Point) => (ends.get(pointKey(p)) ?? 0) < 2;
   const joined = walls.map((_, i) => i);
-  const root = (i: number): number => (joined[i] === i ? i : (joined[i] = root(joined[i])));
+  const root = (i: number): number => {
+    const next = itemAt(joined, i);
+    return next === i ? i : (joined[i] = root(next));
+  };
   const endOf = new Map<string, number>();
   for (const [i, wall] of walls.entries()) {
-    for (const p of [wall.line[0], wall.line[wall.line.length - 1]]) {
+    for (const p of [firstOf(wall.line), lastOf(wall.line)]) {
       const other = endOf.get(pointKey(p));
       if (other === undefined) {
         endOf.set(pointKey(p), i);
@@ -73,13 +77,21 @@ export function groundSteps(barriers: readonly Barrier[], heightAt: (e: number, 
   for (const [w, wall] of walls.entries()) {
     const line = wall.line;
     const lengths = distancesAlong(line);
-    const total = lengths[lengths.length - 1];
-    const [freeStart, freeEnd] = [free(line[0]), free(line[line.length - 1])];
+    const total = lastOf(lengths);
+    const [freeStart, freeEnd] = [free(firstOf(line)), free(lastOf(line))];
     const share = (d: number) => Math.min(1, freeStart ? d / EASE_M : 1, freeEnd ? (total - d) / EASE_M : 1);
-    const stretches: { a: Point; b: Point; left: number[]; right: number[]; shareA: number; shareB: number; segment: number }[] = [];
-    for (let i = 1; i < line.length; i++) {
-      const [a, b] = [line[i - 1], line[i]];
-      const length = lengths[i] - lengths[i - 1];
+    const stretches: { a: Point; b: Point; left: number[]; right: number[]; shareA: number; shareB: number; leg: number }[] = [];
+    // each leg between sharp turns has its own low side: a wall may be drawn round its body, its faces one way and back
+    let leg = 0;
+    for (const [i, [a, b]] of pairsOf(line).entries()) {
+      const before = line[i - 1];
+      if (before) {
+        const [u, v] = [Math.atan2(a[1] - before[1], a[0] - before[0]), Math.atan2(b[1] - a[1], b[0] - a[0])];
+        const turn = Math.abs(Math.atan2(Math.sin(v - u), Math.cos(v - u)));
+        leg += turn > LEG_TURN_RAD ? 1 : 0;
+      }
+      const start = itemAt(lengths, i);
+      const length = itemAt(lengths, i + 1) - start;
       if (length === 0) {
         continue;
       }
@@ -101,50 +113,43 @@ export function groundSteps(barriers: readonly Barrier[], heightAt: (e: number, 
           }
           return heights;
         };
-        stretches.push({ a: p0, b: p1, left: out(1), right: out(-1), shareA: share(lengths[i - 1] + length * t0), shareB: share(lengths[i - 1] + length * t1), segment: i });
+        stretches.push({ a: p0, b: p1, left: out(1), right: out(-1), shareA: share(start + length * t0), shareB: share(start + length * t1), leg });
       }
     }
-    // each leg between sharp turns has its own low side: a wall may be drawn round its body, its faces one way and back
-    const near = (heights: number[]) => heights[Math.min(heights.length - 1, LOW_SIDE_LOOK_M)];
-    const legOf = [0, 0];
-    for (let i = 2; i < line.length; i++) {
-      const [a, b, c] = [line[i - 2], line[i - 1], line[i]];
-      const [u, v] = [Math.atan2(b[1] - a[1], b[0] - a[0]), Math.atan2(c[1] - b[1], c[0] - b[0])];
-      const turn = Math.abs(Math.atan2(Math.sin(v - u), Math.cos(v - u)));
-      legOf.push(legOf[i - 1] + (turn > LEG_TURN_RAD ? 1 : 0));
-    }
+    const near = (heights: number[]) => itemAt(heights, Math.min(heights.length - 1, LOW_SIDE_LOOK_M));
     const leans = new Map<number, number>();
     for (const s of stretches) {
       if (s.left.length > 0 && s.right.length > 0) {
-        leans.set(legOf[s.segment], (leans.get(legOf[s.segment]) ?? 0) + near(s.left) - near(s.right));
+        leans.set(s.leg, (leans.get(s.leg) ?? 0) + near(s.left) - near(s.right));
       }
     }
     const wallSteps: { step: GroundStep; up: number[] }[] = [];
     for (const s of stretches) {
-      const low = (leans.get(legOf[s.segment]) ?? 0) < 0 ? 1 : -1;
+      const low = (leans.get(s.leg) ?? 0) < 0 ? 1 : -1;
       const [down, up] = low === 1 ? [s.left, s.right] : [s.right, s.left];
       const footOut = slopeEnd(down, -1, LEAD_M);
-      const holds = footOut === undefined || wall.heightEstimated ? undefined : down[footOut] + wall.height;
+      const holds = footOut === undefined || wall.heightEstimated ? undefined : itemAt(down, footOut) + wall.height;
       const slopeIn = slopeEnd(up, 1);
       const over = holds === undefined ? -1 : up.findIndex((h) => h >= holds);
       const topIn = slopeIn !== undefined && over >= 0 ? Math.min(slopeIn, over) : slopeIn;
-      const stepped = footOut !== undefined && topIn !== undefined && up[topIn] - down[footOut] >= MIN_STEP_M;
+      const stepped = footOut !== undefined && topIn !== undefined && itemAt(up, topIn) - itemAt(down, footOut) >= MIN_STEP_M;
       // a stretch with no step is kept too, or the ground beside it would be taken for a stepped one's
       const step: GroundStep = {
         wall: wall.osm,
         a: s.a,
         b: s.b,
         low,
-        ...(stepped ? { foot: down[footOut], footOut, top: Math.min(up[topIn], holds ?? Infinity), topIn } : NO_STEP),
+        ...(stepped ? { foot: itemAt(down, footOut), footOut, top: Math.min(itemAt(up, topIn), holds ?? Infinity), topIn } : NO_STEP),
         ...(holds === undefined ? {} : { holds }),
         shareA: s.shareA,
         shareB: s.shareB,
       };
       wallSteps.push({ step, up });
     }
-    const lone = wallSteps.filter(
-      ({ step }, i) => step.footOut >= LONE_FOOT_M && i > 0 && i + 1 < wallSteps.length && !isStepped(wallSteps[i - 1].step) && !isStepped(wallSteps[i + 1].step),
-    );
+    const lone = wallSteps.filter(({ step }, i) => {
+      const [before, after] = [wallSteps[i - 1], wallSteps[i + 1]];
+      return step.footOut >= LONE_FOOT_M && before && after && !isStepped(before.step) && !isStepped(after.step);
+    });
     for (const { step } of lone) {
       Object.assign(step, NO_STEP);
     }
@@ -190,9 +195,10 @@ function leaveGroundRisingBehind(line: { step: GroundStep; up: number[] }[]): vo
     if (cut === undefined) {
       continue;
     }
-    if (up[cut] - step.foot >= MIN_STEP_M) {
+    const top = itemAt(up, cut);
+    if (top - step.foot >= MIN_STEP_M) {
       step.topIn = cut;
-      step.top = up[cut];
+      step.top = top;
     } else {
       Object.assign(step, NO_STEP);
     }
@@ -204,12 +210,13 @@ function leaveGroundRisingBehind(line: { step: GroundStep; up: number[] }[]): vo
  * not: a bank going on past the wall, not the wall smoothed
  */
 export function slopeEnd(heights: number[], sign: 1 | -1, leadM = 0): number | undefined {
+  const isFlat = pairsOf(heights).map(([h, next]) => (next - h) * sign < FLAT_M);
   let start = 0;
-  while (start < leadM && start + 1 < heights.length && (heights[start + 1] - heights[start]) * sign < FLAT_M) {
+  while (start < leadM && isFlat[start]) {
     start++;
   }
-  for (let d = start < leadM ? start : 0; d + 2 < heights.length; d++) {
-    if ((heights[d + 1] - heights[d]) * sign < FLAT_M && (heights[d + 2] - heights[d + 1]) * sign < FLAT_M) {
+  for (let d = start < leadM ? start : 0; d + 1 < isFlat.length; d++) {
+    if (isFlat[d] && isFlat[d + 1]) {
       return d;
     }
   }

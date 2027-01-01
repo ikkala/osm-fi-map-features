@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LocalProjection } from "./projection.ts";
 import { roundProfile, drawTaggedRounds, SLOPES_PER_SIDE } from "./roundRoofs.ts";
+import { firstOf, itemAt, lastOf, pairsOf } from "./sequences.ts";
 import { defined, parseWorld } from "./testing.ts";
 
 test("a round roof's profile follows a circle's arc from the ridge down to the eaves", () => {
@@ -15,8 +16,8 @@ test("a round roof's profile follows a circle's arc from the ridge down to the e
     const x = d * run;
     assert.ok(Math.abs(share * rise - (Math.sqrt(radius * radius - x * x) - (radius - rise))) < 1e-9, String([d, share]));
   }
-  const steps = profile.slice(1).map(([d], i) => d - profile[i][0]);
-  assert.ok(steps[SLOPES_PER_SIDE - 1] < steps[0], JSON.stringify(steps));
+  const steps = pairsOf(profile).map(([[d], [next]]) => next - d);
+  assert.ok(lastOf(steps) < firstOf(steps), JSON.stringify(steps));
 });
 
 test("a roof OSM tags round is gabled until its height is known, then drawn by its faces, the gables' tops an arc", () => {
@@ -35,13 +36,14 @@ test("a roof OSM tags round is gabled until its height is known, then drawn by i
   assert.equal(drawTaggedRounds(features.buildings), 1);
   assert.ok(b.roofFaces && b.roofShape === undefined && b.roofHeight === 3, JSON.stringify(b));
   const westGable = new Map<number, number>();
-  for (let i = 0; i < b.roofFaces.points.length; i += 3) {
-    if (Math.abs(b.roofFaces.points[i]) < 0.05) {
-      westGable.set(Math.round(b.roofFaces.points[i + 1] * 100) / 100, b.roofFaces.points[i + 2]);
+  const { points } = b.roofFaces;
+  for (let i = 0; i < points.length; i += 3) {
+    if (Math.abs(itemAt(points, i)) < 0.05) {
+      westGable.set(Math.round(itemAt(points, i + 1) * 100) / 100, itemAt(points, i + 2));
     }
   }
-  const tops = [...westGable.entries()].sort(([n1], [n2]) => n1 - n2);
+  const tops = [...westGable].sort(([n1], [n2]) => n1 - n2).map(([, top]) => top);
   assert.equal(tops.length, 2 * SLOPES_PER_SIDE + 1);
-  assert.deepEqual([tops[0][1], tops[SLOPES_PER_SIDE][1], tops[2 * SLOPES_PER_SIDE][1]], [0, 1, 0]);
-  assert.ok(tops[1][1] > 1 / SLOPES_PER_SIDE, JSON.stringify(tops));
+  assert.deepEqual([tops[0], tops[SLOPES_PER_SIDE], tops[2 * SLOPES_PER_SIDE]], [0, 1, 0]);
+  assert.ok(itemAt(tops, 1) > 1 / SLOPES_PER_SIDE, JSON.stringify(tops));
 });

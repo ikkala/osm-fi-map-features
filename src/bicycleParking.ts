@@ -1,6 +1,7 @@
 import { ringArea, ringCentroid, type Point, type Ring } from "./geometry.ts";
 import { shapeOf, unionQuery, type GeoBox, type OverpassResponse } from "./osm.ts";
 import { latLonMeters, type GeoPoint } from "./projection.ts";
+import { firstOf, lastOf } from "./sequences.ts";
 
 export interface BicycleParking {
   /** OSM element, e.g. "n123" */
@@ -58,7 +59,7 @@ export function parseBicycleParking(elements: OverpassResponse["elements"], orig
       result.push({ osm: shape.osm, point: ringCentroid(outline), outline, ...details });
     } else if (shape) {
       // a row of stands drawn as a line
-      const [a, b] = [shape.points[0], shape.points[shape.points.length - 1]];
+      const [a, b] = [firstOf(shape.points), lastOf(shape.points)];
       result.push({ osm: shape.osm, point: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], ...details });
     }
   }

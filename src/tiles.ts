@@ -344,7 +344,13 @@ export function latticeProjection(
       lattice.push(toTm(x0 + col * step, y0 + row * step));
     }
   }
-  const at = (col: number, row: number) => lattice[row * (cells + 1) + col];
+  const at = (col: number, row: number) => {
+    const point = lattice[row * (cells + 1) + col];
+    if (!point) {
+      throw new RangeError(`no column ${col} on row ${row} of the lattice`);
+    }
+    return point;
+  };
   return (e, n) => {
     const u = (e - x0) / step;
     const v = (n - y0) / step;

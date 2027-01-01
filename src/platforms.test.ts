@@ -35,8 +35,7 @@ test("railway platforms are areas of their own, a multipolygon's holes kept", ()
   };
   const { features } = parseWorld(response.elements, origin);
   const platforms = features.areas.filter((a) => a.kind === "platform");
-  assert.deepEqual(platforms.map((a) => a.osm), ["w1", "r2"]);
-  assert.equal(platforms[1].polygon.holes.length, 1);
+  assert.deepEqual(platforms.map((a) => [a.osm, a.polygon.holes.length]), [["w1", 0], ["r2", 1]]);
   assert.deepEqual(features.rails, []);
 });
 

@@ -5,6 +5,7 @@ import { grownRect, indexOwnBoxes, pointInPolygon, pointKey, type Point, type Re
 import type { HeightAt } from "./ground.ts";
 import { bounds, type BridgeOutline } from "./osm.ts";
 import { inTunnel, isBridge } from "./profile.ts";
+import { firstOf, itemAt, lastOf, pairsOf } from "./sequences.ts";
 import { COVER_M, roomHeight } from "./tunnels.ts";
 import { DECK_EDGE_M, isRoad, ROOF_THICKNESS_M, ROOM_SIDE_M, widthOf, type Way } from "./ways.ts";
 
@@ -33,7 +34,7 @@ export function bareUnderBridges(ways: readonly Way[], outlines: readonly Bridge
   const bridges = ways.filter((way) => isBridge(way) && !(isRoad(way) && way.boardwalk) && way.line.length >= 2);
   const ends = new Map<string, number>();
   for (const way of bridges) {
-    for (const p of [way.line[0], way.line[way.line.length - 1]]) {
+    for (const p of [firstOf(way.line), lastOf(way.line)]) {
       ends.set(pointKey(p), (ends.get(pointKey(p)) ?? 0) + 1);
     }
   }
@@ -41,8 +42,7 @@ export function bareUnderBridges(ways: readonly Way[], outlines: readonly Bridge
   for (const way of bridges) {
     const halfWidth = widthOf(way) / 2 + DECK_EDGE_M + GAP_EDGE_M;
     const last = way.line.length - 2;
-    way.line.slice(1).forEach((b, i) => {
-      const a = way.line[i];
+    pairsOf(way.line).forEach(([a, b], i) => {
       const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
       const gapFrom = i === 0 && spanEnd(a) ? GAP_EDGE_M : 0;
       const gapTo = i === last && spanEnd(b) ? length - GAP_EDGE_M : length;
@@ -55,8 +55,7 @@ export function bareUnderBridges(ways: readonly Way[], outlines: readonly Bridge
     return below;
   }
   const segments = (way: Way, halfWidth: number): Span[] =>
-    way.line.slice(1).flatMap((b, i) => {
-      const a = way.line[i];
+    pairsOf(way.line).flatMap(([a, b]) => {
       const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
       return length > 1e-6 ? [{ a, ue: (b[0] - a[0]) / length, un: (b[1] - a[1]) / length, length, halfWidth, startsAtJoint: false, gapFrom: 0, gapTo: length }] : [];
     });
@@ -89,9 +88,10 @@ export function bareUnderBridges(ways: readonly Way[], outlines: readonly Bridge
     return (t >= span.gapFrom && t <= span.gapTo && Math.abs(off) <= span.halfWidth) || (span.startsAtJoint && Math.hypot(p[0] - span.a[0], p[1] - span.a[1]) <= span.halfWidth);
   };
   const under = (p: Point) =>
-    near({ minX: p[0], minY: p[1], maxX: p[0], maxY: p[1] }).some((i) =>
-      i < spans.length ? inSpan(spans[i], p) : pointInPolygon(p, decks[i - spans.length].polygon),
-    );
+    near({ minX: p[0], minY: p[1], maxX: p[0], maxY: p[1] }).some((i) => {
+      const span = spans[i];
+      return span ? inSpan(span, p) : pointInPolygon(p, itemAt(decks, i - spans.length).polygon);
+    });
   return (e, n) => {
     const h = below(e, n);
     const p: Point = [e, n];
@@ -103,12 +103,16 @@ export function bareUnderBridges(ways: readonly Way[], outlines: readonly Bridge
     let inside = false;
     const candidates = new Set<Span>();
     for (const i of near({ minX: e, minY: n, maxX: e, maxY: n })) {
-      if (i < spans.length) {
-        candidates.add(spans[i]);
-        inside ||= inSpan(spans[i], p);
-      } else if (pointInPolygon(p, decks[i - spans.length].polygon)) {
+      const own = spans[i];
+      if (own) {
+        candidates.add(own);
+        inside ||= inSpan(own, p);
+        continue;
+      }
+      const deck = itemAt(decks, i - spans.length);
+      if (pointInPolygon(p, deck.polygon)) {
         inside = true;
-        decks[i - spans.length].spans.forEach((span) => candidates.add(span));
+        deck.spans.forEach((span) => candidates.add(span));
       }
     }
     for (const span of candidates) {
@@ -122,12 +126,15 @@ export function bareUnderBridges(ways: readonly Way[], outlines: readonly Bridge
     if (!inside || !nearest) {
       return h;
     }
-    const tunnelTop = Math.max(-Infinity, ...nearTunnels({ minX: e, minY: n, maxX: e, maxY: n }).flatMap((i) => (within(tunnels[i].span, p) ? [tunnels[i].top] : [])));
+    const tunnelTop = Math.max(-Infinity, ...nearTunnels({ minX: e, minY: n, maxX: e, maxY: n }).flatMap((i) => {
+      const { span, top } = itemAt(tunnels, i);
+      return within(span, p) ? [top] : [];
+    }));
     const bare = (height: number) => Math.min(h, Math.max(height, tunnelTop));
     let along: Span | undefined;
     let off = Infinity;
     for (const i of nearPassing({ minX: e, minY: n, maxX: e, maxY: n })) {
-      const span = passing[i];
+      const span = itemAt(passing, i);
       const at = across(span, p);
       const crossing = Math.abs(span.ue * nearest.ue + span.un * nearest.un) < Math.cos(MIN_CROSSING_RAD);
       if (crossing && at.t >= 0 && at.t <= span.length && Math.abs(at.off) <= span.halfWidth && Math.abs(at.off) < off) {
@@ -159,7 +166,10 @@ function tunnelTops(ways: readonly Way[], below: HeightAt): Map<Way, number> {
   const tunnels = ways.filter((w) => inTunnel(w) && !isBridge(w) && w.line.length >= 2);
   const open = new Set(ways.filter((w) => !inTunnel(w)).flatMap((w) => w.line.map(pointKey)));
   const parent = tunnels.map((_, i) => i);
-  const root = (i: number): number => (parent[i] === i ? i : (parent[i] = root(parent[i])));
+  const root = (i: number): number => {
+    const up = itemAt(parent, i);
+    return up === i ? i : (parent[i] = root(up));
+  };
   const byPoint = new Map<string, number>();
   tunnels.forEach((way, i) => {
     for (const k of way.line.map(pointKey)) {

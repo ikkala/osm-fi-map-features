@@ -5,6 +5,7 @@ import { GUESS_MIN_FILL, roofDegrees, type Building, type RoofShape } from "./os
 import { ridgeRoofs } from "./roofRidges.ts";
 import { lowestTopOverBaseM } from "./roofTops.ts";
 import { roofShareOf, wingRidges } from "./roofWings.ts";
+import { firstOf, itemAt } from "./sequences.ts";
 
 export interface LaserRoofShape {
   /** Missing: a flat roof */
@@ -65,7 +66,7 @@ function trimmedFit<F extends object>(points: RoofPoint[], fit: (kept: RoofPoint
     found = f;
     const misses = points.map((p) => miss(f, p));
     const limit = Math.max(TRIM_TIMES * median(misses), TRIM_FLOOR_M);
-    const next = points.filter((_, i) => misses[i] <= limit);
+    const next = points.filter((_, i) => itemAt(misses, i) <= limit);
     if (next.length < MIN_SHAPE_POINTS / 2 || next.length === kept.length) {
       break;
     }
@@ -189,7 +190,7 @@ export function chooseRoofShape(fits: readonly RoofFit[], gambrel?: GambrelFit, 
     return flat.miss <= MAX_FLAT_MISS_M ? { angle: 0, rise: 0, top: flat.top } : undefined;
   }
   const best = Math.min(...pitched.map((f) => f.miss));
-  const { shape, angle, rise, top, wings } = pitched.find((f) => f.miss <= best * SIMPLER_SHAPE_MISS_RATIO) ?? pitched[0];
+  const { shape, angle, rise, top, wings } = pitched.find((f) => f.miss <= best * SIMPLER_SHAPE_MISS_RATIO) ?? firstOf(pitched);
   return { ...(shape && { shape }), angle, rise, top, ...(wings !== undefined && { wings }) };
 }
 

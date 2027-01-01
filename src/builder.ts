@@ -8,6 +8,7 @@ import { inGeoBox, LocalProjection, type GeoPoint } from "./projection.ts";
 import { cutGroundSteps, Ground, latticed, stepLines } from "./ground.ts";
 import { loadLp } from "./lp.ts";
 import { ROOF_TOP_SOURCES, type RoofTopSource } from "./roofTops.ts";
+import { firstOf, itemAt } from "./sequences.ts";
 import { cutIntoTiles, tileHeights, tileName, tilePieces, tilesCoveringAny, tilesRect, type Tile, type TileKey } from "./tiles.ts";
 import { overlaps, TREE_REGISTERS, type TreeRegisterSource } from "./treeRegister.ts";
 import { applyOsmEdits, type OsmEdit } from "./edits.ts";
@@ -193,9 +194,10 @@ export class MapBuilder {
       elevationCached &&= cached;
     }
     const cells = grids.reduce((sum, grid) => sum + grid.cols * grid.rows, 0);
+    const first = firstOf(grids);
     this.#logger.log(
-      (grids.length === 1 ? `elevation model ${grids[0].cols} x ${grids[0].rows} cells` : `elevation model in ${grids.length} pieces, ${cells} cells`) +
-        ` of ${grids[0].cellSize} m (${elevationCached ? "cached" : "fetched"})`,
+      (grids.length === 1 ? `elevation model ${first.cols} x ${first.rows} cells` : `elevation model in ${grids.length} pieces, ${cells} cells`) +
+        ` of ${first.cellSize} m (${elevationCached ? "cached" : "fetched"})`,
     );
     const elevation = elevationAt(grids);
     const toTm = latticed((e, n) => toTm35fin(this.#projection.toGeo([e, n])), this.#options.tileSizeM, TM_LATTICE_M);
@@ -287,15 +289,17 @@ export class MapBuilder {
       const askInTurn = async () => {
         while (!failed && next < asked.length) {
           const index = next++;
+          let piece: { cached: boolean } & T;
           try {
-            fetched[index] = await fetchPiece(asked[index].box);
+            piece = await fetchPiece(itemAt(asked, index).box);
+            fetched[index] = piece;
           } catch (err) {
             // the other asker stops too, rather than fetching on while the caller goes on
             failed = true;
             throw err;
           }
           if (!failed) {
-            tellFetched(what, index, asked.length, fetched[index].cached);
+            tellFetched(what, index, asked.length, piece.cached);
             told++;
           }
         }
@@ -415,8 +419,9 @@ export class MapBuilder {
  * taken as many times as in the piece that has it most often. In the order of their JSON, not to hang on the pieces'
  */
 function uniques<T>(pieces: T[][]): T[] {
-  if (pieces.length === 1) {
-    return pieces[0];
+  const [only, ...others] = pieces;
+  if (only && others.length === 0) {
+    return only;
   }
   const most = new Map<string, T[]>();
   for (const piece of pieces) {

@@ -3,6 +3,7 @@
 // floor clears it all along, and rises with a tramway that rises along it, as in a street on a hill.
 import { distanceToRing, orientedBox, pointInPolygon, rectsMeet, ringCentroid, type Point, type Polygon } from "./geometry.ts";
 import { bounds, type Area, type Rail } from "./osm.ts";
+import { itemAt, pairsOf } from "./sequences.ts";
 import { TRAMWAYS } from "./ways.ts";
 
 const SAMPLE_M = 2;
@@ -78,14 +79,14 @@ function bedsBeside(area: Area, trams: Rail[], keep: (h: number) => boolean): { 
     if (!bed || !rectsMeet(near, box, TRAM_NEAR_M)) {
       continue;
     }
-    for (let i = 1; i < tram.line.length; i++) {
-      const [a, b] = [tram.line[i - 1], tram.line[i]];
+    for (const [i, [a, b]] of pairsOf(tram.line).entries()) {
+      const [bedA, bedB] = [itemAt(bed, i), itemAt(bed, i + 1)];
       const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / SAMPLE_M));
       for (let k = 0; k <= steps; k++) {
         const t = k / steps;
         const p: Point = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
         if (distanceToRing(p, area.polygon.outer) <= TRAM_NEAR_M || pointInPolygon(p, area.polygon)) {
-          const h = bed[i - 1] + (bed[i] - bed[i - 1]) * t;
+          const h = bedA + (bedB - bedA) * t;
           if (keep(h)) {
             beds.push({ p, h });
           }
@@ -101,15 +102,15 @@ function rising(area: Area, beds: { p: Point; h: number }[]): { ends: [Point, Po
   const { angle, length } = orientedBox(area.polygon.outer);
   const [dx, dy] = [Math.cos(angle), Math.sin(angle)];
   const [ce, cn] = ringCentroid(area.polygon.outer);
-  const along = beds.map(({ p }) => (p[0] - ce) * dx + (p[1] - cn) * dy);
-  const meanS = along.reduce((sum, s) => sum + s, 0) / beds.length;
-  const meanH = beds.reduce((sum, { h }) => sum + h, 0) / beds.length;
+  const places = beds.map(({ p, h }) => ({ s: (p[0] - ce) * dx + (p[1] - cn) * dy, h }));
+  const meanS = places.reduce((sum, { s }) => sum + s, 0) / places.length;
+  const meanH = places.reduce((sum, { h }) => sum + h, 0) / places.length;
   let spread = 0;
   let together = 0;
-  beds.forEach(({ h }, i) => {
-    spread += (along[i] - meanS) ** 2;
-    together += (along[i] - meanS) * (h - meanH);
-  });
+  for (const { s, h } of places) {
+    spread += (s - meanS) ** 2;
+    together += (s - meanS) * (h - meanH);
+  }
   const grade = spread > 0 ? together / spread : 0;
   if (Math.abs(grade) * length < MIN_RISE_M) {
     return undefined;
@@ -118,7 +119,7 @@ function rising(area: Area, beds: { p: Point; h: number }[]): { ends: [Point, Po
   // the platform is nowhere too high over a bed, and its lower end no higher than over the lowest of them (where a
   // street's rails at a junction lie lower than the bed)
   const fit = (s: number) => meanH + grade * (s - meanS);
-  const over = Math.max(...beds.map(({ h }, i) => fit(along[i]) - h), Math.min(fit(-half), fit(half)) - Math.min(...beds.map(({ h }) => h)));
+  const over = Math.max(...places.map(({ s, h }) => fit(s) - h), Math.min(fit(-half), fit(half)) - Math.min(...places.map(({ h }) => h)));
   const bedAt = (s: number) => fit(s) - over;
   return {
     ends: [

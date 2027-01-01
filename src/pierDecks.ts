@@ -5,6 +5,7 @@ import { inRect, lineLength, nearestOnLine, pointInRing, type Point } from "./ge
 import type { Pier } from "./landmarks.ts";
 import type { Road } from "./osm.ts";
 import { offStructures } from "./profile.ts";
+import { firstOf, lastOf } from "./sequences.ts";
 
 const EDGE_M = 0.5;
 const MAX_GANGWAY_M = 20;
@@ -15,7 +16,7 @@ export function setPierDecks(roads: Road[], piers: Pier[], heightAt: (e: number,
     if (!outline || height === undefined || water.length === 0) {
       return [];
     }
-    const closed = [...outline, outline[0]];
+    const closed = [...outline, firstOf(outline)];
     const box = bounds(outline);
     const reach = { minX: box.minX - EDGE_M, minY: box.minY - EDGE_M, maxX: box.maxX + EDGE_M, maxY: box.maxY + EDGE_M };
     const on = (p: Point) => inRect(p, reach) && (pointInRing(p, outline) || nearestOnLine(closed, p).distance <= EDGE_M);
@@ -28,7 +29,7 @@ export function setPierDecks(roads: Road[], piers: Pier[], heightAt: (e: number,
       continue;
     }
     const { line } = road;
-    const pier = decks.find(({ on }) => on(line[0]) || on(line[line.length - 1]));
+    const pier = decks.find(({ on }) => on(firstOf(line)) || on(lastOf(line)));
     if (!pier) {
       continue;
     }
@@ -36,8 +37,8 @@ export function setPierDecks(roads: Road[], piers: Pier[], heightAt: (e: number,
     if (!whole && lineLength(line) > MAX_GANGWAY_M) {
       continue;
     }
-    const ends = [line[0], line[line.length - 1]].map((p) => (pier.on(p) ? pier.top : heightAt(...p)));
-    const [first, last] = ends;
+    const deckAt = (p: Point) => (pier.on(p) ? pier.top : heightAt(...p));
+    const [first, last] = [deckAt(firstOf(line)), deckAt(lastOf(line))];
     if (first === undefined || last === undefined) {
       continue;
     }

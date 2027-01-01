@@ -1,8 +1,9 @@
 import { FINNISH_DEFAULTS_MEASURED_IN_TAMPERE } from "./measuredDefaults.ts";
-import { boxCentre, distanceToRing, nearestOnSegment, orientedBox, RectGrid, ringArea, ringCentroid, type Point, type Rect, type Ring } from "./geometry.ts";
+import { boxCentre, distanceToRing, nearestOnSegment, orientedBox, RectGrid, ringArea, ringCentroid, ringEdges, type Point, type Rect, type Ring } from "./geometry.ts";
 import { bounds, type Building, type Entrance, type GeoBox, type OverpassResponse, type Road } from "./osm.ts";
 import { LocalProjection, type GeoPoint } from "./projection.ts";
 import { inTunnel, isBridge } from "./profile.ts";
+import { pairsOf } from "./sequences.ts";
 
 const MAX_SLAB_WIDTH_M = 20;
 const MIN_SLAB_FILL = 0.8;
@@ -111,9 +112,7 @@ export function guessEntrances(buildings: Building[], roads: Road[]): number {
 
 function farthestOnRing(ring: Ring, from: Point, dir: Point): Point | undefined {
   let best: number | undefined;
-  for (let i = 0; i < ring.length; i++) {
-    const a = ring[i];
-    const c = ring[(i + 1) % ring.length];
+  for (const [a, c] of ringEdges(ring)) {
     const ex = c[0] - a[0];
     const ey = c[1] - a[1];
     const denominator = dir[0] * ey - dir[1] * ex;
@@ -134,8 +133,8 @@ function nearestOnRings(rings: Ring[], p: Point): Point | undefined {
   let best: Point | undefined;
   let bestDistance = Infinity;
   for (const ring of rings) {
-    for (let i = 0; i < ring.length; i++) {
-      const q = nearestOnSegment(p, ring[i], ring[(i + 1) % ring.length]);
+    for (const [a, c] of ringEdges(ring)) {
+      const q = nearestOnSegment(p, a, c);
       const d = Math.hypot(q[0] - p[0], q[1] - p[1]);
       if (d < bestDistance) {
         best = q;
@@ -157,9 +156,7 @@ const STREET_CELL_M = 50;
 function streetGrid(streets: Road[]): RectGrid<Segment> {
   const segments: { a: Point; b: Point; box: Rect }[] = [];
   for (const street of streets) {
-    for (let i = 0; i + 1 < street.line.length; i++) {
-      const a = street.line[i];
-      const b = street.line[i + 1];
+    for (const [a, b] of pairsOf(street.line)) {
       segments.push({ a, b, box: bounds([a, b]) });
     }
   }

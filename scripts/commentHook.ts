@@ -13,7 +13,8 @@ const RUNS_ALLOW = /(?:^|[\n;&|(])\s*(?:npm\b[^\n;&|"'`]*\scomments\s+--|node\s[
 const WRITES_LIST = /(?:>\s*|\btee\s+(?:-a\s+)?|\bsed\s+-i[^\n;&|]*\s|\b(?:Set-Content|Add-Content|Out-File)\s[^\n;&|]*?)["']?[\w./\\:~-]*allowed-comments\.txt/;
 
 function edited(content: string, edit: unknown): string {
-  const [from, to] = ["old_string", "new_string"].map((key) => (optionalString(field(edit, key)) ?? "").replaceAll("\r\n", "\n"));
+  const textAt = (key: string) => (optionalString(field(edit, key)) ?? "").replaceAll("\r\n", "\n");
+  const [from, to] = [textAt("old_string"), textAt("new_string")];
   return field(edit, "replace_all") === true ? content.replaceAll(from, () => to) : content.replace(from, () => to);
 }
 
