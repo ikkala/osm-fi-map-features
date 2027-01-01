@@ -879,6 +879,20 @@ test("at a junction a branch keeps the floor of the way running through it as fa
   assert.ok(edge > 0 && Math.abs(itemAt(defined(branch.floor), edge) - junction) < 1e-6, `${branch.line[edge]} ${branch.floor}`);
 });
 
+test("where no way runs through a junction, its two ways most in line do, and the third keeps their floor as a branch", () => {
+  const west = road("w1", [[0, 0], [100, 0]], { tunnel: true, layer: -2 });
+  const east = road("w7", [[100, 0], [200, 0]], { tunnel: true, layer: -2 });
+  const branch = road("w2", [[100, 0], [100, -100]], { tunnel: true, layer: -2, kind: "footway", width: 2.5 });
+  const portal = (osm: string, p: Point, h: number) => ({ way: road(osm, [[p[0] - 1, p[1] - 1], p]), p, h });
+  const portals = [portal("w4", [0, 0], 100), portal("w5", [200, 0], 92), portal("w6", [100, -100], 96)];
+  const at = (e: number, n: number) => portals.find(({ p }) => Math.hypot(p[0] - e, p[1] - n) < 2)?.h ?? 130;
+  solveTunnels(features([branch, west, east, ...portals.map((p) => p.way)]), at);
+  const junction = floorWhere(west, ([e]) => e === 100);
+  const edge = branch.line.findIndex(([, n]) => n < 0 && n > -10);
+  assert.ok(edge > 0 && Math.abs(itemAt(defined(branch.floor), edge) - junction) < 1e-6, `${branch.line[edge]} ${branch.floor}`);
+  assert.ok(Math.abs(junction - (floorWhere(west, ([e]) => e === 90) + floorWhere(east, ([e]) => e === 110)) / 2) < 0.1);
+});
+
 test("a known floor holds the tunnel's point nearest it, deeper or shallower than the ground asks, the floor around graded to it", () => {
   const floors = (known: { p: Point; floor: number }[]) => {
     const tunnel = road("w1", [[0, 0], [200, 0]], { tunnel: true, layer: -2 });
@@ -936,4 +950,132 @@ test("between two known floors of a tunnel's name, and on to its portals, the fl
     const straight = e <= 50 ? first + ((80 - first) * e) / 50 : e <= 150 ? 80 + (4 * (e - 50)) / 100 : 84 + ((last - 84) * (e - 150)) / 50;
     assert.ok(Math.abs(itemAt(floor, i) - straight) < 1e-6, `${floor[i]} at ${e}`);
   });
+});
+
+const through = (extra: Partial<Road> = {}) => {
+  const tunnel = road("w1", [[0, 0], [200, 0]], { tunnel: true, layer: -2, ...extra });
+  return { tunnel, ways: [road("w2", [[-50, 0], [0, 0]]), tunnel, road("w3", [[200, 0], [250, 0]])] };
+};
+const midFloor = (way: Road) => floorWhere(way, ([e]) => e === 100);
+const fullDepthM = COVER_M + ROOF_THICKNESS_M + BORED_TUNNEL_CLEARANCE_M.vehicles;
+
+test("a floor eases down from a portal to its full depth without a step, no steeper than a road tunnel", () => {
+  for (const depth of [2, fullDepthM, 12]) {
+    const at = Array.from({ length: 8000 }, (_, i) => easedDepth(depth, i / 20));
+    assert.equal(firstOf(at), 0);
+    assert.ok(Math.abs(lastOf(at) - depth) < 1e-9);
+    assert.ok(easedDepth(depth, 1) < 0.02);
+    for (const [a, b] of pairsOf(at)) {
+      assert.ok(b >= a - 1e-9 && b - a <= 0.07 * 0.05 + 1e-9, `${a} then ${b} of ${depth}`);
+    }
+  }
+});
+
+test("a tunnel goes under the floor of a cut over it, not of a cut below it or beside it", () => {
+  const under = (cut: Partial<Road>, south = -30) => {
+    const { tunnel, ways } = through();
+    const inCut = road("w4", [[100, south], [100, south + 60]], { layer: -1, lid: [100, 100], floor: [90, 90], ...cut });
+    solveTunnels(features([...ways, inCut]), () => 100);
+    return midFloor(tunnel);
+  };
+  assert.ok(under({}) <= 90 - (fullDepthM - COVER_M) + 1e-6, `${under({})}`);
+  for (const floor of [under({ layer: -3 }), under({}, 30)]) {
+    assert.ok(floor > 100 - fullDepthM - 0.1, `${floor}`);
+  }
+});
+
+test("of two tunnels crossing, the one on the lower layer goes under, whichever comes first", () => {
+  const lower = road("w1", [[0, 0], [200, 0]], { tunnel: true, layer: -2 });
+  const upper = road("w2", [[105, -100], [105, 100]], { tunnel: true, layer: -1 });
+  const outs = [road("w3", [[-50, 0], [0, 0]]), road("w4", [[200, 0], [250, 0]]), road("w5", [[105, -150], [105, -100]]), road("w6", [[105, 100], [105, 150]])];
+  solveTunnels(features([upper, lower, ...outs]), () => 100);
+  const upperM = floorWhere(upper, ([, n]) => n === 0);
+  assert.ok(upperM > 100 - fullDepthM - 0.1, `the upper at ${upperM}`);
+  assert.ok(midFloor(lower) <= upperM - fullDepthM + COVER_M + 1e-6, `the lower at ${midFloor(lower)}`);
+});
+
+test("only water takes a tunnel deeper, not another area or water that only its box reaches", () => {
+  const floorsWith = (areas: MapFeatures["areas"]) => {
+    const { tunnel, ways } = through();
+    solveTunnels({ ...features(ways), areas }, () => 100);
+    return round(tunnel.floor);
+  };
+  const dry = floorsWith([
+    { osm: "w4", kind: "grass", polygon: { outer: box(60, -50, 140, 50), holes: [] } },
+    { osm: "w5", kind: "water", polygon: { outer: [[20, -50], [300, -50], [300, 50], [290, 50], [290, -40], [20, -40]], holes: [] } },
+  ]);
+  assert.deepEqual(dry, floorsWith([]));
+});
+
+const house = (outer: Point[], extra: Partial<Building> = {}): Building =>
+  ({ osm: "w9", kind: "yes", part: false, hasParts: false, height: 9, minHeight: 0, polygon: { outer, holes: [] }, ...extra });
+const box = (west: number, south: number, east: number, north: number): Point[] => [[west, south], [east, south], [east, north], [west, north]];
+
+test("a tunnel passing under a building goes under its footings, at its lowest ground", () => {
+  const floorUnder = (building: Building, extra: Partial<Road> = {}) => {
+    const { tunnel, ways } = through(extra);
+    const map = features(ways);
+    map.buildings.push(building);
+    solveTunnels(map, (_, n) => (n < -20 ? 94 : 100));
+    return midFloor(tunnel);
+  };
+  const underFootingsM = 94 - WALL_FOOTING_M - (fullDepthM - COVER_M);
+  const outer = box(80, -30, 120, 10);
+  assert.ok(Math.abs(floorUnder(house(outer)) - underFootingsM) < 0.5, `${floorUnder(house(outer))}`);
+  assert.ok(floorUnder(house(box(80, -30, 120, -4))) <= underFootingsM + 0.5);
+  const notOnIt = [
+    floorUnder(house(box(80, -30, 120, -9))),
+    floorUnder(house(outer, { shelter: "roof" })),
+    floorUnder(house(outer, { minHeight: 3 })),
+    floorUnder(house(outer, { hasParts: true })),
+    floorUnder(house(outer), { kind: "service", service: "parking_aisle" }),
+  ];
+  for (const floor of notOnIt) {
+    assert.ok(floor > underFootingsM + 2, `${floor}`);
+  }
+});
+
+test("a tunnel ending at a building goes into it, not under its footings", () => {
+  const tunnel = road("w1", [[0, 0], [100, 0]], { tunnel: true, layer: -1 });
+  const map = features([road("w2", [[-50, 0], [0, 0]]), tunnel]);
+  map.buildings.push(house(box(90, -30, 130, 10)));
+  solveTunnels(map, (_, n) => (n < -20 ? 94 : 100));
+  assert.ok(lastOf(defined(tunnel.floor)) > 94 - WALL_FOOTING_M - 1, `${tunnel.floor}`);
+});
+
+test("a house over a tunnel's portal makes no covered cut of it", () => {
+  const tunnel = road("w1", [[0, 0], [20, 0]], { tunnel: true, layer: -1, kind: "service", width: 4 });
+  const footway = road("w3", [[-5, -4], [25, -4]], { kind: "footway", width: 2.5 });
+  const map = features([road("w2", [[-20, 0], [0, 0]], { kind: "service", width: 4 }), tunnel, footway]);
+  map.buildings.push(house(box(0, -3, 20, 3)));
+  solveTunnels(map, () => 100);
+  assert.ok(Math.max(...defined(tunnel.floor)) < 99, `${tunnel.floor}`);
+});
+
+test("a tunnel goes deep enough under the ground of a way over it, not of one on a bridge, no higher up or joined to it", () => {
+  const beside = (extra: Partial<Road>, line: Point[] = [[60, 11], [140, 11]]) => {
+    const { tunnel, ways } = through({ layer: -1 });
+    solveTunnels(features([...ways, road("w4", line, { width: 16, ...extra })]), (_, n) => (n > 10 ? 95 : 100));
+    return midFloor(tunnel);
+  };
+  const levelM = 100 - fullDepthM;
+  assert.ok(beside({}) < levelM - 4, `${beside({})}`);
+  for (const floor of [beside({ bridge: true }), beside({ layer: -1 }), beside({}, [[100, 0], [100, 11], [140, 11]])]) {
+    assert.ok(floor > levelM - 0.2, `${floor}`);
+  }
+});
+
+test("a known floor deeper than the grade reaches from a portal takes the portal down with it", () => {
+  const { tunnel, ways } = through();
+  solveTunnels(features(ways), () => 100, new Map(), () => false, [{ p: [50, 0], floor: 80 }]);
+  assert.ok(firstOf(defined(tunnel.floor)) <= 80 + 0.07 * 50 + 1e-6, `${tunnel.floor}`);
+  assert.ok(lastOf(defined(tunnel.floor)) <= 80 + 0.07 * 150 + 1e-6, `${tunnel.floor}`);
+});
+
+test("a tunnel going on past the end of one beside it is not held at that end's floor", () => {
+  const long = road("w1", [[0, 0], [300, 0]], { tunnel: true, layer: -1, kind: "footway", width: 2.5 });
+  const short = road("w4", [[0, 3], [100, 3]], { tunnel: true, layer: -1, kind: "footway", width: 2.5 });
+  const ways = [long, short, road("w2", [[-50, 0], [0, 0]]), road("w3", [[300, 0], [350, 0]]), road("w5", [[-50, 3], [0, 3]]), road("w6", [[100, 3], [150, 3]])];
+  solveTunnels(features(ways), () => 110, new Map(), () => false, [{ p: [100, 3], floor: 105 }, { p: [200, 0], floor: 95 }]);
+  assert.ok(floorWhere(long, ([e]) => e === 150) < 101, `${long.floor}`);
 });
