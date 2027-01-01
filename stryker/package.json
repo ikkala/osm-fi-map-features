@@ -1,0 +1,9 @@
+{
+  "name": "mutants",
+  "private": true,
+  "description": "Stryker, which npm run mutants installs here at its first run, out of the repository's own dependencies",
+  "dependencies": {
+    "@stryker-mutator/core": "10.3.0",
+    "@stryker-mutator/tap-runner": "10.3.0"
+  }
+}

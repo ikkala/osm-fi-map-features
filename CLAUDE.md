@@ -9,7 +9,12 @@ it, and the modules themselves how they work: read the ones you need before a ch
 npm test            # the unit tests, and the code's copies under .jscpd.json's threshold (jscpd)
 npm run typecheck
 npm run build       # dist/, which the package's exports point to
+npm run mutants     # the changed lines broken on purpose (Stryker): which breaks no test notices
 ```
+
+Run the mutants once the tests pass, on a change of what the code works out. For a mutant that survives, add the test
+that tells it from the code, unless the two do the same: a score is no goal, and nothing fails by it. By default only
+the tests nearest to a file run; `-- --all-tests` runs all that reach it.
 
 ## Docs
 
