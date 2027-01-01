@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseWorld } from "./testing.ts";
+import { byNorthing, parseWorld } from "./testing.ts";
 import { areaKind, type Area, type OverpassResponse, type Rail } from "./osm.ts";
 import { setPlatformTops } from "./platforms.ts";
 import { LocalProjection } from "./projection.ts";
@@ -42,7 +42,7 @@ test("railway platforms are areas of their own, a multipolygon's holes kept", ()
 test("a platform's top is the ground's median inside it: the ridge the elevation model has, not its smoothed edges", () => {
   const platform: Area = { osm: "w1", kind: "platform", polygon: { outer: [[0, 0], [50, 0], [50, 6], [0, 6]], holes: [] } };
   const grass: Area = { osm: "w2", kind: "grass", polygon: { outer: [[0, 0], [10, 0], [10, 10]], holes: [] } };
-  const ground = (_e: number, n: number) => (n < 1 || n > 5 ? 95.4 : 96.3);
+  const ground = byNorthing((n) => (n < 1 || n > 5 ? 95.4 : 96.3));
   assert.equal(setPlatformTops([platform, grass], ground), 1);
   assert.equal(platform.top, 96.3);
   assert.equal(grass.top, undefined);
@@ -56,7 +56,7 @@ test("a tram stop's platform stands over the lowest bed of the tramway beside it
   const station: Area = { osm: "w2", kind: "platform", polygon: { outer: [[0, 101.5], [30, 101.5], [30, 104], [0, 104]], holes: [] } };
   const tram: Rail = { osm: "w3", kind: "light_rail", layer: 0, bridge: false, tunnel: false, line: [[-20, 0], [30, 0], [100, 0]], bed: [100, 100, 102] };
   const under: Rail = { osm: "w4", kind: "light_rail", layer: 0, bridge: false, tunnel: false, line: [[0, 102], [30, 102]], bed: [94, 94] };
-  const ground = (_e: number, n: number) => (n < 50 ? 100.2 : 100);
+  const ground = byNorthing((n) => (n < 50 ? 100.2 : 100));
   assert.equal(setPlatformTops([stop, station], ground, [tram, under]), 2);
   assert.equal(stop.top, 100.4);
   assert.equal(stop.slope, undefined);

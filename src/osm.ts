@@ -1245,7 +1245,7 @@ function forVehicles(highway: string | undefined): boolean {
 const PARKING_OFF_THE_GROUND = new Set(["underground", "multi-storey", "rooftop"]);
 
 function openParking(tags: Tags): boolean {
-  const layer = number(tags.layer);
+  const layer = firstNumber(tags.layer);
   return (
     tags.amenity === "parking" &&
     !PARKING_OFF_THE_GROUND.has(tags.parking ?? "") &&
@@ -1425,8 +1425,8 @@ export function areaKind(tags: Tags): AreaKind | undefined {
 
 function building(osm: string, tags: Tags, kind: string, part: boolean, polygon: Polygon): Building {
   const taggedRoofHeight = meters(tags["roof:height"]);
-  const roofLevels = number(tags["roof:levels"]);
-  const levelCount = number(tags["building:levels"]);
+  const roofLevels = firstNumber(tags["roof:levels"]);
+  const levelCount = firstNumber(tags["building:levels"]);
   const taggedHeight = meters(tags.height) ?? meters(tags["building:height"]);
   let height = taggedHeight;
   const shelter = tags.amenity === "shelter" ? (tags.shelter_type ?? "shelter") : kind === "roof" || kind === "carport" ? kind : undefined;
@@ -1454,7 +1454,7 @@ function building(osm: string, tags: Tags, kind: string, part: boolean, polygon:
     roofHeight ??= roof?.guessedHeight;
     height = levelsTall + (roofHeight ?? (roofLevels ?? 0) * LEVEL_HEIGHT_M);
   }
-  const minLevel = number(tags["building:min_level"]);
+  const minLevel = firstNumber(tags["building:min_level"]);
   const startDate = tags.start_date?.trim() || undefined;
   const year = exactYear(startDate);
   const minHeight = meters(tags.min_height) ?? (minLevel !== undefined ? minLevel * LEVEL_HEIGHT_M : 0);
@@ -1508,8 +1508,8 @@ function building(osm: string, tags: Tags, kind: string, part: boolean, polygon:
 
 function optionalAddress(tags: Tags): { address?: Address } {
   const street = (tags["addr:street"] ?? tags["addr:place"])?.trim();
-  const number = tags["addr:housenumber"]?.trim();
-  return street && number ? { address: { street, number } } : {};
+  const houseNumber = tags["addr:housenumber"]?.trim();
+  return street && houseNumber ? { address: { street, number: houseNumber } } : {};
 }
 
 function wallMaterial(tags: Tags, chimney: boolean): { material?: string; materialEstimated?: boolean } {
@@ -1583,7 +1583,7 @@ export function compassDegrees(value: string | undefined): number | undefined {
   if (point >= 0) {
     return point * 22.5;
   }
-  const degrees = number(value);
+  const degrees = firstNumber(value);
   return degrees !== undefined ? ((degrees % 360) + 360) % 360 : undefined;
 }
 
@@ -1613,7 +1613,7 @@ function roadWidth(tags: Tags, kindWidth: number): number {
   if (width !== undefined && width > 0) {
     return width;
   }
-  const lanes = number(tags.lanes);
+  const lanes = firstNumber(tags.lanes);
   return lanes !== undefined && lanes > 0 && kindWidth >= 6 ? Math.max(kindWidth, lanes * LANE_WIDTH_M) : kindWidth;
 }
 
@@ -1738,7 +1738,7 @@ export function motorAccess(tags: Tags): { motorVehicle?: string; service?: stri
 }
 
 function lanesOf(tags: Tags): { lanes?: number } {
-  const lanes = number(tags.lanes);
+  const lanes = firstNumber(tags.lanes);
   return lanes !== undefined && Number.isInteger(lanes) && lanes > 0 ? { lanes } : {};
 }
 
@@ -1822,7 +1822,7 @@ export function meters(value: string | undefined): number | undefined {
 }
 
 /** The first of a list such as "3;4" */
-export function number(value: string | undefined): number | undefined {
+export function firstNumber(value: string | undefined): number | undefined {
   if (value === undefined) {
     return undefined;
   }

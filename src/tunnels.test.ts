@@ -5,7 +5,7 @@ import type { Point, Polygon } from "./geometry.ts";
 import type { Building, MapFeatures, Rail, Road } from "./osm.ts";
 import { inTunnel } from "./profile.ts";
 import { firstOf, itemAt, lastOf, pairsOf } from "./sequences.ts";
-import { defined, without } from "./testing.ts";
+import { byNorthing, defined, without } from "./testing.ts";
 import { cutIntoTiles } from "./tiles.ts";
 import { easedDepth, solveFloors, type KnownFloor } from "./floors.ts";
 import { loadLp } from "./lp.ts";
@@ -102,7 +102,7 @@ test("a portal's floor is the ramp's just outside it, not the top of the portal'
 });
 
 test("under a bridge the floor goes level between its portals, not down under the model's span", () => {
-  const ground = (_e: number, n: number) => (n <= 0 || n >= 60 ? 83 : 86);
+  const ground = byNorthing((n) => (n <= 0 || n >= 60 ? 83 : 86));
   const floors = (underBridge?: (p: Point) => boolean) => {
     const tunnel = road("w1", [[0, 0], [0, 60]], { kind: "footway", width: 5, tunnel: true, layer: -1 });
     solveTunnels(features([road("w2", [[0, -20], [0, 0]], { kind: "footway", width: 2.5 }), tunnel, road("w3", [[0, 60], [0, 80]], { kind: "footway", width: 2.5 })]), ground, new Map(), underBridge);
@@ -223,9 +223,9 @@ test("a branching tunnel's junction hangs between its portals", () => {
 
 test("tunnels in cuts and tunnels without known ground get no floor", () => {
   const cut = road("w1", [[0, 0], [50, 0]], { tunnel: true, layer: -1, lid: [100, 100] });
-  const unknown = road("w2", [[0, 10], [50, 10]], { tunnel: true, layer: -1 });
-  assert.deepEqual(counts(solveTunnels(features([cut, unknown]), () => undefined)), { floors: 0, ramps: 0 });
-  assert.deepEqual([cut.floor, unknown.floor, cut.line.length], [undefined, undefined, 2]);
+  const withoutGround = road("w2", [[0, 10], [50, 10]], { tunnel: true, layer: -1 });
+  assert.deepEqual(counts(solveTunnels(features([cut, withoutGround]), () => undefined)), { floors: 0, ramps: 0 });
+  assert.deepEqual([cut.floor, withoutGround.floor, cut.line.length], [undefined, undefined, 2]);
 });
 
 test("a way out of a portal comes down to the floor where the ground by the portal is the top of its wall", () => {

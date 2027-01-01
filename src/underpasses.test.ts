@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Point } from "./geometry.ts";
 import type { Road } from "./osm.ts";
-import { defined } from "./testing.ts";
+import { byNorthing, defined } from "./testing.ts";
 import { fillOverUnderpasses } from "./underpasses.ts";
 
 const road = (kind: string, line: Point[], extra: Partial<Road> = {}): Road => ({ osm: `w-${kind}`, kind, line, width: 6, layer: 0, bridge: false, tunnel: false, ...extra });
 const tunnel = (line: Point[], kind = "cycleway") => road(kind, line, { layer: -1, tunnel: true, width: 3 });
 const over = road("trunk", [[0, -60], [0, 60]]);
 const slope = (n: number) => 20 + n * 0.03;
-const gully = (_e: number, n: number) => slope(n) - Math.max(0, 3 - Math.max(0, Math.abs(n) - 2) / 2);
+const gully = byNorthing((n) => slope(n) - Math.max(0, 3 - Math.max(0, Math.abs(n) - 2) / 2));
 const near = (a: number | undefined, b: number, by = 0.15) => assert.ok(Math.abs(defined(a) - b) <= by, `${a} is not ${b}`);
 
 test("over an underpass the ground is spanned between the gully's rims, along the way over it", () => {
@@ -42,8 +42,8 @@ test("a tunnel mapped in pieces is one underpass, filled where they meet", () =>
 });
 
 test("ground without a gully stays, a bank beside the tunnel too", () => {
-  const bank = (_e: number, n: number) => 20 + Math.max(0, n - 6);
-  const { count, heightAt } = fillOverUnderpasses([tunnel([[-15, 0], [15, 0]]), over], (_e, n) => slope(n));
+  const bank = byNorthing((n) => 20 + Math.max(0, n - 6));
+  const { count, heightAt } = fillOverUnderpasses([tunnel([[-15, 0], [15, 0]]), over], byNorthing(slope));
   assert.equal(count, 0);
   assert.equal(heightAt(0, 2), slope(2));
   assert.equal(fillOverUnderpasses([tunnel([[-15, 0], [15, 0]]), road("trunk", [[0, -60], [0, 5]])], bank).heightAt(0, -3), 20);

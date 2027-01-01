@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { inheritFromOutlines } from "./buildingParts.ts";
 import { openDoorways, openPassages, openRailHalls, passagesOnToWalls } from "./passages.ts";
-import { areaKind, compassDegrees, elementsWithin, fetchOverpass, meters, mergeOverpass, number, overpassQuery, overpassRefusal, type Building, type OverpassResponse, type Rail, type Road, type Tree } from "./osm.ts";
+import { areaKind, compassDegrees, elementsWithin, fetchOverpass, firstNumber, meters, mergeOverpass, overpassQuery, overpassRefusal, type Building, type OverpassResponse, type Rail, type Road, type Tree } from "./osm.ts";
 import { crossing, type Point } from "./geometry.ts";
 import { inTunnel } from "./profile.ts";
 import { LocalProjection } from "./projection.ts";
 import { firstOf } from "./sequences.ts";
 import { cutIntoTiles, tilePieces, tilesCovering, tilesCoveringAny } from "./tiles.ts";
-import { defined, parseWorld, without } from "./testing.ts";
+import { byNorthing, defined, parseWorld, without } from "./testing.ts";
 
 const origin = { latitude: 61.5, longitude: 23.75 };
 const projection = new LocalProjection(origin);
@@ -397,7 +397,7 @@ test("openDoorways opens a building's walls where a covered way comes in at its 
   const stairs = { ...way("w2", [[2, 0], [2, 14]], "steps"), width: 1.6 };
   const on = { ...way("w3", [[2, 14], [2, 20], [2, 30]], "footway"), width: 2.5 };
   const pastAtNoDoor = way("w4", [[5, 0], [5, 20]], "footway");
-  assert.equal(openDoorways([hall], [stairs, on, pastAtNoDoor], (_e, n) => 100 + n / 4), 2);
+  assert.equal(openDoorways([hall], [stairs, on, pastAtNoDoor], byNorthing((n) => 100 + n / 4)), 2);
   const round = (p: Point) => p.map((v) => Math.round(v * 100) / 100);
   assert.deepEqual(defined(hall.passages).map((o) => [round(o.from), round(o.to), o.height, o.ground]), [
     [[1.2, 0], [2.8, 0], 3, 100],
@@ -418,7 +418,7 @@ test("parseOsm reads street lamps: their mount, height, direction, lamp type, sh
     origin,
   );
   const lampAt = (i: number) => defined(features.lamps[i]);
-  const [angled, catenary, wall, unknown, swanNeck] = [lampAt(0), lampAt(1), lampAt(2), lampAt(3), lampAt(4)];
+  const [angled, catenary, wall, withoutKnownMount, swanNeck] = [lampAt(0), lampAt(1), lampAt(2), lampAt(3), lampAt(4)];
   assert.deepEqual([swanNeck.mount, swanNeck.height, swanNeck.shape], ["bent", 5, "spherical"]);
   assert.deepEqual([angled.mount, angled.height, angled.heightEstimated, angled.lampType], ["angled", 8, true, "led"]);
   assert.ok(Math.abs(angled.point[0] - 1) < 0.01 && Math.abs(angled.point[1] - 2) < 0.01);
@@ -426,7 +426,7 @@ test("parseOsm reads street lamps: their mount, height, direction, lamp type, sh
   assert.deepEqual([angled.structure, angled.colour], [undefined, undefined]);
   // north-east is 45° clockwise from north: 45° counter-clockwise from east
   assert.deepEqual([wall.mount, wall.height, wall.heightEstimated, wall.toward], ["wall", 4.5, undefined, 45]);
-  assert.deepEqual([unknown.mount, unknown.height], [undefined, 5]);
+  assert.deepEqual([withoutKnownMount.mount, withoutKnownMount.height], [undefined, 5]);
   assert.equal(features.trees.length, 0);
 });
 
@@ -522,10 +522,10 @@ test("meters parses OSM lengths", () => {
   assert.equal(meters("about 12"), undefined);
 });
 
-test("number parses the first of a list, and nothing from an empty value", () => {
-  assert.equal(number("3;4"), 3);
-  assert.equal(number(" 2,5 "), 2.5);
-  assert.deepEqual(["", " ", ";4", "many"].map(number), [undefined, undefined, undefined, undefined]);
+test("firstNumber parses the first of a list, and nothing from an empty value", () => {
+  assert.equal(firstNumber("3;4"), 3);
+  assert.equal(firstNumber(" 2,5 "), 2.5);
+  assert.deepEqual(["", " ", ";4", "many"].map(firstNumber), [undefined, undefined, undefined, undefined]);
 });
 
 test("areaKind prefers the first matching rule", () => {

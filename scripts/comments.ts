@@ -15,7 +15,7 @@ export interface Comment {
 export type AllowedComments = Map<string, Set<string>>;
 
 export function isCommentFree(file: string): boolean {
-  return COMMENT_FREE_DIRS.some((dir) => file.startsWith(`${dir}/`)) &&file.endsWith(".ts");
+  return COMMENT_FREE_DIRS.some((dir) => file.startsWith(`${dir}/`)) && file.endsWith(".ts");
 }
 
 export function commentFreeFiles(root: string): string[] {

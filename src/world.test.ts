@@ -20,7 +20,7 @@ test("a waterway new in the local edits is in the water it runs through", async 
     refresh: false,
     mmlApiKey: undefined,
     origin,
-    overpass: async (_what, _query, addNew = false) => ({ cached: false, response: { elements: applyOsmEdits([], edits, addNew).elements } }),
+    overpass: async ({ addNew = false }) => ({ cached: false, response: { elements: applyOsmEdits([], edits, addNew).elements } }),
     inPieces: async () => ({ cached: false, pieces: [] }),
     near: (points) => points,
     toMeters: (latitude, longitude) => projection.toMeters({ latitude, longitude }),

@@ -15,15 +15,15 @@ const varint = (n: number): number[] => {
 };
 const zigzag = (n: number) => (n < 0 ? -2 * n - 1 : 2 * n);
 const key = (field: number, wire: number) => varint(field * 8 + wire);
-const number = (field: number, n: number) => [...key(field, 0), ...varint(n)];
+const varintField = (field: number, n: number) => [...key(field, 0), ...varint(n)];
 const bytes = (field: number, data: number[] | Uint8Array) => [...key(field, 2), ...varint(data.length), ...data];
 const text = (field: number, s: string) => bytes(field, [...new TextEncoder().encode(s)]);
 const packed = (field: number, ns: number[]) => bytes(field, ns.flatMap(varint));
 const deltas = (ns: number[]) => pairsOf([0, ...ns]).map(([previous, n]) => zigzag(n - previous));
 
 function block(type: string, data: number[], compress: boolean): number[] {
-  const blob = compress ? [...number(2, data.length), ...bytes(3, deflateSync(Uint8Array.from(data)))] : bytes(1, data);
-  const header = [...text(1, type), ...number(3, blob.length)];
+  const blob = compress ? [...varintField(2, data.length), ...bytes(3, deflateSync(Uint8Array.from(data)))] : bytes(1, data);
+  const header = [...text(1, type), ...varintField(3, blob.length)];
   return [(header.length >>> 24) & 255, (header.length >>> 16) & 255, (header.length >>> 8) & 255, header.length & 255, ...header, ...blob];
 }
 
@@ -38,10 +38,10 @@ function strings(): Strings {
 }
 
 function primitiveBlock(s: Strings, groups: number[][]): number[] {
-  return [...bytes(1, s.table.flatMap((t) => text(1, t))), ...groups.flatMap((g) => bytes(2, g)), ...number(17, 100)];
+  return [...bytes(1, s.table.flatMap((t) => text(1, t))), ...groups.flatMap((g) => bytes(2, g)), ...varintField(17, 100)];
 }
 
-const header = (features: string[], timestamp?: number) => [...features.flatMap((f) => text(4, f)), ...(timestamp === undefined ? [] : number(32, timestamp))];
+const header = (features: string[], timestamp?: number) => [...features.flatMap((f) => text(4, f)), ...(timestamp === undefined ? [] : varintField(32, timestamp))];
 
 function file(): Uint8Array {
   const s = strings();
@@ -52,16 +52,16 @@ function file(): Uint8Array {
     ...packed(9, deltas([237500000, 237500100, 237501000])),
     ...packed(10, [s.at("natural"), s.at("tree"), 0, 0, s.at("highway"), s.at("street_lamp"), s.at("name"), s.at("Ä"), 0]),
   ];
-  const way = [...number(1, 20), ...packed(2, [s.at("highway")]), ...packed(3, [s.at("residential")]), ...packed(8, deltas([10, 11, 99]))];
+  const way = [...varintField(1, 20), ...packed(2, [s.at("highway")]), ...packed(3, [s.at("residential")]), ...packed(8, deltas([10, 11, 99]))];
   const relation = [
-    ...number(1, 30),
+    ...varintField(1, 30),
     ...packed(2, [s.at("type")]),
     ...packed(3, [s.at("multipolygon")]),
     ...packed(8, [s.at("outer"), s.at("")]),
     ...packed(9, deltas([20, 12])),
     ...packed(10, [1, 0]),
   ];
-  const plainNodeOutOfOrder = [...bytes(1, [...number(1, zigzag(5)), ...number(8, zigzag(614000000)), ...number(9, zigzag(-10))])];
+  const plainNodeOutOfOrder = [...bytes(1, [...varintField(1, zigzag(5)), ...varintField(8, zigzag(614000000)), ...varintField(9, zigzag(-10))])];
   return Uint8Array.from([
     ...block("OSMHeader", header(["OsmSchema-V0.6", "DenseNodes"], 1765246328), false),
     ...block("OSMData", primitiveBlock(s, [bytes(2, dense), bytes(3, way), bytes(4, relation)]), true),
@@ -101,7 +101,7 @@ test("a block's offsets, either side of zero, move its nodes", () => {
     const groups = BigInt.asUintN(64, n).toString(2).padStart(70, "0").match(/.{7}/g) ?? [];
     return [...key(field, 0), ...groups.reverse().map((bits, i) => parseInt(bits, 2) | (i < 9 ? 128 : 0))];
   };
-  const node = bytes(1, [...number(1, zigzag(5)), ...number(8, zigzag(3)), ...number(9, zigzag(-3))]);
+  const node = bytes(1, [...varintField(1, zigzag(5)), ...varintField(8, zigzag(3)), ...varintField(9, zigzag(-3))]);
   const data = [...primitiveBlock(strings(), [node]), ...int64(19, 61500000000n), ...int64(20, -23750000000n)];
   const { nodes } = readOsmPbf(Uint8Array.from(block("OSMData", data, false)));
   assert.deepEqual([nodes.lat[0], nodes.lon[0]], [615000003, -237500003]);
@@ -109,7 +109,7 @@ test("a block's offsets, either side of zero, move its nodes", () => {
 
 test("refuses a file cut short anywhere but between blocks", () => {
   const first = block("OSMHeader", header(["OsmSchema-V0.6"]), false);
-  const whole = Uint8Array.from([...first, ...block("OSMData", primitiveBlock(strings(), [bytes(1, number(1, zigzag(5)))]), false)]);
+  const whole = Uint8Array.from([...first, ...block("OSMData", primitiveBlock(strings(), [bytes(1, varintField(1, zigzag(5)))]), false)]);
   assert.equal(readOsmPbf(whole).nodes.ids.length, 1);
   for (let length = 1; length < whole.length; length++) {
     if (length !== first.length) {

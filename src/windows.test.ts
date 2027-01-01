@@ -13,7 +13,7 @@ test("assignWindows goes by kind, and for building=yes by the register's use", (
   const flats = square(0, 10, { kind: "apartments" });
   const church = square(20, 10, { kind: "church", use: "apartments" });
   const registered = square(40, 10, { use: "house" });
-  const unknown = square(60, 10);
+  const undescribed = square(60, 10);
   const hall = square(80, 10, { use: "work", levels: 2 });
   const offices = square(140, 10, { use: "work", levels: 5 });
   const wooden = square(160, 10, { use: "work", levels: 2, frameMaterial: "wood" });
@@ -22,13 +22,13 @@ test("assignWindows goes by kind, and for building=yes by the register's use", (
   const woodenHall = square(220, 30, { use: "work", material: "wood" });
   const glass = square(100, 10, { kind: "office", material: "glass" });
   const shelter = square(120, 10, { kind: "roof", shelter: "roof" });
-  assert.equal(assignWindows([flats, church, registered, unknown, hall, glass, shelter, offices, wooden, panelled, clad, woodenHall]), 5);
+  assert.equal(assignWindows([flats, church, registered, undescribed, hall, glass, shelter, offices, wooden, panelled, clad, woodenHall]), 5);
   assert.equal(offices.windows, "office");
   assert.deepEqual([wooden.windows, panelled.windows, clad.windows, woodenHall.windows], ["house", "house", undefined, undefined]);
   assert.equal(flats.windows, "apartments");
   assert.equal(church.windows, undefined);
   assert.equal(registered.windows, "house");
-  assert.deepEqual([unknown, hall, glass, shelter].map((b) => b.windows), [undefined, undefined, undefined, undefined]);
+  assert.deepEqual([undescribed, hall, glass, shelter].map((b) => b.windows), [undefined, undefined, undefined, undefined]);
 });
 
 test("assignWindows gives public and civic buildings and hospitals rows of offices, a farmhouse a house's", () => {

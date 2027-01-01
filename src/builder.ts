@@ -314,7 +314,7 @@ export class MapBuilder {
       return { cached: fetched.every((f) => f.cached), pieces: fetched };
     };
     const { osmData } = this.#options;
-    const overpass = async (what: string, query: (box: GeoBox) => string, addNew = false, report = addNew) => {
+    const overpass: Sources["overpass"] = async ({ what, query, addNew = false, report = addNew }) => {
       const asked = await inPieces(what, (box) => fetchOverpass(query(box), { url: overpassUrl, cache, refresh, ...(osmData && { local: osmData }) }));
       const fetched = { cached: asked.cached, response: mergeOverpass(asked.pieces.map((p) => p.response)) };
       const kept = (elements: OsmElement[]) => ({ ...fetched, response: { ...fetched.response, elements: within ? elementsWithin(elements, within) : elements } });
@@ -348,7 +348,7 @@ export class MapBuilder {
     const logger = this.#logger;
     const keys = this.tiles;
     const { sources, pieces, built, builtRect, roofTopSources, treeSources, tellFetched } = this.#sources();
-    const { response, cached } = await sources.overpass("OSM elements", overpassQuery, true);
+    const { response, cached } = await sources.overpass({ what: "OSM elements", query: overpassQuery, addNew: true });
     const osmTimestamp = response.osm3s?.timestamp_osm_base;
     logger.log(`${response.elements.length} OSM elements (${this.#options.osmData ? "from the OSM data given" : cached ? "cached, refresh to fetch again" : "fetched"}), data from ${osmTimestamp ?? "?"}`);
 

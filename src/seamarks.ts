@@ -1,6 +1,6 @@
 // A light's character (Fl, Q, Iso, Oc, ...), group and period are as the IALA abbreviations describe them.
 import type { Point } from "./geometry.ts";
-import { number, truthy } from "./osm.ts";
+import { firstNumber, truthy } from "./osm.ts";
 import { lastOf } from "./sequences.ts";
 
 export type SeamarkKind = "lighthouse" | "light" | "beacon" | "buoy";
@@ -115,14 +115,14 @@ export function parseLight(tags: Record<string, string>): Light | undefined {
   }
   const first = light.prefix;
   const sectors = lights.flatMap(({ prefix, colour }) => {
-    const from = number(tags[`${prefix}sector_start`]);
-    const to = number(tags[`${prefix}sector_end`]);
+    const from = firstNumber(tags[`${prefix}sector_start`]);
+    const to = firstNumber(tags[`${prefix}sector_end`]);
     return from !== undefined && to !== undefined && from % 360 !== to % 360 ? [{ colour, from: from % 360, to: to % 360 }] : [];
   });
   const height = positive(tags[`${first}height`]);
   return {
     colour: light.colour,
-    phases: lightPhases(tags[`${first}character`], number(tags[`${first}group`]), number(tags[`${first}period`]), tags[`${first}sequence`]),
+    phases: lightPhases(tags[`${first}character`], firstNumber(tags[`${first}group`]), firstNumber(tags[`${first}period`]), tags[`${first}sequence`]),
     ...(height !== undefined && { height }),
     // where one of the lights is lit all round, there are no sectors
     ...(sectors.length === lights.length && { sectors }),
@@ -229,6 +229,6 @@ export function lower(value: string | undefined): string | undefined {
 }
 
 function positive(value: string | undefined): number | undefined {
-  const n = number(value?.replace(/\s*m$/, ""));
+  const n = firstNumber(value?.replace(/\s*m$/, ""));
   return n !== undefined && n > 0 ? n : undefined;
 }

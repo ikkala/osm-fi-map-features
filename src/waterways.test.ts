@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { Point } from "./geometry.ts";
 import type { Area } from "./osm.ts";
 import { firstOf, lastOf } from "./sequences.ts";
-import { defined } from "./testing.ts";
+import { byNorthing, defined } from "./testing.ts";
 import type { Tile } from "./tiles.ts";
 import { cutWaterways, nonIncreasing, parseWaterways, setWaterLevels, type WaterwayLine } from "./waterways.ts";
 
@@ -57,7 +57,7 @@ test("a run that would rise downstream is pooled at its median, so a few high po
 
 test("a still water is set level at its median surface, its banks inside it as well", () => {
   const pond = water("w1", rect(0, 0, 50, 50));
-  const levels = setWaterLevels([pond], [], (_e, n) => (n > 45 ? 102 : 100));
+  const levels = setWaterLevels([pond], [], byNorthing((n) => (n > 45 ? 102 : 100)));
   assert.equal(levels.still, 1);
   assert.equal(levels.levelAt([25, 48]), 100);
   assert.equal(levels.levelAt([25, 10]), 100);

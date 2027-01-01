@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { Point } from "./geometry.ts";
 import type { Barrier } from "./osm.ts";
 import { groundSteps, stepAtWalls, type GroundStep } from "./retainingWalls.ts";
-import { defined } from "./testing.ts";
+import { byNorthing, defined } from "./testing.ts";
 
 function wall(osm: string, line: Point[]): Barrier {
   return { osm, kind: "retaining_wall", height: 1, heightEstimated: true, line };
@@ -14,7 +14,7 @@ function wallOfHeight(osm: string, line: Point[], height: number): Barrier {
 }
 
 // as the elevation model has a wall along n = 0 holding up 84 over 80
-const blurred = (_e: number, n: number) => (n <= -4 ? 80 : n >= 2 ? 84 : 80 + ((n + 4) / 6) * 4);
+const blurred = byNorthing((n) => (n <= -4 ? 80 : n >= 2 ? 84 : 80 + ((n + 4) / 6) * 4));
 const round = (h: number | undefined) => Math.round(defined(h) * 100) / 100;
 
 test("a retaining wall steps the ground: down to the slope's foot on its low side, up to its top on the high side", () => {
@@ -27,7 +27,7 @@ test("a retaining wall steps the ground: down to the slope's foot on its low sid
 });
 
 test("a retaining wall drawn a little behind the model's edge is stepped down from it, the ground in front of it low", () => {
-  const behind = (_e: number, n: number) => (n <= -6 ? 80 : n >= -2.5 ? 84 : 80 + ((n + 6) / 3.5) * 4);
+  const behind = byNorthing((n) => (n <= -6 ? 80 : n >= -2.5 ? 84 : 80 + ((n + 6) / 3.5) * 4));
   const ground = stepAtWalls(behind, groundSteps([wall("w1", [[0, 0], [40, 0]])], behind));
   assert.deepEqual([-7, -4, -2, -1, 1].map((n) => round(ground(20, n))), [80, 80, 80, 80, 84]);
 });
@@ -50,7 +50,7 @@ test("a retaining wall's stretch with no step leaves the ground beside it as it 
 });
 
 test("a high retaining wall the model smooths over many meters is stepped up to its slope's top", () => {
-  const wide = (_e: number, n: number) => (n <= -2 ? 80 : n >= 9 ? 86 : 80 + ((n + 2) / 11) * 6);
+  const wide = byNorthing((n) => (n <= -2 ? 80 : n >= 9 ? 86 : 80 + ((n + 2) / 11) * 6));
   const ground = stepAtWalls(wide, groundSteps([wall("w1", [[0, 0], [40, 0]])], wide));
   assert.deepEqual([1, 5, 8].map((n) => round(ground(20, n))), [86, 86, 86]);
 });
@@ -64,7 +64,7 @@ test("on the high side, the ground is taken up to the highest top of the stretch
 });
 
 test("a retaining wall with a bank going on up past it, not flattening within reach, leaves the ground as it is", () => {
-  const bank = (_e: number, n: number) => (n <= -2 ? 80 : 81 + Math.min(n, 20) / 2);
+  const bank = byNorthing((n) => (n <= -2 ? 80 : 81 + Math.min(n, 20) / 2));
   const ground = stepAtWalls(bank, groundSteps([wall("w1", [[0, 0], [40, 0]])], bank));
   assert.deepEqual([-1, 1, 3].map((n) => round(ground(20, n))), [-1, 1, 3].map((n) => round(bank(20, n))));
 });

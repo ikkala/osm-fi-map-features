@@ -16,6 +16,10 @@ export function without<T extends object, K extends keyof T>(from: T, ...keys: K
   return copy;
 }
 
+export function byNorthing(heightAt: (n: number) => number): (e: number, n: number) => number {
+  return (_, n) => heightAt(n);
+}
+
 export function parseWorld(elements: OsmElement[], origin: GeoPoint): ParseResult & ThroughBuildings {
   const parsed = parseOsm(elements, origin);
   return { ...parsed, ...openBuildings(parsed) };

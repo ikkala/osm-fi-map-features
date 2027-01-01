@@ -4,7 +4,7 @@ import { deckAt, setBridgeDecks, type BridgeLine } from "./bridges.ts";
 import type { Point } from "./geometry.ts";
 import type { Rail, Road } from "./osm.ts";
 import { firstOf, itemAt, pairsOf } from "./sequences.ts";
-import { defined } from "./testing.ts";
+import { byNorthing, defined } from "./testing.ts";
 import { leastDecks } from "./underbridges.ts";
 import { DECK_THICKNESS_M, GRADE, userOf, type Way } from "./ways.ts";
 
@@ -210,7 +210,7 @@ test("steps up to a way above the ground do not lift it where a way on the groun
   assert.equal(met.deck, undefined);
   const near: BridgeLine = { bridge: false, layer: 1, line: [[0, 0], [10, 0]] };
   const few: BridgeLine = { bridge: false, line: [[0, -5], [0, 0]], stepCount: 3, incline: "up" };
-  setBridgeDecks([near, few], (_e, n) => (n < -1 ? 100 : 100.4));
+  setBridgeDecks([near, few], byNorthing((n) => (n < -1 ? 100 : 100.4)));
   assert.equal(near.deck, undefined);
 });
 

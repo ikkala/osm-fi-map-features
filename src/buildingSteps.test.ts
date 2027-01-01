@@ -4,6 +4,7 @@ import { buildingSteps } from "./buildingSteps.ts";
 import type { Point } from "./geometry.ts";
 import type { Building } from "./osm.ts";
 import { stepAtWalls } from "./retainingWalls.ts";
+import { byNorthing } from "./testing.ts";
 
 function building(osm: string, outer: Point[], extra: Partial<Building> = {}): Building {
   return { osm, kind: "yes", part: false, hasParts: false, height: 9, minHeight: 0, polygon: { outer, holes: [] }, ...extra };
@@ -22,13 +23,13 @@ test("a building's wall steps the ground down outside it, to the slope's foot, i
 });
 
 test("a building on even ground or a long slope going on past reach steps nothing", () => {
-  const slope = (_e: number, n: number) => 80 + n / 2;
+  const slope = byNorthing((n) => 80 + n / 2);
   assert.deepEqual(buildingSteps([building("w1", box)], [], () => 80), []);
   assert.deepEqual(buildingSteps([building("w1", box)], [], slope), []);
 });
 
 test("a building on the edge of a bank falling away from it, its ground level inside, steps nothing", () => {
-  const bank = (_e: number, n: number) => (n >= 0 ? 90 : n <= -4 ? 80 : 90 + n * 2.5);
+  const bank = byNorthing((n) => (n >= 0 ? 90 : n <= -4 ? 80 : 90 + n * 2.5));
   assert.deepEqual(buildingSteps([building("w1", box)], [], bank), []);
 });
 

@@ -72,7 +72,7 @@ export interface Sources {
   mmlApiKey: string | undefined;
   origin: GeoPoint;
   /** With the local edits of the OSM data applied */
-  overpass(what: string, query: (box: GeoBox) => string, addNew?: boolean, report?: boolean): Promise<{ cached: boolean; response: OverpassResponse }>;
+  overpass(asked: { what: string; query: (box: GeoBox) => string; addNew?: boolean; report?: boolean }): Promise<{ cached: boolean; response: OverpassResponse }>;
   inPieces<T>(what: string, fetchPiece: (box: GeoBox) => Promise<{ cached: boolean } & T>, covers?: GeoBox): Promise<{ cached: boolean; pieces: T[] }>;
   /** Those within the part of the map being built */
   near<T extends GeoPoint>(points: T[]): T[];
@@ -393,7 +393,7 @@ export async function detailStage({ world, sources, logger }: { world: OsmWorld;
   const { origin } = sources;
   let fairways: Fairway[] = [];
   try {
-    const { response, cached } = await sources.overpass("OSM entrances", entranceQuery, true, false);
+    const { response, cached } = await sources.overpass({ what: "OSM entrances", query: entranceQuery, addNew: true, report: false });
     const entrances = parseEntrances(response.elements, origin);
     const placed = assignEntrances(features.buildings, entrances);
     const guessed = guessEntrances(features.buildings, features.roads);
@@ -403,7 +403,7 @@ export async function detailStage({ world, sources, logger }: { world: OsmWorld;
   }
   // businesses after the entrances they show at
   try {
-    const { response, cached } = await sources.overpass("OSM businesses", businessQuery, true, false);
+    const { response, cached } = await sources.overpass({ what: "OSM businesses", query: businessQuery, addNew: true, report: false });
     const businesses = parseBusinesses(response.elements, origin);
     const placed = placeBusinesses(features.buildings, businesses, features.roads);
     logger.log(
@@ -414,7 +414,7 @@ export async function detailStage({ world, sources, logger }: { world: OsmWorld;
     logger.warn(`warning: no businesses: ${messageOf(err)}`);
   }
   try {
-    const { response, cached } = await sources.overpass("playground equipment", playgroundQuery, true, false);
+    const { response, cached } = await sources.overpass({ what: "playground equipment", query: playgroundQuery, addNew: true, report: false });
     const placed = placePlayEquipment(parsePlayEquipment(response.elements, origin), playgrounds);
     features.playEquipment = placed.equipment;
     logger.log(
@@ -425,7 +425,7 @@ export async function detailStage({ world, sources, logger }: { world: OsmWorld;
     logger.warn(`warning: no playground equipment: ${messageOf(err)}`);
   }
   try {
-    const { response, cached } = await sources.overpass("landmarks", landmarkQuery, true, false);
+    const { response, cached } = await sources.overpass({ what: "landmarks", query: landmarkQuery, addNew: true, report: false });
     const found = parseLandmarks(response.elements, origin);
     Object.assign(features, found);
     fairways = parseFairways(response.elements, origin);
@@ -443,7 +443,7 @@ export async function detailStage({ world, sources, logger }: { world: OsmWorld;
     logger.warn(`warning: no landmarks: ${messageOf(err)}`);
   }
   try {
-    const { response, cached } = await sources.overpass("bicycle parkings", bicycleParkingQuery, true, false);
+    const { response, cached } = await sources.overpass({ what: "bicycle parkings", query: bicycleParkingQuery, addNew: true, report: false });
     features.bicycleParkings = parseBicycleParking(response.elements, origin);
     const capacity = features.bicycleParkings.reduce((sum, p) => sum + (p.capacity ?? 0), 0);
     logger.log(`${features.bicycleParkings.length} bicycle parkings (${cached ? "cached" : "fetched"}), ${capacity} places where OSM tells`);
@@ -451,7 +451,7 @@ export async function detailStage({ world, sources, logger }: { world: OsmWorld;
     logger.warn(`warning: no bicycle parking: ${messageOf(err)}`);
   }
   try {
-    const { response, cached } = await sources.overpass("street furniture", streetFurnitureQuery, true, false);
+    const { response, cached } = await sources.overpass({ what: "street furniture", query: streetFurnitureQuery, addNew: true, report: false });
     const { furniture, guardRails } = parseStreetFurniture(response.elements, origin);
     features.streetFurniture = furniture;
     for (const rail of guardRails) {
@@ -704,7 +704,7 @@ export function waterRouteStage(world: OsmWorld, fairways: Fairway[], tiles: Til
 /** The elevation model has the water's surface uneven */
 export async function waterStage(world: OsmWorld, sources: Sources, after: BuildingGround, logger: Logger): Promise<WaterLevels | undefined> {
   try {
-    const { response, cached } = await sources.overpass("OSM waterways", waterwayQuery, true, false);
+    const { response, cached } = await sources.overpass({ what: "OSM waterways", query: waterwayQuery, addNew: true, report: false });
     const lines = parseWaterways(response.elements, sources.origin);
     const water = setWaterLevels(world.features.areas, lines, after.ground.at("buildings"));
     after.ground.lay("water", (below) => (e, n) => water.levelAt([e, n]) ?? below(e, n));

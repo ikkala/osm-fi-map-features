@@ -208,9 +208,9 @@ function branchesAt(tunnels: Way[], nodes: Map<string, TunnelNode>, through: Map
         .sort((x, y) => x.cosine - y.cosine)[0]?.pair ?? [];
     const hosts = runs.length > 0 ? runs : straightest;
     for (const { way } of out.filter((o) => !hosts.includes(o))) {
-      const of = branches.get(way) ?? new Set<Way>();
-      hosts.filter((h) => h.way.layer === way.layer).forEach((h) => of.add(h.way));
-      branches.set(way, of);
+      const hostsOfWay = branches.get(way) ?? new Set<Way>();
+      hosts.filter((h) => h.way.layer === way.layer).forEach((h) => hostsOfWay.add(h.way));
+      branches.set(way, hostsOfWay);
     }
   }
   return branches;

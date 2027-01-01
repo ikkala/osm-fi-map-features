@@ -91,7 +91,7 @@ test("a sheet's job is polled again after a gateway's timeout, not once the serv
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const answers = [new Response("timeout", { status: 504 }), new Response("timeout"), new Response("no such job", { status: 404 })];
   let polls = 0;
-  t.mock.method(globalThis, "fetch", async (_url: string, init?: RequestInit) => jobAnswer(init) ?? itemAt(answers, Math.min(polls++, 2)).clone());
+  t.mock.method(globalThis, "fetch", async (_: string, init?: RequestInit) => jobAnswer(init) ?? itemAt(answers, Math.min(polls++, 2)).clone());
   const result = await afterWaits(t, fetchLaserSheet("M4212G1", "-"));
   assert.ok(result.status === "rejected");
   assert.match(String(result.reason), /laser scanning job for M4212G1 failed \(404\): no such job/);
@@ -101,7 +101,7 @@ test("a sheet's job is polled again after a gateway's timeout, not once the serv
 test("a download cut off midway goes on from where it was cut", async (t) => {
   const file = Uint8Array.from({ length: 1000 }, (_, i) => i % 251);
   const ranges: (string | null)[] = [];
-  t.mock.method(globalThis, "fetch", async (_url: string, init: { headers: Record<string, string> }) => {
+  t.mock.method(globalThis, "fetch", async (_: string, init: { headers: Record<string, string> }) => {
     const range = init.headers.range ?? null;
     ranges.push(range);
     const from = range ? Number(range.slice("bytes=".length, -1)) : 0;
