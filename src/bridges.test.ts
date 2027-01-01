@@ -558,7 +558,10 @@ test("a boardwalk's deck is the same at a slant far from the origin, and where t
   const hollow = (e: number) => (e <= 10 || e >= 40 ? 100 : 98);
   const deckOf = (place: (p: Point) => Point, ground: (e: number) => number | undefined) => {
     const boardwalk: BridgeLine = { bridge: true, boardwalk: true, line: [[0, 0], [23, 0], [50, 0]].map((p) => place(p as Point)) };
-    setBridgeDecks([boardwalk], (e, n) => ground(Math.round((place === moved ? movedBack([e, n]) : [e, n])[0] * 1e6) / 1e6));
+    setBridgeDecks([boardwalk], (e, n) => {
+      const [x] = place === moved ? movedBack([e, n]) : [e, n];
+      return ground(Math.round(defined(x) * 1e6) / 1e6);
+    });
     return boardwalk.deck && [0, 5, 10, 25, 45, 50].map((x) => Math.round(deckAt(boardwalk.line, defined(boardwalk.deck), place([x, 0])) * 100) / 100);
   };
   const straight = deckOf((p) => p, hollow);
