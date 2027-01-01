@@ -31,6 +31,7 @@ export interface DeckRoom<T> {
   inOutline?: (p: Point) => boolean;
 }
 const EMBANKMENT_STEP_M = 1;
+const SAME_LENGTH_M = 1e-6;
 const APPROACH_STEP_M = 2;
 const APPROACH_REACH_M = 24;
 /** In a step: where the ground rises less, it has stopped rising steeply */
@@ -183,6 +184,13 @@ export function setBridgeDecks<T extends BridgeLine>(
   // a junction of bridge lines has no ground of its own: it hangs between the spans' other ends like a stretched net
   const junction = (k: string) => (byEnd.get(k) ?? []).length > 2;
   const ends = new Map<string, { height: number | undefined; approaches: Approach<T>[] }>();
+  const farEnd = ({ line: { line }, atStart }: Approach<T>) => (atStart ? line[line.length - 1] : line[0]);
+  const waysPast = (a: Approach<T>): Approach<T>[] => {
+    const far = farEnd(a);
+    const past = (onward.get(key(far)) ?? []).filter((l) => l !== a.line);
+    const allOnGround = past.every((l) => onGround(l) && !telling(l) && l.deck === undefined);
+    return lineLength(a.line.line) < APPROACH_STEP_M && !byEnd.has(key(far)) && allOnGround ? past.map((l) => approach(l, key(l.line[0]) === key(far), heightAt, room.inOutline)) : [];
+  };
   for (const { points } of spans) {
     for (const end of [points[0].p, points[points.length - 1].p]) {
       if (ends.has(key(end)) || junction(key(end))) {
@@ -194,7 +202,7 @@ export function setBridgeDecks<T extends BridgeLine>(
       const through = (atPoint.get(key(end)) ?? []).filter((o) => !spanned(o));
       // an end going into a building is at whatever floor, not at the ground
       const free = (indoors(end) && leading.length === 0) || (lifting && through.length === 0);
-      const heights = [free ? undefined : heightAt(...end), ...approaches.map((a) => a.top)].filter((h) => h !== undefined);
+      const heights = [free ? undefined : heightAt(...end), ...approaches.flatMap((a) => [a.top, ...risingTops(waysPast(a))])].filter((h) => h !== undefined);
       ends.set(key(end), { height: heights.length > 0 ? Math.max(...heights) : undefined, approaches });
     }
   }
@@ -387,12 +395,30 @@ export function setBridgeDecks<T extends BridgeLine>(
     const heights = (byEnd.get(k) ?? []).flatMap((b) => (b.deck ? [key(b.line[0]) === k ? b.deck[0] : b.deck[b.deck.length - 1]] : []));
     return heights.length > 0 ? Math.max(...heights) : undefined;
   };
+  const overDip = (a: Approach<T>, height: number) => {
+    const ways = waysPast(a);
+    const length = lineLength(a.line.line);
+    const foot = height - room.grade(a.line) * length;
+    const ground = heightAt(...farEnd(a));
+    if (ways.length === 0 || ground === undefined || foot - ground < APPROACH_RISE_M) {
+      return undefined;
+    }
+    const legs = ways.map((way) => embankment(way, foot, room.grade(way.line), heightAt));
+    return legs.every((leg) => leg.length <= APPROACH_REACH_M && leg.length < lineLength(leg.line.line)) ? { length, foot, legs } : undefined;
+  };
   for (const [k, end] of ends) {
     const landing = raised.get(k);
     for (const a of end.approaches) {
       const ramp = landing === undefined ? a : embankment(a, landing, room.grade(a.line), heightAt);
       const height = landing ?? deckEnd(k) ?? end.height;
-      if (height !== undefined && ramp.length > 0) {
+      if (height === undefined) {
+        continue;
+      }
+      const over = overDip(a, height);
+      if (over) {
+        raiseApproach(lines, { ...a, length: over.length }, height, heightAt, over.foot);
+        over.legs.forEach((leg) => raiseApproach(lines, leg, over.foot, heightAt, over.foot - room.grade(leg.line) * leg.length));
+      } else if (ramp.length > 0) {
         raiseApproach(lines, ramp, height, heightAt);
       }
     }
@@ -563,12 +589,17 @@ function alongLine(line: Point[], at: Map<number, number>, p: Point): number {
   return best.d;
 }
 
+function risingTops<T>(ways: Approach<T>[]): (number | undefined)[] {
+  return ways.every((way) => way.length > 0) ? ways.map((way) => way.top) : [];
+}
+
+function lineLength(line: Point[]): number {
+  return line.reduce((sum, p, i) => (i === 0 ? 0 : sum + Math.hypot(p[0] - line[i - 1][0], p[1] - line[i - 1][1])), 0);
+}
+
 function embankment<T extends BridgeLine>(a: Approach<T>, height: number, grade: number, heightAt: (e: number, n: number) => number | undefined): Approach<T> {
   const points = a.atStart ? a.line.line : [...a.line.line].reverse();
-  let total = 0;
-  for (let i = 1; i < points.length; i++) {
-    total += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
-  }
+  const total = lineLength(points);
   const above = (d: number) => {
     const p = pointAlong(points, d);
     const ground = p && heightAt(...p);
@@ -609,14 +640,15 @@ function approach<T extends BridgeLine>(line: T, atStart: boolean, heightAt: (e:
   return { line, atStart, length, top };
 }
 
-function raiseApproach<T extends BridgeLine>(lines: T[], a: Approach<T>, height: number, heightAt: (e: number, n: number) => number | undefined): void {
+function raiseApproach<T extends BridgeLine>(lines: T[], a: Approach<T>, height: number, heightAt: (e: number, n: number) => number | undefined, foot?: number): void {
   const points = a.atStart ? a.line.line : [...a.line.line].reverse();
   const ramp: Point[] = [points[0]];
   let travelled = 0;
   let i = 1;
   for (; i < points.length; i++) {
     const step = Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
-    if (travelled + step >= a.length) {
+    const past = travelled + step - a.length;
+    if (i < points.length - 1 ? past >= 0 : past > SAME_LENGTH_M) {
       break;
     }
     travelled += step;
@@ -627,7 +659,7 @@ function raiseApproach<T extends BridgeLine>(lines: T[], a: Approach<T>, height:
   if (!whole) {
     ramp.push(end);
   }
-  const low = heightAt(...ramp[ramp.length - 1]) ?? height;
+  const low = foot ?? heightAt(...ramp[ramp.length - 1]) ?? height;
   let along = 0;
   const deck = ramp.map((p, k) => {
     along += k > 0 ? Math.hypot(p[0] - ramp[k - 1][0], p[1] - ramp[k - 1][1]) : 0;
