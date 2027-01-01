@@ -16,6 +16,10 @@ Run the mutants once the tests pass, on a change of what the code works out. For
 that tells it from the code, unless the two do the same: a score is no goal, and nothing fails by it. By default only
 the tests nearest to a file run; `-- --all-tests` runs all that reach it.
 
+A cloud session's own Node is older than `package.json` asks for (`engines`), which most checks do not mind. Where one
+fails there, run it with the Node asked for (`. /opt/nvm/nvm.sh && nvm install <version>`, seconds) before looking for the
+fault in the code.
+
 ## Docs
 
 - The README says what the package makes, from which sources, how to use it (options, exports, the tiles' format),
