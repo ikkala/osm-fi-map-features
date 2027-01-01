@@ -101,16 +101,26 @@ test("the command finds the comments not allowed, on disk or in the commit, allo
   assert.equal(run("--allow", "README.md", "text").length, 1);
 });
 
-test("allowing a comment asks the developer, however it is done", (t) => {
+test("allowing comments asks the developer, showing each with its file, and only in a command that does nothing else", (t) => {
   const root = repository(t);
-  const run = (command: string) => decide({ tool_name: "Bash", tool_input: { command } }, root)?.permissionDecision;
-  assert.equal(run(`npm run comments -- --allow ${FILE} "why"`), "ask");
-  assert.equal(run("node scripts/checkComments.ts --allow"), "ask");
-  assert.equal(run(`echo "  why" >> ${ALLOWED_FILE}`), "ask");
-  assert.equal(run("npm run comments"), undefined);
-  assert.equal(run(`git add ${ALLOWED_FILE}`), undefined);
-  assert.equal(run(`cd . && npm run -s comments -- --allow`), "ask");
-  assert.equal(run(`Set-Content -Path ${ALLOWED_FILE} -Value "why"`), "ask");
+  const run = (command: string) => decide({ tool_name: "Bash", tool_input: { command } }, root);
+  const allow = (text: string) => `npm run comments -- --allow ${FILE} ${text}`;
+  const one = run(`cd "a dir" && ${allow('"why \\"so\\" it is"')}`);
+  assert.equal(one?.permissionDecision, "ask");
+  assert.ok(one.permissionDecisionReason.startsWith(`Do you approve this comment in the code?\n\n${FILE}:\n  why "so" it is\n`), one.permissionDecisionReason);
+  const two = run(`${allow('"first"')}; ${allow("'second'")}`);
+  assert.equal(two?.permissionDecision, "ask");
+  assert.match(two.permissionDecisionReason, /these 2 comments[^]*first[^]*second/);
+
+  for (const command of [`${allow('"why"')}; git status`, `npm test && ${allow('"why"')}`, allow(""), "node scripts/checkComments.ts --allow", "cd . && npm run -s comments -- --allow"]) {
+    assert.equal(run(command)?.permissionDecision, "deny", command);
+  }
+  for (const command of [`echo "  why" >> ${ALLOWED_FILE}`, `Set-Content -Path ${ALLOWED_FILE} -Value "why"`]) {
+    assert.equal(run(command)?.permissionDecision, "deny", command);
+  }
+  for (const command of ["npm run comments", "npm run comments -- --prune", `git add ${ALLOWED_FILE}`]) {
+    assert.equal(run(command), undefined, command);
+  }
 });
 
 test("a command that only speaks of allowing, or reads the list, does not ask", (t) => {
@@ -123,7 +133,7 @@ test("a command that only speaks of allowing, or reads the list, does not ask", 
   assert.equal(run("node -e 'const file = () => `${dir}/allowed-comments.txt`'"), undefined);
 });
 
-test("changing the list of allowed comments asks the developer", (t) => {
+test("the list of allowed comments is not edited by hand", (t) => {
   const root = repository(t);
-  assert.equal(decide({ tool_name: "Edit", tool_input: { file_path: path.join(root, ALLOWED_FILE), old_string: "a", new_string: "b" } }, root)?.permissionDecision, "ask");
+  assert.equal(decide({ tool_name: "Edit", tool_input: { file_path: path.join(root, ALLOWED_FILE), old_string: "a", new_string: "b" } }, root)?.permissionDecision, "deny");
 });

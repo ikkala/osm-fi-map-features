@@ -12,6 +12,33 @@ export interface Decision {
 const RUNS_ALLOW = /(?:^|[\n;&|(])\s*(?:npm\b[^\n;&|"'`]*\scomments\s+--|node\s[^\n;&|"'`]*checkComments\.ts)\s+--allow\b/;
 const WRITES_LIST = /(?:>\s*|\btee\s+(?:-a\s+)?|\bsed\s+-i[^\n;&|]*\s|\b(?:Set-Content|Add-Content|Out-File)\s[^\n;&|]*?)["']?[\w./\\:~-]*allowed-comments\.txt/;
 
+const ALLOWS_ONE = /(?:npm\b[^\n;&|"'`]*\scomments\s+--|node\s[^\n;&|"'`]*checkComments\.ts)\s+--allow\s+([\w./-]+)\s+(?:"((?:[^"\\]|\\.)*)"|'([^']*)')/g;
+const ONLY_CHANGES_DIRECTORY = /^(?:\s|;|&&|cd\s+(?:"[^"]*"|[^\s;&|"]+))*$/;
+
+function allowing(command: string): Decision {
+  const asked = [...command.matchAll(ALLOWS_ONE)].map(([, file = "", quoted, singleQuoted]) => ({ file, text: quoted?.replaceAll('\\"', '"') ?? singleQuoted ?? "" }));
+  if (asked.length === 0 || !ONLY_CHANGES_DIRECTORY.test(command.replace(ALLOWS_ONE, ""))) {
+    return {
+      permissionDecision: "deny",
+      permissionDecisionReason: 'The developer is to see what they approve: allow comments in a command that does nothing else, each by its file and text (--allow <file> "<text>"), and say in its description why the code cannot tell it.',
+    };
+  }
+  return {
+    permissionDecision: "ask",
+    permissionDecisionReason: [
+      asked.length === 1 ? "Do you approve this comment in the code?" : `Do you approve these ${asked.length} comments in the code?`,
+      ...asked.flatMap(({ file, text }) => ["", `${file}:`, `  ${text}`]),
+      "",
+      "Yes only adds it to the allowed comments. No: the code goes without it.",
+    ].join("\n"),
+  };
+}
+
+const LIST_CHANGED_BY_HAND: Decision = {
+  permissionDecision: "deny",
+  permissionDecisionReason: 'The list of allowed comments is changed by its own command alone: npm run comments -- --allow <file> "<text>", which asks the developer, or -- --prune.',
+};
+
 function edited(content: string, edit: unknown): string {
   const textAt = (key: string) => (optionalString(field(edit, key)) ?? "").replaceAll("\r\n", "\n");
   const [from, to] = [textAt("old_string"), textAt("new_string")];
@@ -21,8 +48,11 @@ function edited(content: string, edit: unknown): string {
 export function decide(call: unknown, root: string): Decision | undefined {
   const input = field(call, "tool_input");
   const command = optionalString(field(input, "command")) ?? "";
-  if (RUNS_ALLOW.test(command) || WRITES_LIST.test(command)) {
-    return { permissionDecision: "ask", permissionDecisionReason: "This allows comments in the code: only the developer approves them" };
+  if (WRITES_LIST.test(command)) {
+    return LIST_CHANGED_BY_HAND;
+  }
+  if (RUNS_ALLOW.test(command)) {
+    return allowing(command);
   }
   const target = optionalString(field(input, "file_path"));
   if (target === undefined) {
@@ -30,7 +60,7 @@ export function decide(call: unknown, root: string): Decision | undefined {
   }
   const file = path.relative(root, path.resolve(root, target)).replaceAll("\\", "/");
   if (file === ALLOWED_FILE) {
-    return { permissionDecision: "ask", permissionDecisionReason: "This changes the list of allowed comments: only the developer approves them" };
+    return LIST_CHANGED_BY_HAND;
   }
   if (!isCommentFree(file)) {
     return undefined;
