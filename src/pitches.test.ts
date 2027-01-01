@@ -81,6 +81,8 @@ test("a pitch or a paved area whose ground is level but for a little gets its me
   const ditched = area("w3", [[200, 0], [240, 0], [240, 20], [200, 20]]);
   const grass: Area = { osm: "w4", kind: "grass", polygon: { outer: [[300, 0], [340, 0], [340, 20], [300, 20]], holes: [] } };
   const parking: Area = { osm: "w5", kind: "paved", polygon: { outer: [[400, 0], [440, 0], [440, 20], [400, 20]], holes: [] } };
+  const rubber: Area = { ...parking, osm: "w6", surface: "rubber" };
+  const rubberPitch: Area = { ...level, osm: "w7", surface: "tartan" };
   const heightAt = (e: number, n: number) => {
     if (e < 50) {
       return 96 + (e / 40) * 0.4;
@@ -90,7 +92,9 @@ test("a pitch or a paved area whose ground is level but for a little gets its me
     }
     return e < 202 && n < 2 ? 94 : 98 + (n / 20) * 0.2;
   };
-  assert.equal(setLevelTops([level, slope, ditched, grass, parking], heightAt), 3);
+  assert.equal(setLevelTops([level, slope, ditched, grass, parking, rubber, rubberPitch], heightAt), 4);
+  assert.equal(rubber.top, undefined, "rubber paving follows the ground");
+  assert.equal(rubberPitch.top, level.top);
   assert.equal(defined(parking.top).toFixed(1), "98.1");
   assert.equal(defined(level.top).toFixed(1), "96.2");
   assert.equal(slope.top, undefined);
