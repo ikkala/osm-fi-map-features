@@ -38,6 +38,10 @@ fault in the code.
   never tells a reason, nor is it a sentence, and no function or type is made only to carry a comment's words. The
   exported types and options may tell their unit, order, coordinate system and what a missing value means. A comment
   that tells a reason, a quirk or a contract goes only with what it tells of, not because the code looks evident without it.
+  When a change makes an allowed comment untrue, don't reword it: first let names, types and tests tell what it told,
+  and take it out of the code and of `allowed-comments.txt`, without asking. What they already tell, as which test
+  holds a thing to a rule, needs no comment. Only what the code still cannot tell is proposed to the developer, in its
+  new words; and say in the reply which comments went.
   A hook of Claude Code, the commit's hook and a test (`scripts/comments.ts`) let through only the comments of
   `allowed-comments.txt`: propose a new one to the developer at the end of the work, and add it, once approved, with
   `npm run comments -- --allow <file> "<text>"`.
