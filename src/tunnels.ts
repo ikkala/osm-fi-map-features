@@ -1,5 +1,5 @@
 // OSM does not tell a tunnel's depth: the floors are solved (floors.ts) from the ground at its portals and over it.
-import { pointAlong } from "./bridges.ts";
+import { deckAt, pointAlong } from "./bridges.ts";
 import { densify, distancesAlong, distanceToRing, distanceToSegment, grownRect, inRect, lineLength, pointsEveryMeter, MinHeap, nearestOnLine, pointInPolygon, pointKey, pushTo, rectsMeet, ringEdges, type Point } from "./geometry.ts";
 import { openPassages } from "./passages.ts";
 import { inTunnel, offStructures, profileOf } from "./profile.ts";
@@ -288,6 +288,7 @@ function linkPoints(tunnels: Way[], levels: ReadonlyMap<Way, number[]>): { nodes
   const through = new Map<string, Way[]>();
   for (const way of tunnels) {
     way.line = densify(way.line, FLOOR_STEP_M);
+    delete way.deck;
     for (const p of way.line) {
       pushTo(through, key(p), way);
     }
@@ -824,8 +825,13 @@ export function splitRampsOut<T extends Way>(ways: T[], network: TunnelNetwork):
           break;
         }
         const rest = [endPoint, ...outward.filter((_, i) => itemAt(along, i) > end)];
-        way.line = atStart ? rest : rest.reverse();
-        added.push({ ...way, line: atStart ? ramp : ramp.reverse(), floor: atStart ? heights : heights.reverse() });
+        const { line, deck } = way;
+        const deckAlong = (points: Point[]) => deck && { deck: points.map((p) => deckAt(line, deck, p)) };
+        if (!atStart) {
+          [rest, ramp, heights].forEach((list) => list.reverse());
+        }
+        added.push({ ...way, line: ramp, floor: heights, ...deckAlong(ramp) });
+        Object.assign(way, { line: rest, ...deckAlong(rest) });
       }
     }
     if (onward.size === 0) {

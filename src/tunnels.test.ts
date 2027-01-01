@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { setBridgeDecks } from "./bridges.ts";
 import type { Point, Polygon } from "./geometry.ts";
 import type { Building, MapFeatures, Rail, Road } from "./osm.ts";
 import { inTunnel } from "./profile.ts";
 import { firstOf, itemAt, lastOf, pairsOf } from "./sequences.ts";
 import { defined, without } from "./testing.ts";
+import { cutIntoTiles } from "./tiles.ts";
 import { easedDepth, solveFloors, type KnownFloor } from "./floors.ts";
 import { loadLp } from "./lp.ts";
 import { BED_M, CAR_PARK_CLEARANCE_M, COVER_M, WALL_FOOTING_M, fitRoomsUnderDecks, openPortals, portalWallsAt, raiseToWalls, splitRampsOut, roomHeight, setTunnelRooms, tunnelNetwork, uncoverAtGrade, WATER_DEPTH_M } from "./tunnels.ts";
@@ -277,6 +279,40 @@ test("stairs up out of an underpass where it goes on past them rise from its flo
   // level for the room's 3 m, then 10 m up at the stairs' grade, the ground met at the next 2 m step
   const ramp = defined(map.roads.find((r) => r.osm === "w2" && r.floor));
   assert.deepEqual([ramp.line, round(ramp.floor)], [[[50, 0], [50, -3], [50, -14]], [100, 100, 106]]);
+});
+
+test("a tunnel a bridge leads straight into, up a steep hill, goes by its floor, not by the bridge's approach", () => {
+  const ground = (e: number) => (e < -30 ? 100 : e < 0 ? 90 : e < 100 ? 100 + Math.min(e, 20) : 100);
+  const map = features([
+    road("w2", [[-90, 50], [-30, 50]]),
+    road("w3", [[-30, 50], [0, 50]], { bridge: true, layer: 1 }),
+    road("w1", [[0, 50], [100, 50]], { tunnel: true, layer: -1 }),
+    road("w4", [[100, 50], [150, 50]]),
+  ]);
+  const tunnelIn = (roads: readonly Road[]) => roads.filter(({ osm }) => osm === "w1");
+  setBridgeDecks(map.roads, ground);
+  assert.ok(tunnelIn(map.roads).some(({ deck }) => deck), "the approach reaches into the tunnel");
+  solveTunnels(map, ground);
+  const inTile = tunnelIn(cutIntoTiles(map, [{ x: 0, y: 0 }], 100).flatMap(({ roads }) => roads));
+  for (const ways of [tunnelIn(map.roads), inTile]) {
+    assert.ok(ways.length > 0);
+    assert.deepEqual(ways.map(({ deck, floor }) => [deck, floor?.length]), ways.map(({ line }) => [undefined, line.length]));
+  }
+});
+
+test("a boardwalk split at the ramp out of a tunnel has its deck's height at each point of both parts", () => {
+  const ground = (e: number, n: number) => 104 - (Math.abs(e - 50) > 45 && Math.abs(n) < 3 ? 4 : 0);
+  const hall = road("w1", [[0, 0], [50, 0], [100, 0]], { kind: "footway", width: 3, tunnel: true, layer: -1 });
+  const stairs = road("w2", [[50, 0], [50, -30]], { kind: "steps", width: 2, bridge: true, boardwalk: true });
+  const map = features([road("w3", [[-50, 0], [0, 0]], { kind: "footway" }), hall, road("w4", [[100, 0], [150, 0]], { kind: "footway" }), stairs]);
+  setBridgeDecks(map.roads, ground);
+  const [foot, head] = [firstOf(defined(stairs.deck)), lastOf(defined(stairs.deck))];
+  solveTunnels(map, ground);
+  const parts = map.roads.filter(({ osm }) => osm === "w2");
+  assert.equal(parts.length, 2);
+  for (const { line, deck } of parts) {
+    assert.deepEqual(round(deck), round(line.map(([, n]) => foot + ((head - foot) * -n) / 30)));
+  }
 });
 
 test("a way ending at a ramp on its way ramps on from the ramp's floor there; a way passing through does not", () => {
