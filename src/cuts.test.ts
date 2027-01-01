@@ -23,12 +23,12 @@ test("cutLid covers a tunnel in a cut at the ground beside it, and not one under
 });
 
 test("cutLid leaves room for vehicles under a lid over a shallow cut", () => {
-  const shallow = (e: number, n: number) => (Math.abs(n) <= 4 ? 95 : 99);
+  const shallow = (_e: number, n: number) => (Math.abs(n) <= 4 ? 95 : 99);
   assert.deepEqual(cutLid([[10, 0], [50, 0]], shallow, FIXED_COVER_CLEARANCE_M.vehicles), [95 + FIXED_COVER_CLEARANCE_M.vehicles + LID_THICKNESS_M, 95 + FIXED_COVER_CLEARANCE_M.vehicles + LID_THICKNESS_M]);
 });
 
 test("coverCutTunnels leaves each tunnel in a shallow cut its users' least room under the lid", () => {
-  const shallow = (e: number, n: number) => (Math.abs(n) <= 4 ? 95 : 99);
+  const shallow = (_e: number, n: number) => (Math.abs(n) <= 4 ? 95 : 99);
   const path = road("w1", [[10, 0], [50, 0]], { kind: "footway", width: 2, layer: -1, tunnel: true });
   const tram = rail("w2", [[10, 1], [50, 1]], { kind: "tram", layer: -1, tunnel: true });
   const features: MapFeatures = { roads: [path], rails: [tram], buildings: [], areas: [], trees: [], lamps: [], crossings: [], signals: [], gates: [], barriers: [], playEquipment: [], bridgeDecks: [] };

@@ -392,7 +392,7 @@ export function lowerUnderBridges<T extends Way>(
       const copy = { ...way, line: piece.line };
       if (piece.floor) {
         copy.floor = piece.floor;
-        if (isRoad(copy)) {
+        if (isRoad(copy) && piece.room !== undefined) {
           copy.room = piece.room;
         }
       }
@@ -401,7 +401,7 @@ export function lowerUnderBridges<T extends Way>(
     way.line = head.line;
     if (head.floor) {
       way.floor = head.floor;
-      if (isRoad(way)) {
+      if (isRoad(way) && head.room !== undefined) {
         way.room = head.room;
       }
     }

@@ -1,5 +1,3 @@
-// The stages are in the order MapBuilder runs them. Each takes what the stages it depends on return (`after`, where it
-// only has to follow one), which tells their order. The types hold only part of it: some of them are the same shape.
 import { applyAges } from "./ages.ts";
 import { applyRegister, BUILDING_REGISTER_ATTRIBUTION, fetchBuildingRegister } from "./buildingRegister.ts";
 import { leaveOutOnDecks, openBarriers } from "./barriers.ts";
@@ -323,7 +321,7 @@ function mmlRequest(buildings: Building[], apiKey: string, sources: Sources, log
 }
 
 /** After registerStage, where the parts take their outlines' roof colours, for those still without one */
-export async function roofColourStage(world: OsmWorld, sources: Sources, after: Registered, logger: Logger): Promise<string[]> {
+export async function roofColourStage(world: OsmWorld, sources: Sources, _after: Registered, logger: Logger): Promise<string[]> {
   const { mmlApiKey } = sources;
   if (!mmlApiKey) {
     return [];
@@ -373,7 +371,7 @@ export interface Windowed {
   windowed: number;
 }
 
-export function buildingLookStage(world: OsmWorld, after: Registered, logger: Logger): Windowed {
+export function buildingLookStage(world: OsmWorld, _after: Registered, logger: Logger): Windowed {
   const { buildings } = world.features;
   // TODO: measure guessed heights and roof shapes from the MML laser scanning point cloud too, not only bring
   // measured tops down to it (laserScanning.ts; mind trees and newer buildings).
@@ -388,7 +386,7 @@ export function buildingLookStage(world: OsmWorld, after: Registered, logger: Lo
 }
 
 /** After the windows, as doors are guessed for the buildings that have them */
-export async function detailStage(world: OsmWorld, sources: Sources, after: Windowed, logger: Logger): Promise<Fairway[]> {
+export async function detailStage(world: OsmWorld, sources: Sources, _after: Windowed, logger: Logger): Promise<Fairway[]> {
   const { features, playgrounds } = world;
   const { origin } = sources;
   let fairways: Fairway[] = [];
@@ -656,7 +654,7 @@ export async function treeStage(world: OsmWorld, sources: Sources, treeSources: 
   return attributions;
 }
 
-export function streetStage(world: OsmWorld, heightAt: HeightAt | undefined, after: Decked | undefined, within: Rect, logger: Logger): void {
+export function streetStage(world: OsmWorld, heightAt: HeightAt | undefined, _after: Decked | undefined, within: Rect, logger: Logger): void {
   const { features, streetNodes } = world;
   const water = features.areas.filter((area) => area.kind === "water").map((area) => area.polygon);
   const implied = fillLitWays(features.lamps, features.roads, features.rails, water, world.bridgeOutlines);

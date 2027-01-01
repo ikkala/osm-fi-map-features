@@ -4,6 +4,7 @@ import type { Point } from "./geometry.ts";
 import type { Pier } from "./landmarks.ts";
 import type { Road } from "./osm.ts";
 import { setPierDecks } from "./pierDecks.ts";
+import { without } from "./testing.ts";
 
 const way = (...line: Point[]): Road => ({ osm: "w1", kind: "footway", width: 2, layer: 0, bridge: false, tunnel: false, line });
 const [bankM, waterM] = [79, 77];
@@ -22,6 +23,6 @@ test("a long way ending on a pier, a bridge, and a pier that does not tell its h
   const long = way([2, -40], [2, 5]);
   const bridge = { ...way([2, 5], [2, 30]), bridge: true };
   assert.equal(setPierDecks([long, bridge], [pier], heightAt), 0);
-  assert.equal(setPierDecks([way([2, 5], [2, 30])], [{ ...pier, height: undefined }], heightAt), 0);
+  assert.equal(setPierDecks([way([2, 5], [2, 30])], [without(pier, "height")], heightAt), 0);
   assert.equal(setPierDecks([way([2, 5], [2, 30])], [pier], () => undefined), 0);
 });

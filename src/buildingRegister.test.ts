@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Point } from "./geometry.ts";
-import { estimatedLevels, type Building, type BuildingUse } from "./osm.ts";
+import { estimatedLevels, truthy, type Building, type BuildingUse } from "./osm.ts";
 import { applyRegister, parseBuildingRegister, type RegisterBuilding } from "./buildingRegister.ts";
+import { without } from "./testing.ts";
 
 function square(x: number, size: number, extra: Partial<Building> = {}): Building {
   const outer: Point[] = [[x, 0], [x + size, 0], [x + size, size], [x, size]];
@@ -48,9 +49,9 @@ test("parseBuildingRegister keeps standing buildings with their storeys, facade,
 
 test("applyRegister replaces estimated heights and sets materials from the points inside", () => {
   const estimated = square(0, 10);
-  const tagged = square(20, 10, { height: 30, heightEstimated: undefined, levels: 8, material: "glass", year: 2001 });
+  const tagged: Building = without(square(20, 10, { height: 30, levels: 8, material: "glass", year: 2001 }), "heightEstimated");
   const empty = square(40, 10);
-  const at = (e: number, n: number, floors?: number, facade?: string, use?: BuildingUse, year?: number): RegisterBuilding => ({ longitude: e, latitude: n, floors, facade, use, year });
+  const at = (e: number, n: number, floors?: number, facade?: string, use?: BuildingUse, year?: number): RegisterBuilding => ({ longitude: e, latitude: n, ...truthy({ floors, facade, use, year }) });
   const register = [at(2, 2, 2, "wood", "house", 1950), at(8, 8, 5, "brick", "apartments", 1912), at(9, 1, 1, "brick", "apartments"), at(25, 5, 4, "concrete", undefined, 1980), at(100, 100, 3)];
   const match = applyRegister([estimated, tagged, empty], register, (r) => [r.longitude, r.latitude]);
   assert.deepEqual(match, { matched: 2, heights: 1, materials: 1, frames: 0, unmatched: 1, elsewhere: 0, attics: 0, uncounted: 0, wings: 0, adjoined: 0 });
@@ -85,7 +86,7 @@ test("applyRegister takes no materials from another wing's register building", (
   const undated = square(60, 10, { startDate: "1890s" });
   const wings = [square(10, 10, { startDate: "1968" }), square(40, 10), square(70, 10)];
   const alone = square(100, 10, { startDate: "1881" });
-  const at = (e: number, year?: number, area = 500): RegisterBuilding => ({ longitude: e, latitude: 5, floors: 2, area, facade: "brick", frame: "concrete", year });
+  const at = (e: number, year?: number, area = 500): RegisterBuilding => ({ longitude: e, latitude: 5, floors: 2, area, facade: "brick", frame: "concrete", ...truthy({ year }) });
   const wingsPointInOld = at(5, 1920);
   const register = [wingsPointInOld, at(35, 1910), at(65), at(105, 1990), at(125, 1990, 150)];
   const small = square(120, 10, { startDate: "1907" });
@@ -100,7 +101,7 @@ test("applyRegister takes no materials from another wing's register building", (
 test("applyRegister sets the most common frame material, also where no facade is known and OSM has a material", () => {
   const house = square(0, 10);
   const tagged = square(20, 10, { material: "plaster" });
-  const at = (e: number, frame?: string): RegisterBuilding => ({ longitude: e, latitude: 5, frame });
+  const at = (e: number, frame: string): RegisterBuilding => ({ longitude: e, latitude: 5, frame });
   const match = applyRegister([house, tagged], [at(2, "wood"), at(4, "wood"), at(6, "brick"), at(25, "concrete")], (r) => [r.longitude, r.latitude]);
   assert.equal(match.frames, 2);
   assert.deepEqual([house.frameMaterial, house.material], ["wood", undefined]);

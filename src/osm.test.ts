@@ -7,7 +7,7 @@ import { crossing, type Point } from "./geometry.ts";
 import { inTunnel } from "./profile.ts";
 import { LocalProjection } from "./projection.ts";
 import { cutIntoTiles, tilePieces, tilesCovering, tilesCoveringAny } from "./tiles.ts";
-import { defined, parseWorld } from "./testing.ts";
+import { defined, parseWorld, without } from "./testing.ts";
 
 const origin = { latitude: 61.5, longitude: 23.75 };
 const projection = new LocalProjection(origin);
@@ -478,7 +478,7 @@ test("cutIntoTiles cuts kerbs at the tiles' edges, and gives none where the feat
   const [west, east] = cutIntoTiles(features, keys, 100);
   const ends = (tile: typeof west) => tile.kerbs?.map((k) => [k.osm, k.line.map(([e]) => Math.round(e))]);
   assert.deepEqual([ends(west), ends(east)], [[["w1", [50, 100]]], [["w1", [100, 150]]]]);
-  assert.equal(cutIntoTiles({ ...features, kerbs: undefined }, keys, 100)[0].kerbs, undefined);
+  assert.equal(cutIntoTiles(without(features, "kerbs"), keys, 100)[0].kerbs, undefined);
 });
 
 test("parseOsm runs a closed way's line back to its start", () => {
@@ -1222,7 +1222,7 @@ test("parts take the frame and roof material of their outline", () => {
     osm: "w1", kind: "church", part: false, hasParts: true, height: 20, minHeight: 0, frameMaterial: "brick", roofMaterial: "copper",
     polygon: { outer: [[0, 0], [20, 0], [20, 20], [0, 20]], holes: [] },
   };
-  const part: Building = { ...outline, osm: "w2", part: true, hasParts: false, frameMaterial: undefined, roofMaterial: undefined, polygon: { outer: [[5, 5], [10, 5], [10, 10], [5, 10]], holes: [] } };
+  const part: Building = { ...without(outline, "frameMaterial", "roofMaterial"), osm: "w2", part: true, hasParts: false, polygon: { outer: [[5, 5], [10, 5], [10, 10], [5, 10]], holes: [] } };
   const tagged: Building = { ...part, osm: "w3", roofMaterial: "glass", polygon: { outer: [[12, 12], [15, 12], [15, 15], [12, 15]], holes: [] } };
   assert.equal(inheritFromOutlines([outline, part, tagged]), 2);
   assert.deepEqual([part.frameMaterial, part.roofMaterial, tagged.frameMaterial, tagged.roofMaterial], ["brick", "copper", "brick", "glass"]);
@@ -1233,7 +1233,7 @@ test("parts take their outline's year or start_date unless they have either", ()
     osm: "w1", kind: "yes", part: false, hasParts: true, height: 20, minHeight: 0, startDate: "C19",
     polygon: { outer: [[0, 0], [20, 0], [20, 20], [0, 20]], holes: [] },
   };
-  const part: Building = { ...outline, osm: "w2", part: true, hasParts: false, startDate: undefined, polygon: { outer: [[5, 5], [10, 5], [10, 10], [5, 10]], holes: [] } };
+  const part: Building = { ...without(outline, "startDate"), osm: "w2", part: true, hasParts: false, polygon: { outer: [[5, 5], [10, 5], [10, 10], [5, 10]], holes: [] } };
   const dated: Building = { ...part, osm: "w3", year: 1971, polygon: { outer: [[12, 12], [15, 12], [15, 15], [12, 15]], holes: [] } };
   inheritFromOutlines([outline, part, dated]);
   assert.deepEqual([part.year, part.startDate, dated.year, dated.startDate], [undefined, "C19", 1971, undefined]);

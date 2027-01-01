@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { Point, Polygon } from "./geometry.ts";
 import type { Building, MapFeatures, Rail, Road } from "./osm.ts";
 import { inTunnel } from "./profile.ts";
-import { defined } from "./testing.ts";
+import { defined, without } from "./testing.ts";
 import { easedDepth, solveFloors, type KnownFloor } from "./floors.ts";
 import { loadLp } from "./lp.ts";
 import { BED_M, CAR_PARK_CLEARANCE_M, COVER_M, WALL_FOOTING_M, fitRoomsUnderDecks, openPortals, portalWallsAt, raiseToWalls, splitRampsOut, roomHeight, setTunnelRooms, tunnelNetwork, uncoverAtGrade, WATER_DEPTH_M } from "./tunnels.ts";
@@ -96,7 +96,7 @@ test("a portal's floor is the ramp's just outside it, not the top of the portal'
 });
 
 test("under a bridge the floor goes level between its portals, not down under the model's span", () => {
-  const ground = (e: number, n: number) => (n <= 0 || n >= 60 ? 83 : 86);
+  const ground = (_e: number, n: number) => (n <= 0 || n >= 60 ? 83 : 86);
   const floors = (underBridge?: (p: Point) => boolean) => {
     const tunnel = road("w1", [[0, 0], [0, 60]], { kind: "footway", width: 5, tunnel: true, layer: -1 });
     solveTunnels(features([road("w2", [[0, -20], [0, 0]], { kind: "footway", width: 2.5 }), tunnel, road("w3", [[0, 60], [0, 80]], { kind: "footway", width: 2.5 })]), ground, new Map(), underBridge);
@@ -342,7 +342,7 @@ test("a tunnel's short branch into a building stays in the tunnel it leaves", ()
   assert.equal(uncoverAtGrade(map, () => 100), 0);
   assert.deepEqual([tunnel, branch].map(inTunnel), [true, true]);
   const alone = features([road("w3", branch.line, { tunnel: true, layer: -1, kind: "footway", width: 2.5 })]);
-  alone.buildings.push({ ...house, passages: undefined });
+  alone.buildings.push(without(house, "passages"));
   assert.equal(uncoverAtGrade(alone, () => 100), 1);
 });
 
@@ -878,7 +878,7 @@ test("a known floor with the tunnel's name holds that tunnel's point, not anothe
     const main = road("w1", [[0, 0], [200, 0]], { tunnel: true, layer: -2, name: "Main" });
     const service = road("w4", [[100.5, -30], [100.5, 30]], { kind: "service", width: 4, tunnel: true, layer: -1 });
     const map = features([road("w2", [[-50, 0], [0, 0]]), main, road("w3", [[200, 0], [250, 0]]), road("w5", [[100.5, -80], [100.5, -30]]), service, road("w6", [[100.5, 30], [100.5, 80]])]);
-    solveTunnels(map, () => 100, new Map(), () => false, [{ p: [100.6, 0.5], floor: 80, name }]);
+    solveTunnels(map, () => 100, new Map(), () => false, [{ p: [100.6, 0.5], floor: 80, ...(name !== undefined && { name }) }]);
     return defined(main.floor)[main.line.findIndex(([e]) => e === 100)];
   };
   assert.notEqual(floorAt100(), 80);

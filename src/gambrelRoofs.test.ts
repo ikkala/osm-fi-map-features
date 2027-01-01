@@ -5,7 +5,7 @@ import { distanceToRing, pointInRing, ringArea, type Point, type Polygon } from 
 import { applyLaserShapes, chooseRoofShape } from "./laserRoofShapes.ts";
 import { type Building } from "./osm.ts";
 import { LocalProjection } from "./projection.ts";
-import { defined, parseWorld } from "./testing.ts";
+import { defined, parseWorld, without } from "./testing.ts";
 
 const ANGLE = (50 * Math.PI) / 180;
 const [CX, CY] = [1000, 2000];
@@ -111,7 +111,7 @@ test("a building given a gambrel roof is drawn by its faces, one of its storeys 
   assert.deepEqual(result, { pitched: 1, flattened: 0, gambrel: 1 });
   assert.ok(b.roofFaces && b.roofFaces.triangles.length >= 12, JSON.stringify(b.roofFaces));
   assert.deepEqual([b.roofShape, b.roofAngle, b.roofHeight, b.levels, b.roofLevels], [undefined, undefined, 4.6, 1, 1]);
-  const tagged: Building = { ...b, levels: 2, roofLevels: 1, roofFaces: undefined, roofShape: "gabled", roofShapeEstimated: true };
+  const tagged: Building = { ...without(b, "roofFaces"), levels: 2, roofLevels: 1, roofShape: "gabled", roofShapeEstimated: true };
   applyLaserShapes([tagged], () => ({ shape: "gabled", angle: 0, rise: 4.6, top: 127.5, gambrel: { knee: 0.7, height: 0.65 } }));
   assert.deepEqual([tagged.levels, tagged.roofLevels], [2, 1]);
 });
@@ -138,7 +138,7 @@ test("a height counted from storeys gives way to the measured top the storeys fi
   const counted = house();
   measure(counted);
   assert.deepEqual([counted.height, counted.roofHeight, counted.levels, counted.heightFromLevels], [7.75, 4.75, 1, undefined]);
-  const kept = [house({ heightFromLevels: undefined }), house({ part: true }), house({ levels: 3 })];
+  const kept: Building[] = [without(house(), "heightFromLevels"), house({ part: true }), house({ levels: 3 })];
   kept.forEach(measure);
   assert.deepEqual(kept.map((b) => b.height), [9.4, 9.4, 9.4]);
 });

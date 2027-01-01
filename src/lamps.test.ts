@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { Point } from "./geometry.ts";
 import { placeLamps } from "./lamps.ts";
 import type { Road, StreetLamp } from "./osm.ts";
+import { without } from "./testing.ts";
 
 function road(osm: string, kind: string, line: Point[], extra: Partial<Road> = {}): Road {
   return { osm, kind, width: 8, layer: 0, bridge: false, tunnel: false, line, ...extra };
@@ -28,7 +29,7 @@ test("a lamp with only a path next to it is a low lamp facing the path, and a la
 
 test("OSM's height and direction, and the height of a high mast, are kept", () => {
   const roads = [road("w1", "residential", [[0, 0], [100, 0]])];
-  const lamps = [lamp([10, 5], { height: 6, heightEstimated: undefined, toward: 45 }), lamp([20, 5], { mount: "high", height: 20 })];
+  const lamps: StreetLamp[] = [without(lamp([10, 5], { height: 6, toward: 45 }), "heightEstimated"), lamp([20, 5], { mount: "high", height: 20 })];
   assert.deepEqual(placeLamps(lamps, roads), { facing: 1, heights: 0, onDecks: 0 });
   assert.deepEqual(lamps.map((l) => [l.toward, l.height]), [[45, 6], [270, 20]]);
 });

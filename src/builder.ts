@@ -309,8 +309,9 @@ export class MapBuilder {
       }
       return { cached: fetched.every((f) => f.cached), pieces: fetched };
     };
+    const { osmData } = this.#options;
     const overpass = async (what: string, query: (box: GeoBox) => string, addNew = false, report = addNew) => {
-      const asked = await inPieces(what, (box) => fetchOverpass(query(box), { url: overpassUrl, cache, refresh, local: this.#options.osmData }));
+      const asked = await inPieces(what, (box) => fetchOverpass(query(box), { url: overpassUrl, cache, refresh, ...(osmData && { local: osmData }) }));
       const fetched = { cached: asked.cached, response: mergeOverpass(asked.pieces.map((p) => p.response)) };
       const kept = (elements: OsmElement[]) => ({ ...fetched, response: { ...fetched.response, elements: within ? elementsWithin(elements, within) : elements } });
       if (edits.length === 0) {
@@ -355,7 +356,7 @@ export class MapBuilder {
       attributions.push(ELEVATION_ATTRIBUTION);
       bareStage(world, ground, logger);
       const stepped = groundStepStage(world, ground, logger);
-      const knownFloors = (this.#options.tunnelFloors ?? []).map(({ at, floor, name }) => ({ p: this.#projection.toMeters(at), floor, name }));
+      const knownFloors = (this.#options.tunnelFloors ?? []).map(({ at, floor, name }) => ({ p: this.#projection.toMeters(at), floor, ...(name !== undefined && { name }) }));
       const spanned = spanStage(world, coverStage(world, stepped, logger), logger);
       const tunnelled = tunnelStage(world, spanned, knownFloors, await loadLp(), logger);
       const decked = deckStage(world, tunnelled, logger);

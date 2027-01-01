@@ -4,6 +4,7 @@ import { ringArea, type Point } from "./geometry.ts";
 import { splitByMeasuredParts } from "./measuredParts.ts";
 import type { Building, Road } from "./osm.ts";
 import type { MeasuredPart } from "./roofTops.ts";
+import { without } from "./testing.ts";
 
 const BASE = 90;
 
@@ -119,7 +120,7 @@ test("an outline is left as it is when its parts are of about one height, cover 
   assert.equal(near.hasParts, false);
   assert.equal(splitByMeasuredParts([outline()], [part(0, 10, 6), part(10, 10, 22)]).split, 0);
   assert.equal(splitByMeasuredParts([outline({ hasParts: true })], [part(0, 20, 6), part(20, 20, 22)]).split, 0);
-  assert.equal(splitByMeasuredParts([outline({ base: undefined })], [part(0, 20, 6), part(20, 20, 22)]).split, 0);
+  assert.equal(splitByMeasuredParts([without(outline(), "base")], [part(0, 20, 6), part(20, 20, 22)]).split, 0);
   const [tooSmall, tooLow] = [part(39.5, 0.5, 4), part(0, 20, 1)];
   assert.equal(splitByMeasuredParts([outline()], [part(0, 39.5, 18), tooSmall]).split, 0);
   assert.equal(splitByMeasuredParts([outline()], [tooLow, part(20, 20, 18)]).split, 0);
@@ -143,5 +144,5 @@ test("an outline whose parts reach nowhere near its storeys, but for a rim of th
   // parts a little low for the storeys, a tower on a part of the outline, and storeys not known are split
   assert.equal(splitByMeasuredParts([outline({ levels: 12 })], [part(0, 20, 14), part(20, 20, 26)]).split, 1);
   assert.equal(splitByMeasuredParts([outline({ levels: 12 })], [part(0, 34, 6), part(34, 6, 36)]).split, 1);
-  assert.equal(splitByMeasuredParts([outline({ levels: undefined })], [part(0, 20, 5), part(20, 20, 11)]).split, 1);
+  assert.equal(splitByMeasuredParts([without(outline(), "levels")], [part(0, 20, 5), part(20, 20, 11)]).split, 1);
 });

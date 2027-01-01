@@ -8,6 +8,14 @@ export function defined<T>(value: T | null | undefined, what = "value"): T {
   return value;
 }
 
+export function without<T extends object, K extends keyof T>(from: T, ...keys: K[]): Omit<T, K> {
+  const copy = { ...from };
+  for (const key of keys) {
+    Reflect.deleteProperty(copy, key);
+  }
+  return copy;
+}
+
 export function parseWorld(elements: OsmElement[], origin: GeoPoint): ParseResult & ThroughBuildings {
   const parsed = parseOsm(elements, origin);
   return { ...parsed, ...openBuildings(parsed) };

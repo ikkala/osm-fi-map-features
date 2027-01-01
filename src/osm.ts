@@ -706,8 +706,8 @@ export function overpassQuery(box: GeoBox): string {
 }
 
 export interface OverpassResponse {
-  osm3s?: { timestamp_osm_base?: string };
-  remark?: string;
+  osm3s?: { timestamp_osm_base?: string | undefined };
+  remark?: string | undefined;
   elements: OsmElement[];
 }
 
@@ -719,15 +719,15 @@ interface LatLon {
 type Tags = Record<string, string>;
 
 export type OsmElement =
-  | { type: "node"; id: number; tags?: Tags; lat?: number; lon?: number }
-  | { type: "way"; id: number; tags?: Tags; geometry?: LatLon[]; center?: LatLon }
-  | { type: "relation"; id: number; tags?: Tags; members?: RelationMember[]; center?: LatLon };
+  | { type: "node"; id: number; tags?: Tags | undefined; lat?: number | undefined; lon?: number | undefined }
+  | { type: "way"; id: number; tags?: Tags | undefined; geometry?: LatLon[] | undefined; center?: LatLon }
+  | { type: "relation"; id: number; tags?: Tags | undefined; members?: RelationMember[]; center?: LatLon };
 
 export interface RelationMember {
   type: string;
   ref?: number;
   role: string;
-  geometry?: LatLon[];
+  geometry?: LatLon[] | undefined;
   lat?: number;
   lon?: number;
 }
@@ -1220,7 +1220,7 @@ function addPolygonFeature(features: MapFeatures, bridgeOutlines: BridgeOutline[
   }
 }
 
-function addArea(features: MapFeatures, osm: string, kind: AreaKind, polygon: Polygon, extra: Pick<Area, "cover" | "leafType" | "surface" | "flowing" | "parking" | "carriageway"> = {}): void {
+function addArea(features: MapFeatures, osm: string, kind: AreaKind, polygon: Polygon, extra: { [K in "cover" | "leafType" | "surface" | "flowing" | "parking" | "carriageway"]?: Area[K] | undefined } = {}): void {
   const { cover, leafType, surface, flowing, parking, carriageway } = extra;
   const details = truthy({ cover, leafType, surface, flowing, parking, carriageway });
   const last = features.areas[features.areas.length - 1];

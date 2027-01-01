@@ -316,7 +316,7 @@ function meetDecks<T extends DeckLine>(
   if (a === 0 && b === 0) {
     return [];
   }
-  const pieces: { from: number; to: number; target?: number; atStart?: boolean }[] = [];
+  const pieces: { from: number; to: number; target?: number | undefined; atStart?: boolean }[] = [];
   if (a > 0) {
     pieces.push({ from: 0, to: a, target: start, atStart: true });
   }
@@ -345,12 +345,14 @@ function meetDecks<T extends DeckLine>(
   });
   const [head, ...rest] = made;
   for (const piece of rest) {
-    const copy = { ...l, line: piece.line, deck: piece.deck, floor: piece.floor };
-    if (!piece.deck) {
-      delete copy.deck;
+    const copy = { ...l, line: piece.line };
+    delete copy.deck;
+    delete copy.floor;
+    if (piece.deck) {
+      copy.deck = piece.deck;
     }
-    if (!piece.floor) {
-      delete copy.floor;
+    if (piece.floor) {
+      copy.floor = piece.floor;
     }
     lines.push(copy);
   }

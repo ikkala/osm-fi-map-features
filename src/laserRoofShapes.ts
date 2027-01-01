@@ -190,7 +190,7 @@ export function chooseRoofShape(fits: readonly RoofFit[], gambrel?: GambrelFit, 
   }
   const best = Math.min(...pitched.map((f) => f.miss));
   const { shape, angle, rise, top, wings } = pitched.find((f) => f.miss <= best * SIMPLER_SHAPE_MISS_RATIO) ?? pitched[0];
-  return { shape, angle, rise, top, ...(wings !== undefined && { wings }) };
+  return { ...(shape && { shape }), angle, rise, top, ...(wings !== undefined && { wings }) };
 }
 
 export const MIN_SHAPED_AREA_M2 = 40;

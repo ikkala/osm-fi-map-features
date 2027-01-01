@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { Point } from "./geometry.ts";
 import type { Road } from "./osm.ts";
 import { flightSteps, stepAtFlights } from "./flights.ts";
+import { without } from "./testing.ts";
 
 function steps(line: Point[], extra: Partial<Road> = {}): Road {
   return { osm: "w1", kind: "steps", width: 4, layer: 0, bridge: false, tunnel: false, stepCount: 10, line, ...extra };
@@ -33,7 +34,7 @@ test("steps up a slope the model has as it is, or without a step count, on a bri
   // ten risers' climb in 10 m
   const hill = (_e: number, n: number) => 100 + 0.16 * n;
   assert.deepEqual(flightSteps([steps([[0, 0], [0, 10]])], hill), []);
-  assert.deepEqual(flightSteps([steps([[0, 0], [0, -4]], { stepCount: undefined })], smoothedSlabEdge), []);
+  assert.deepEqual(flightSteps([without(steps([[0, 0], [0, -4]]), "stepCount")], smoothedSlabEdge), []);
   assert.deepEqual(flightSteps([steps([[0, 0], [0, -4]], { bridge: true, layer: 1 })], smoothedSlabEdge), []);
   assert.deepEqual(flightSteps([steps([[0, 0], [3, -2], [0, -4]])], smoothedSlabEdge), []);
   // a bank going on past the flight's ends, the ground there further apart than ten risers climb

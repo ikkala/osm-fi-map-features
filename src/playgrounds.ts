@@ -98,6 +98,12 @@ export function placePlayEquipment(
   return { equipment: placed, ...counts };
 }
 
+function fillMissing<K extends keyof PlayEquipment>(into: PlayEquipment, from: PlayEquipment, key: K): void {
+  if (into[key] === undefined && from[key] !== undefined) {
+    into[key] = from[key];
+  }
+}
+
 function mergeMappedTwice(equipment: PlayEquipment[]): PlayEquipment[] {
   const groups: PlayEquipment[][] = [];
   const result: PlayEquipment[] = [];
@@ -118,12 +124,9 @@ function mergeMappedTwice(equipment: PlayEquipment[]): PlayEquipment[] {
     const n = group.reduce((sum, p) => sum + p.point[1], 0) / group.length;
     const merged: PlayEquipment = { ...group[0], point: [e, n] };
     for (const other of group.slice(1)) {
-      merged.capacity ??= other.capacity;
-      merged.baby ??= other.baby;
-      merged.material ??= other.material;
-      merged.height ??= other.height;
-      merged.theme ??= other.theme;
-      merged.colour ??= other.colour;
+      for (const key of ["capacity", "baby", "material", "height", "theme", "colour"] as const) {
+        fillMissing(merged, other, key);
+      }
     }
     result.push(merged);
   }

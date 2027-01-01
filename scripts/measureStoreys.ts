@@ -50,7 +50,7 @@ for (const name of files.filter((f) => /^ryhti-buildings-.*\.json$/.test(f))) {
     const key = `${r.latitude},${r.longitude}`;
     if (!seen.has(key)) {
       seen.add(key);
-      register.push({ point: projection.toMeters(r), floors: r.floors, year: r.year });
+      register.push({ ...r, point: projection.toMeters(r) });
     }
   }
 }

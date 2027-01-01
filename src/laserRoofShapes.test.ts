@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { distanceToRing, pointInRing, ringArea, type Polygon } from "./geometry.ts";
 import { applyLaserShapes, chooseRoofShape, fitRoofShape, type LaserRoofShape, type RoofFit } from "./laserRoofShapes.ts";
 import type { Building } from "./osm.ts";
+import { without } from "./testing.ts";
 
 const ANGLE = Math.PI / 6;
 const [CX, CY] = [1000, 2000];
@@ -78,7 +79,8 @@ test("buildings OSM tells no roof shape of take the one the points tell, turned 
     ...fields,
   });
   const gabled = { shape: "gabled" as const, angle: 90, rise: 4, top: 113 };
-  const [across, tagged, small, guessed] = [building(), building({ roofShapeEstimated: undefined }), building({ polygon: { outer: [[0, 0], [5, 0], [5, 6], [0, 6]], holes: [] } }), building({ roofShape: "hipped", roofHeight: 2, roofHeightEstimated: true, heightEstimated: true })];
+  const tagged: Building = without(building(), "roofShapeEstimated");
+  const [across, small, guessed] = [building(), building({ polygon: { outer: [[0, 0], [5, 0], [5, 6], [0, 6]], holes: [] } }), building({ roofShape: "hipped", roofHeight: 2, roofHeightEstimated: true, heightEstimated: true })];
   const shapes = new Map<Building, LaserRoofShape>([[across, gabled], [tagged, gabled], [small, gabled], [guessed, { angle: 0, rise: 0, top: 109 }]]);
   assert.deepEqual(applyLaserShapes([across, tagged, small, guessed], (b) => shapes.get(b)), { pitched: 1, flattened: 1, gambrel: 0 });
   // across the long side, which is north: 180 is east to west

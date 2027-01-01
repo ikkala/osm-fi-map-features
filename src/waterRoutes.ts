@@ -378,7 +378,7 @@ function joinParts(graph: Graph, waters: Waters): void {
 
 /** A pier to moor at that is in no harbour is one of its own */
 function harbourEntries(graph: Graph, waters: Waters, piers: Pier[]): Map<string, { node: number; name?: string }> {
-  const harbours = new Map<string, { name?: string; points: Point[] }>();
+  const harbours = new Map<string, { name: string | undefined; points: Point[] }>();
   for (const pier of piers) {
     const id = pier.harbour?.osm ?? (pier.mooring && pier.mooring !== "no" ? pier.osm : undefined);
     if (id === undefined) {

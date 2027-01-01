@@ -213,7 +213,7 @@ function setChainBed(
       const [from, to] = spans[k];
       return samples.filter((s) => s.d >= along[from] && s.d <= along[to]).map((s) => ({ d: s.d, c: ceilingAt(pointAt(line, along, s.d), rail.layer) }));
     });
-    const ceiling = along.map((d, i) => {
+    const ceiling = along.map((_, i) => {
       const from = along[Math.max(0, i - 1)];
       const to = along[Math.min(along.length - 1, i + 1)];
       const under = ceilings.filter((s) => s.c !== undefined && s.d >= from && s.d <= to).map((s) => s.c ?? Infinity);

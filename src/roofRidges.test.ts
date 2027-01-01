@@ -3,6 +3,7 @@ import test from "node:test";
 import type { Point } from "./geometry.ts";
 import type { Building } from "./osm.ts";
 import { ridgeRoofs } from "./roofRidges.ts";
+import { without } from "./testing.ts";
 
 const building = (outer: Point[], fields: Partial<Building> = {}): Building => ({
   osm: "w1",
@@ -71,7 +72,7 @@ test("no roof from a ridge that does not reach a side, on an outline with parts,
   assert.equal(outside.roofFaces, undefined);
   const outline = building(BENDING_WING, { hasParts: true, part: false });
   const shaped = building(BENDING_WING, { roofShape: "gabled", roofAngle: 90 });
-  const flat = building(BENDING_WING, { roofHeight: undefined });
+  const flat = without(building(BENDING_WING), "roofHeight");
   assert.equal(ridgeRoofs([outline, shaped, flat], [[[5, 0], [7, 10], [5, 20]]]), 0);
   const guessed = building(BENDING_WING, { roofShape: "gabled", roofShapeEstimated: true, roofAngle: 0 });
   assert.equal(ridgeRoofs([guessed], [[[5, 0], [7, 10], [5, 20]]]), 1);

@@ -4,7 +4,7 @@
 import { bounds } from "./osm.ts";
 import { distanceToSegment, grownRect, indexBoxes, indexOwnBoxes, RectGrid, simplifyLine, type Point, type Rect } from "./geometry.ts";
 import { BUILDING_WALL_REACH_M, type GroundStep } from "./retainingWalls.ts";
-import { latticeProjection, tileName, type Heights, type Tile } from "./tiles.ts";
+import { latticeProjection, type Heights, type Tile } from "./tiles.ts";
 
 /** The tiles have the step lines to decimeters */
 const ON_LINE_M = 0.1;

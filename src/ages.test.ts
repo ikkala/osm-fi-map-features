@@ -11,7 +11,8 @@ function square(x: number, size: number, extra: Partial<Building> = {}): Buildin
 }
 
 test("storeyHeight is taller before the Second World War", () => {
-  assert.deepEqual([1867, 1919, 1920, 1945, 1946, 2020, undefined].map((year) => storeyHeight({ year })), [3.5, 3.5, 3.5, 3.5, 3, 3, 3]);
+  assert.deepEqual([1867, 1919, 1920, 1945, 1946, 2020].map((year) => storeyHeight({ year })), [3.5, 3.5, 3.5, 3.5, 3, 3]);
+  assert.equal(storeyHeight({}), 3);
   const [tellingTheEra, notTelling] = [["1890s", "C19", "1925..1940", "1904..1920"], ["C20", "1940..1950", "~1900"]];
   assert.deepEqual([...tellingTheEra, ...notTelling].map((startDate) => storeyHeight({ startDate })), [3.5, 3.5, 3.5, 3.5, 3, 3, 3]);
 });

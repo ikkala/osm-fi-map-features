@@ -43,7 +43,7 @@ test("a tunnel mapped in pieces is one underpass, filled where they meet", () =>
 
 test("ground without a gully stays, a bank beside the tunnel too", () => {
   const bank = (_e: number, n: number) => 20 + Math.max(0, n - 6);
-  const { count, heightAt } = fillOverUnderpasses([tunnel([[-15, 0], [15, 0]]), over], (e, n) => slope(n));
+  const { count, heightAt } = fillOverUnderpasses([tunnel([[-15, 0], [15, 0]]), over], (_e, n) => slope(n));
   assert.equal(count, 0);
   assert.equal(heightAt(0, 2), slope(2));
   assert.equal(fillOverUnderpasses([tunnel([[-15, 0], [15, 0]]), road("trunk", [[0, -60], [0, 5]])], bank).heightAt(0, -3), 20);

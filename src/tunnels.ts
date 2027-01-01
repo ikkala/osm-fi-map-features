@@ -44,10 +44,10 @@ export interface TunnelNode {
   portal?: number;
   stairs?: boolean;
   sideStairs?: boolean;
-  storeys?: number[];
+  storeys?: number[] | undefined;
   inBuilding?: boolean;
-  houseGround?: number;
-  carParkFloor?: number;
+  houseGround?: number | undefined;
+  carParkFloor?: number | undefined;
   known?: boolean;
   floor: number;
 }
@@ -145,7 +145,7 @@ export function uncoverAtGrade(features: MapFeatures, heightAt: (e: number, n: n
       const room = top - low + passage.height;
       if (b.shelter !== undefined && passage.railway) {
         // an open roof's posts would stand on the tracks
-        b.shelter = undefined;
+        delete b.shelter;
         b.minHeight = room;
         b.height = room + ROOF_THICKNESS_M;
       } else if (b.shelter !== undefined) {
@@ -251,7 +251,7 @@ export function openPortals(buildings: Building[], basements: Road[], roads: Roa
         }
       }
       if (b.passages?.length === 0) {
-        b.passages = undefined;
+        delete b.passages;
       }
     }
   }
@@ -369,7 +369,7 @@ function findPortals(features: MapFeatures, tunnels: Way[], nodes: Map<string, T
   const fromPortal = leastCosts(nodes, [...nodes].filter(([, node]) => node.portal !== undefined && !node.stairs).map(([k]) => [k, 0]), (length) => length);
   for (const [k, node] of nodes) {
     if (node.stairs && fromPortal.has(k)) {
-      node.portal = undefined;
+      delete node.portal;
     }
   }
 }

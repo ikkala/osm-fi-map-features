@@ -424,9 +424,7 @@ function addElement(result: Landmarks, tags: Record<string, string>, shape: Shap
       result.pistes.push({
         osm,
         kind: piste,
-        ...(lower(tags["piste:grooming"]) && { grooming: lower(tags["piste:grooming"]) }),
-        ...(pisteName && { name: pisteName }),
-        ...truthy({ line, outline }),
+        ...truthy({ grooming: lower(tags["piste:grooming"]), name: pisteName, line, outline }),
         ...(width !== undefined && { width }),
       });
     }
@@ -465,7 +463,7 @@ export function counterClockwiseFromEastDeg(direction: string | undefined): numb
 }
 
 /** The first match decides: a fountain that is an artwork is a fountain */
-function landmarkKind(tags: Record<string, string>): { kind: LandmarkKind; type?: string } | undefined {
+function landmarkKind(tags: Record<string, string>): { kind: LandmarkKind; type?: string | undefined } | undefined {
   const manMade = tags.man_made;
   if (tags.amenity === "fountain") {
     return { kind: "fountain", type: lower(tags.fountain) };

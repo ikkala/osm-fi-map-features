@@ -175,7 +175,7 @@ export function setWaterLevels(areas: Area[], lines: WaterwayLine[], heightAt: (
   for (const [water, count] of counts) {
     if (count >= MIN_FLOW_SAMPLES) {
       water.flowSamples = new RectGrid<Sample>(SAMPLE_CELL_M, water.box);
-      water.stillLevel = undefined;
+      delete water.stillLevel;
     }
   }
   for (const sample of samples) {

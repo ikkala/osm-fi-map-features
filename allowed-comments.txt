@@ -1513,7 +1513,6 @@ src/windows.ts
   not asked of a part in an outline: a bay or a stairwell may well be slender
 
 src/world.ts
-  The stages are in the order MapBuilder runs them. Each takes what the stages it depends on return (`after`, where it only has to follow one), which tells their order. The types hold only part of it: some of them are the same shape.
   Maanmittauslaitos open interfaces' key, without which the stages that need it leave their work out
   With the local edits of the OSM data applied
   Those within the part of the map being built

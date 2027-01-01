@@ -1,6 +1,6 @@
 // A light's character (Fl, Q, Iso, Oc, ...), group and period are as the IALA abbreviations describe them.
 import type { Point } from "./geometry.ts";
-import { number } from "./osm.ts";
+import { number, truthy } from "./osm.ts";
 
 export type SeamarkKind = "lighthouse" | "light" | "beacon" | "buoy";
 
@@ -84,16 +84,12 @@ export function parseSeamark(tags: Record<string, string>, osm: string, point: P
   return {
     osm,
     kind,
-    ...(type && { type }),
-    ...(own("category") && { category: own("category") }),
+    ...truthy({ type, category: own("category") }),
     point,
     ...(name && { name }),
     ...(height !== undefined && { height }),
     ...(colours && colours.length > 0 && { colours }),
-    ...(own("colour_pattern") && { pattern: own("colour_pattern") }),
-    ...(own("shape") && { shape: own("shape") }),
-    ...(lower(tags["seamark:topmark:shape"]) && { topmark: lower(tags["seamark:topmark:shape"]) }),
-    ...(light && { light }),
+    ...truthy({ pattern: own("colour_pattern"), shape: own("shape"), topmark: lower(tags["seamark:topmark:shape"]), light }),
     ...(tags.building && tags.building !== "no" && { building: true }),
   };
 }
