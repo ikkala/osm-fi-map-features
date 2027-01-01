@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fitGambrel, gambrelFaces, GAMBREL_REACH_M, isGambrel, kneeShare, drawTaggedGambrels } from "./gambrelRoofs.ts";
+import { drawableByFaces, drawTaggedGambrels, fitGambrel, gambrelFaces, GAMBREL_REACH_M, isGambrel, kneeShare, type GambrelFit } from "./gambrelRoofs.ts";
 import { distanceToRing, pointInRing, ringArea, type Point, type Polygon } from "./geometry.ts";
 import { applyLaserShapes, chooseRoofShape } from "./laserRoofShapes.ts";
 import { type Building } from "./osm.ts";
@@ -196,4 +196,128 @@ test("a roof OSM tags gambrel is gabled until its height is known, then drawn by
     .filter(({ e, share }) => Math.abs(e) < 0.05 && share > 0 && share < 1)
     .map(({ n }) => Math.round(n * 10) / 10);
   assert.deepEqual([...new Set(westGableKnees)].sort((x, y) => x - y), [1.4, 6.6]);
+});
+
+const [HALF_LONG, HALF_SHORT, KNEE_M] = [7, 4.75, 3.325];
+const [UPPER_RUN, LOWER_RUN] = [Math.tan((22 * Math.PI) / 180), Math.tan((65 * Math.PI) / 180)];
+const STRAIGHT: Polygon = { outer: [[993, 1995.25], [1007, 1995.25], [1007, 2004.75], [993, 2004.75]], holes: [] };
+const cleanRoof = (d: number) => 127.4 - UPPER_RUN * Math.min(d, KNEE_M) - LOWER_RUN * Math.max(d - KNEE_M, 0);
+
+function grid(height: (x: number, y: number) => number | undefined): [number, number, number][] {
+  const points: [number, number, number][] = [];
+  for (let x = -6.25; x <= 6.25; x += 1.25) {
+    for (let y = -4.25; y <= 4.25; y += 0.5) {
+      const z = height(x, y);
+      if (z !== undefined) {
+        points.push([1000 + x, 2000 + y, z]);
+      }
+    }
+  }
+  return points;
+}
+
+const values = (fit: GambrelFit) => [fit.angle, fit.offset, fit.knee, fit.rise, fit.top, fit.slope, fit.lowerSlope, fit.miss, fit.lowerMiss];
+const riseM = Math.round((UPPER_RUN * KNEE_M + LOWER_RUN * (HALF_SHORT - KNEE_M)) * 100) / 100;
+const exact = [0, 0, 0.7, riseM, 127.4, Math.round(UPPER_RUN * 1000) / 1000, Math.round(LOWER_RUN * 1000) / 1000, 0, 0];
+
+test("a roof measured without noise is fitted as it is, points of trees over it and beyond its ends and eaves left out", () => {
+  const plain = defined(fitGambrel(grid((_, y) => cleanRoof(Math.abs(y))), STRAIGHT));
+  assert.deepEqual(values(plain), exact);
+  assert.ok(plain.gabledLowerMiss > plain.lowerMiss, `${plain.gabledLowerMiss}`);
+  const treed = grid((x, y) => cleanRoof(Math.abs(y)) + (x === 0 && y > 0 && y < 2 ? 5 : 0));
+  assert.deepEqual(values(defined(fitGambrel(treed, STRAIGHT))).slice(0, 7), exact.slice(0, 7));
+  const beyond: [number, number, number][] = [-HALF_LONG + 0.2, HALF_LONG - 0.2].flatMap((x) => [-1, 0, 1].map((y): [number, number, number] => [1000 + x, 2000 + y, 140]));
+  assert.deepEqual(values(defined(fitGambrel([...grid((_, y) => cleanRoof(Math.abs(y))), ...beyond], STRAIGHT))), exact);
+});
+
+test("a ridge across the outline's long side is found across it", () => {
+  const fit = defined(fitGambrel(grid((x) => 120 - 0.5 * Math.abs(x)), STRAIGHT));
+  assert.deepEqual([fit.angle, fit.offset, fit.top, fit.slope, fit.miss], [90, 0, 120, 0.5, 0]);
+});
+
+test("a gabled roof's fit tells its lower points as near a gabled roof as a gambrel one", () => {
+  const fit = defined(fitGambrel(grid((_, y) => 127 - 0.7 * Math.abs(y)), STRAIGHT));
+  assert.deepEqual([fit.slope, fit.lowerSlope, fit.gabledLowerMiss, fit.miss], [0.7, 0.7, 0, 0]);
+});
+
+test("the lower slopes' points are counted on the side with fewer of them", () => {
+  const few = grid((x, y) => (y > KNEE_M && Math.abs(x) > 2 ? undefined : cleanRoof(Math.abs(y))));
+  const northLower = few.filter(([, n]) => n - 2000 > KNEE_M).length;
+  const fit = defined(fitGambrel(few, STRAIGHT));
+  assert.deepEqual([fit.offset, fit.lowerPoints], [0, northLower]);
+});
+
+test("an outline filling little of the box around it gets no fit", () => {
+  const triangle: Polygon = { outer: [[993, 1995.25], [1007, 1995.25], [993, 2004.75]], holes: [] };
+  assert.equal(fitGambrel(grid((_, y) => cleanRoof(Math.abs(y))), triangle), undefined);
+});
+
+test("a fit is a gambrel roof only with its slopes, their bend, its misses, points and rise all as a gambrel's", () => {
+  const slopeOf = (degrees: number) => Math.tan((degrees * Math.PI) / 180);
+  const fit: GambrelFit = { angle: 0, offset: 0, knee: 0.65, rise: 4.4, top: 127, slope: slopeOf(25), lowerSlope: slopeOf(65), miss: 0.1, lowerMiss: 0.1, gabledLowerMiss: 0.9, lowerPoints: 12 };
+  assert.ok(isGambrel(fit));
+  const not: Partial<GambrelFit>[] = [
+    { slope: slopeOf(5) },
+    { slope: slopeOf(46), lowerSlope: slopeOf(70) },
+    { slope: slopeOf(15), lowerSlope: slopeOf(37) },
+    { lowerSlope: slopeOf(85) },
+    { slope: slopeOf(35), lowerSlope: slopeOf(45) },
+    { miss: 0.4 },
+    { lowerMiss: 0.6, gabledLowerMiss: 2 },
+    { lowerMiss: 0.3, gabledLowerMiss: 0.5 },
+    { gabledLowerMiss: 0.3 },
+    { lowerPoints: 2 },
+    { rise: 1.8, knee: 0.1 },
+    { knee: 0.9 },
+  ];
+  for (const change of not) {
+    assert.ok(!isGambrel({ ...fit, ...change }), JSON.stringify(change));
+  }
+});
+
+test("the knee's share of the roof's height is the lower slopes' part of its rise", () => {
+  assert.ok(Math.abs(kneeShare({ knee: 0.5, slope: 1, lowerSlope: 3 }) - 0.75) < 1e-9);
+  assert.ok(Math.abs(kneeShare({ knee: 0.8, slope: 0.5, lowerSlope: 2 }) - 0.5) < 1e-9);
+});
+
+test("only a gabled building with its ridge and roof height, no faces yet, no hole and a filled outline is drawn by faces", () => {
+  const gabled: Building = {
+    osm: "w6",
+    kind: "house",
+    part: false,
+    hasParts: false,
+    height: 8,
+    minHeight: 0,
+    roofShape: "gabled",
+    roofAngle: 0,
+    roofHeight: 3,
+    polygon: STRAIGHT,
+  };
+  assert.ok(drawableByFaces(gabled));
+  const not: Building[] = [
+    without(gabled, "roofShape"),
+    without(gabled, "roofAngle"),
+    without(gabled, "roofHeight"),
+    { ...gabled, roofHeight: 0 },
+    { ...gabled, roofFaces: { points: [], triangles: [] } },
+    { ...gabled, polygon: { ...STRAIGHT, holes: [[[999, 1999], [1001, 1999], [1001, 2001]]] } },
+    { ...gabled, polygon: { outer: [[993, 1995], [1007, 1995], [993, 2005]], holes: [] } },
+  ];
+  assert.deepEqual(not.map(drawableByFaces), not.map(() => false));
+  assert.equal(drawTaggedGambrels([{ ...gabled }, { ...without(gabled, "roofAngle"), roofGambrel: true }]), 0);
+  assert.equal(drawTaggedGambrels([{ ...gabled, roofGambrel: true }]), 1);
+});
+
+test("the faces of a slanted outline far from the origin lie in it, with the shares of one lying east", () => {
+  const outer: Point[] = [toWorld(-7, -4), toWorld(7, -4), toWorld(7, 4), toWorld(-7, 4)];
+  const straight: Point[] = [[-7, -4], [7, -4], [7, 4], [-7, 4]];
+  const sharesBy = (faces: RoofFaces, local: (e: number, n: number) => Point) =>
+    facePoints(faces)
+      .map(({ e, n, share }) => [...local(e, n).map((x) => Math.round(x * 1000) / 1000 + 0), share])
+      .sort((a, b) => itemAt(a, 0) - itemAt(b, 0) || itemAt(a, 1) - itemAt(b, 1));
+  const slanted = sharesBy(gambrelFaces(outer, ANGLE, 0.6, 0.75), (e, n) => [
+    (e - CX) * Math.cos(ANGLE) + (n - CY) * Math.sin(ANGLE),
+    -(e - CX) * Math.sin(ANGLE) + (n - CY) * Math.cos(ANGLE),
+  ]);
+  assert.deepEqual(slanted, sharesBy(gambrelFaces(straight, 0, 0.6, 0.75), (e, n) => [e, n]));
 });
