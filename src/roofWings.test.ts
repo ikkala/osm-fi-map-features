@@ -26,3 +26,61 @@ test("a wing too short for a hipped ridge of its own has no hipped roof of wings
   assert.deepEqual(cut.hipped, []);
   assert.ok(roofShareOf(ring, cut.gabled));
 });
+
+const shapes: Record<string, Point[]> = {
+  t: [[0, 0], [30, 0], [30, 10], [19, 10], [19, 22], [11, 22], [11, 10], [0, 10]],
+  u: [[0, 0], [30, 0], [30, 20], [22, 20], [22, 10], [8, 10], [8, 20], [0, 20]],
+  z: [[0, 0], [20, 0], [20, 14], [34, 14], [34, 24], [12, 24], [12, 10], [0, 10]],
+};
+type Cut = ReturnType<typeof wingRidges>[number];
+const written = (cut: Cut, back: (p: Point) => Point = (p) => p) => {
+  const lines = (list: Point[][]) => list.map((line) => line.map((p) => back(p).map((v) => Math.round(v * 10) / 10 + 0).join(" ")).join(" > ")).sort();
+  return JSON.stringify([lines(cut.gabled), lines(cut.hipped), Math.round(cut.run * 10) / 10]);
+};
+const cutsOf = (ring: Point[], back?: (p: Point) => Point) => wingRidges(ring).map((cut) => written(cut, back)).sort();
+
+test("a T, a U and a Z are cut every way their wings can join, each ridge to its gable and hipped short of it", () => {
+  assert.deepEqual(cutsOf(defined(shapes.u)), [written({
+    gabled: [[[4, 5], [26, 5]], [[4, 20], [4, 5]], [[26, 20], [26, 5]]],
+    hipped: [[[4, 5], [26, 5]], [[4, 16], [4, 5]], [[26, 16], [26, 5]]],
+    run: 5,
+  })]);
+  assert.deepEqual(cutsOf(defined(shapes.t)), [
+    written({ gabled: [[[15, 5], [15, 22]], [[0, 5], [15, 5]], [[30, 5], [15, 5]]], hipped: [[[15, 5], [15, 18]], [[5, 5], [15, 5]], [[25, 5], [15, 5]]], run: 4 }),
+    written({ gabled: [[[0, 5], [30, 5]], [[15, 22], [15, 5]]], hipped: [[[5, 5], [25, 5]], [[15, 18], [15, 5]]], run: 5 }),
+  ].sort());
+  assert.equal(cutsOf(defined(shapes.z)).length, 3);
+});
+
+test("a building is cut the same wherever it stands, however it is turned and whichever way round it is drawn", () => {
+  const [cos, sin] = [Math.cos(0.5), Math.sin(0.5)];
+  const there = ([x, y]: Point): Point => [5000 + x * cos - y * sin, -3000 + x * sin + y * cos];
+  const back = ([e, n]: Point): Point => [(e - 5000) * cos + (n + 3000) * sin, -(e - 5000) * sin + (n + 3000) * cos];
+  for (const [name, ring] of Object.entries(shapes)) {
+    assert.deepEqual(cutsOf(ring.map(there), back), cutsOf(ring), name);
+    assert.deepEqual(cutsOf([...ring].reverse().map(there), back), cutsOf(ring), `${name} reversed`);
+  }
+});
+
+test("walls a little off square or with needless corners are cut as if square, and a slanted wall not at all", () => {
+  const t = defined(shapes.t);
+  const rough: Point[] = [[0, 0], [12, 0.1], [30, 0], [30.2, 10], [19, 10.1], [19, 22], [11, 22.1], [11, 10], [0, 10], [0.1, 10.1]];
+  const cut = wingRidges(rough);
+  assert.equal(cut.length, 2);
+  for (const [i, wings] of cut.entries()) {
+    assert.equal(wings.gabled.length, defined(wingRidges(t)[i]).gabled.length);
+  }
+  assert.deepEqual(wingRidges([[0, 0], [30, 0], [30, 10], [19, 16], [19, 22], [11, 22], [11, 10], [0, 10]]), []);
+});
+
+test("the roof rises from nothing at the eaves to its ridges, and has no height outside the building", () => {
+  const u = defined(shapes.u);
+  const share = defined(roofShareOf(u, defined(wingRidges(u)[0]).gabled));
+  for (const corner of [[0, 0], [30, 0]] satisfies Point[]) {
+    assert.ok(Math.abs(share(corner) ?? 1) < 1e-6);
+  }
+  assert.ok(Math.abs((share([4, 14]) ?? 0) - 1) < 1e-6);
+  assert.ok(Math.abs((share([28, 14]) ?? 0) - 0.5) < 1e-6);
+  assert.equal(share([15, 15]), undefined);
+  assert.equal(roofShareOf(u, []), undefined);
+});
