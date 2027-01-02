@@ -126,3 +126,78 @@ test("a sidewalk tagged on a kind of road otherwise not walked along has its wal
   estimateFootfall([trunk], []);
   assert.ok(trunk.footfall);
 });
+
+const footway = (e: number, n: number) => road("w1", "footway", [[e, n], [e, n]]);
+const walkingAt = (buildings: Building[], e = 1000, n = 1000) => {
+  const way = footway(e, n);
+  estimateFootfall([way], buildings);
+  return way.footfall?.[0] ?? 0;
+};
+const base = walkingAt([]);
+const bare = (extra: Partial<Building>): Building => ({ ...shops(0, 0, 0), entrances: [], ...extra });
+const business = (category: "shop" | "amenity" | "office" | "craft", point: Point, front?: Point) =>
+  bare({ businesses: [{ osm: "n1", category: category as "shop", kind: "x", point, ...(front && { front: { at: front, toward: 0 } }) }] });
+
+test("a business draws walkers by its category, at its door, from every side within its reach", () => {
+  const drawn = (category: "shop" | "amenity" | "office" | "craft") => walkingAt([business(category, [1000, 1010])]) - base;
+  assert.ok(drawn("amenity") > drawn("shop") && drawn("shop") > drawn("craft") && drawn("craft") > drawn("office") && drawn("office") > 0);
+  assert.ok(walkingAt([business("shop", [3000, 3000], [1000, 1010])]) > base);
+  for (const [de, dn] of [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, -0.7]] as Point[]) {
+    const [near, far] = [120, 210].map((away) => walkingAt([business("amenity", [1000 + de * away, 1000 + dn * away])]));
+    assert.ok(near !== undefined && near > base && far === base, `${de},${dn}: ${near} ${far}`);
+  }
+  assert.ok(walkingAt([business("shop", [1000, 1050])]) > walkingAt([business("shop", [1000, 1100])]));
+});
+
+test("doors draw a few walkers from nearby, but a shop's own door none beyond its business", () => {
+  const door = (kind: string, n: number) => walkingAt(Array.from({ length: 20 }, () => bare({ entrances: [{ at: [1000, n], kind }] }))) - base;
+  assert.ok(door("main", 1010) > 0);
+  assert.equal(door("main", 1125), 0);
+  assert.equal(door("shop", 1010), 0);
+  assert.equal(door("service", 1010), 0);
+});
+
+test("a sidewalk on one side halves the walking, and on a street not walked otherwise has its share", () => {
+  const walked = (kind: string, sidewalks: NonNullable<Road["sidewalks"]> | undefined) => {
+    const way = road("w1", kind, [[0, 0], [100, 0]], sidewalks === undefined ? {} : { sidewalks });
+    estimateFootfall([way], []);
+    return way.footfall?.[0] ?? 0;
+  };
+  for (const side of ["left", "right"] as const) {
+    assert.ok(Math.abs(walked("residential", side) * 2 - walked("residential", "both")) <= 1);
+    assert.ok(Math.abs(walked("trunk", side) * 2 - walked("trunk", "both")) <= 1);
+  }
+  assert.ok(walked("trunk", "both") < walked("footway", undefined));
+  assert.deepEqual([walked("trunk", "none"), walked("trunk", "separate")], [0, 0]);
+});
+
+test("a cycleway open to walkers is walked as a footway is", () => {
+  const way = road("w1", "cycleway", [[0, 0], [100, 0]], { foot: "yes" });
+  estimateFootfall([way], []);
+  assert.equal(way.footfall?.[0], base);
+});
+
+test("most cyclists of a street with its sidewalks apart take the cycleway beside it", () => {
+  const cycled = (extra: Partial<Road>, beside: Road[] = []) => {
+    const way = road("w1", "residential", [[0, 0], [200, 0]], extra);
+    estimateCycling([way, ...beside], []);
+    return way.cycling?.[0] ?? 0;
+  };
+  const plain = cycled({});
+  assert.ok(cycled({ sidewalks: "separate" }) < plain / 2);
+  assert.ok(cycled({}, [road("w2", "footway", [[0, 9], [200, 9]], { footway: "sidewalk" })]) < plain / 2);
+  assert.equal(cycled({ sidewalks: "separate", bicycle: "use_sidepath" }), cycled({ bicycle: "use_sidepath" }));
+});
+
+test("a street has separate sidewalks when ways of them run beside half of it or more", () => {
+  const separate = (line: Point[], sidewalk: Point[], extra: Partial<Road> = {}) =>
+    estimateFootfall([road("w1", "residential", line, extra), road("w2", "footway", sidewalk, { footway: "sidewalk" })], []).separate;
+  const up: Point[] = [[100, 100], [100, 300]];
+  assert.equal(separate(up, [[111, 100], [111, 300]]), 1);
+  assert.equal(separate(up, [[113, 100], [113, 300]]), 0);
+  assert.equal(separate(up, [[111, 100], [111, 190]]), 0);
+  assert.equal(separate(up, [[111, 190], [111, 300]]), 1);
+  assert.equal(separate([[100, 100], [220, 260]], [[108, 94], [228, 254]]), 1);
+  assert.equal(separate(up, [[108, 100], [108, 300]], { sidewalks: "both" }), 0);
+  assert.equal(separate(up, [[108, 100], [108, 300]], { kind: "trunk" }), 0);
+});
