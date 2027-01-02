@@ -41,3 +41,26 @@ test("a street with room, one whose width OSM tells, and one with cars parked be
   assert.equal(widthOf({ parking: { left: { kind: "street_side" }, right: { kind: "street_side" } } }), 8);
   assert.equal(widenForParked([road("secondary", [[0, 0], [100, 0]])]), 0);
 });
+
+test("a street running any way is widened by the walkways along it, counted once and rounded down to centimetres", () => {
+  const place = (s: number, out: number): Point => [900 + 0.6 * s - 0.8 * out, -300 + 0.8 * s + 0.6 * out];
+  const widened = (walkways: Road[], extra: Partial<Road> = {}, turned = false) => {
+    const line = [place(0, 0), place(0, 0), place(100, 0)];
+    const street = road("secondary", turned ? line.reverse() : line, { parking: { left: lane, right: lane }, ...extra });
+    return [widenForParked([street, ...walkways]), street.width];
+  };
+  const along = (out: number, extra: Partial<Road> = {}, from = -20, to = 120) => road("footway", [place(from, out), place(to, out)], { width: 2, ...extra });
+  assert.deepEqual(widened([along(-6.128), along(9)]), [1, 10.25]);
+  assert.deepEqual(widened([along(-9), along(6.128)], {}, true), [1, 10.25]);
+  assert.deepEqual(widened([along(-6), along(9)], { bridge: true }), [0, 8]);
+  assert.deepEqual(widened([along(-6), along(9)], { tunnel: true }), [0, 8]);
+  assert.deepEqual(widened([along(-6), along(9, { bridge: true })]), [0, 8]);
+  assert.deepEqual(widened([along(-6), along(9, { tunnel: true })]), [0, 8]);
+  assert.deepEqual(widened([along(-6), along(9, {}, 130, 200)]), [0, 8]);
+  assert.deepEqual(widened([along(-6), road("footway", [place(40, 9), place(60, 20)], { width: 2 })]), [0, 8]);
+  assert.deepEqual(widened([along(-6.006), road("footway", [place(40, 9), place(60, 10)], { width: 2 })]), [1, 10.01]);
+});
+
+test("cars parked at an angle take their own width", () => {
+  assert.equal(widthOf({ parking: { left: { kind: "lane", orientation: "diagonal" } }, oneway: 1, lanes: 2 }), 11.9);
+});
