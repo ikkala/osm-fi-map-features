@@ -155,3 +155,73 @@ test("a request the network fails is made again, an error of another kind is not
   );
   assert.equal(always, 4);
 });
+
+const answering = (t: TestContext, answer: (url: string, init?: RequestInit) => Response) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const asked: [string, RequestInit | undefined][] = [];
+  t.mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+    asked.push([url, init]);
+    return answer(url, init);
+  });
+  return asked;
+};
+
+test("a sheet is asked for by its name with the key, and the job's LAZ file downloaded once it is done", async (t) => {
+  let polls = 0;
+  let starts = 0;
+  const asked = answering(t, (url, init) => {
+    if (init?.method === "POST") {
+      return starts++ === 0 ? new Response("busy", { status: 503 }) : (jobAnswer(init) ?? Response.error());
+    }
+    if (url.endsWith("/job")) {
+      return Response.json({ status: ["accepted", "running", "successful"][polls++] });
+    }
+    return url.endsWith("/results")
+      ? Response.json({ results: [{ path: "https://example.com/readme.txt" }, { path: "https://example.com/sheet.laz" }] })
+      : new Response("LASF");
+  });
+  const result = await afterWaits(t, fetchLaserSheet("M4212G1", "key"));
+  assert.ok(result.status === "fulfilled" && new TextDecoder().decode(result.value) === "LASF", String(result.status));
+  assert.equal(polls, 3);
+  assert.equal(starts, 2);
+  assert.match(String(asked[0]?.[1]?.body), /"mapSheetInput":\["M4212G1"\]/);
+  const authorization = `Basic ${Buffer.from("key:").toString("base64")}`;
+  assert.ok(asked.every(([url, init]) => !url.includes("key") && (init?.headers as Record<string, string>).authorization === authorization));
+  assert.equal(asked.at(-1)?.[0], "https://example.com/sheet.laz");
+});
+
+test("a sheet the service has no data for is none, and a job failing or not started tells why", async (t) => {
+  let message = "data not found for the sheet";
+  let started = true;
+  answering(t, (_, init) => (init?.method === "POST" ? (started ? (jobAnswer(init) ?? Response.error()) : Response.json({ detail: "bad key" }, { status: 401 })) : Response.json({ status: "failed", message })));
+  assert.deepEqual(await afterWaits(t, fetchLaserSheet("M4212G1", "-")), { status: "fulfilled", value: undefined });
+  message = "out of disk";
+  const failed = await afterWaits(t, fetchLaserSheet("M4212G1", "-"));
+  assert.match(String(failed.status === "rejected" && failed.reason), /job for M4212G1 ended failed: out of disk/);
+  started = false;
+  const refused = await afterWaits(t, fetchLaserSheet("M4212G1", "-"));
+  assert.match(String(refused.status === "rejected" && refused.reason), /request for M4212G1 failed \(401\): .*bad key/);
+});
+
+test("a download is asked again from a busy server, fails on a refusal, and cannot go on from one that sends it all again", async (t) => {
+  let busy = 2;
+  answering(t, () => (busy-- > 0 ? new Response("busy", { status: 502 }) : new Response("here")));
+  const got = await afterWaits(t, download("https://example.com/a.laz", {}, "a download"));
+  assert.equal(got.status === "fulfilled" && new TextDecoder().decode(got.value), "here");
+  t.mock.method(globalThis, "fetch", async () => new Response("gone", { status: 404 }));
+  await assert.rejects(download("https://example.com/a.laz", {}, "a download"), /a download failed \(404\): gone/);
+  t.mock.method(globalThis, "fetch", async () => new Response("half", { headers: { "content-length": "8" } }));
+  await assert.rejects(download("https://example.com/a.laz", {}, "a download"), /cut off at 4 bytes and cannot go on \(200\): 4 of 8 bytes/);
+});
+
+test("roofs cached by another version of the computation, or asked to be fetched again, are fetched", async (t) => {
+  const outline: Polygon = { outer: [[327000, 6822000], [327020, 6822000], [327020, 6822010], [327000, 6822010]], holes: [] };
+  const key = `mml-laser-roofs-${mapSheet(327010, 6822005)}.json`;
+  t.mock.method(globalThis, "fetch", () => Promise.reject(new Error("no network")));
+  const fetched = async (version: number, refresh: boolean) => {
+    const cache = memoryCache();
+    await cache.put(key, JSON.stringify({ version, roofs: { [outlineKey(outline)]: 104 } }));
+    return (await fetchLaserRoofs([outline], { cache, refresh, apiKey: "-" })).failedSheets;
+  };
+  assert.deepEqual([await fetched(5, false), await fetched(4, false), await fetched(5, true)], [0, 1, 1]);
+});
