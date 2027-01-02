@@ -4,7 +4,7 @@ import type { Point } from "./geometry.ts";
 import type { BridgeDeck, BridgeOutline, Rail, Road } from "./osm.ts";
 import { firstOf, itemAt, lastOf, pairsOf } from "./sequences.ts";
 import { defined } from "./testing.ts";
-import { leastDecks, lowerUnderBridges } from "./underbridges.ts";
+import { leastDecks, lowerUnderBridges, tramBedCeiling } from "./underbridges.ts";
 import { DECK_EDGE_M, DECK_THICKNESS_M, FIXED_COVER_CLEARANCE_M, GRADE, RAIL_WIDTH_M } from "./ways.ts";
 
 function road(osm: string, line: Point[], extra: Partial<Road> = {}): Road {
@@ -223,4 +223,33 @@ test("a way of a group whose cut is left out does not cost another way of the gr
   assert.equal(lowerUnderBridges(ways, [deck, other], [], () => 98), 1);
   assert.ok(ways.some((w) => w.osm === "w2" && w.floor));
   assert.ok(ways.filter((w) => w.osm === "w3" && w.floor).every((w) => w.line.every(([e]) => e < 40)));
+});
+
+test("leastDecks: nothing under a boardwalk, of a tunnel or of the bridge's own layer raises a deck, and of two ways the higher one's need counts", () => {
+  const way = road("w2", [[0, -60], [0, 60]], { clearance: 5 });
+  const needs = (deck: Road, under: Road, heightAt = () => 98 as number | undefined) => leastDecks([deck, under], heightAt).get(deck);
+  assert.ok(needs(bridge(), way));
+  assert.equal(needs({ ...bridge(), boardwalk: true }, way), undefined);
+  assert.equal(needs(bridge(), { ...way, tunnel: true }), undefined);
+  assert.equal(needs(bridge(), { ...way, layer: 1 }), undefined);
+  assert.ok(needs({ ...bridge(), layer: 2 }, { ...way, layer: 1 }));
+  assert.equal(needs(bridge(), way, () => undefined), undefined);
+  const lower = road("w3", [[2, -60], [2, 60]], { clearance: 3 });
+  const both = leastDecks([bridge(), way, lower], () => 98).values().next().value ?? [];
+  assert.equal(Math.max(...both.map(({ h }) => h)), 98 + 5 + DECK_THICKNESS_M);
+  const long = leastDecks([road("w1", [[-30, 40], [0, 40], [30, 40]], { layer: 1, bridge: true }), way], () => 98).values().next().value ?? [];
+  assert.ok(long.length > 5 && long.every(({ p }) => p[1] === 40));
+});
+
+test("a tramway's bed is held under a deck over it, but not by a tramway's own bridge, nor dug absurdly deep for one", () => {
+  const at = (deck: number, kind: string, p: Point = [0, 0], layer = 0, ground: number | null = 100) =>
+    tramBedCeiling([{ osm: "w1", kind, layer: 1, bridge: true, tunnel: false, line: [[-30, 0], [30, 0]], width: 6, deck: [deck, deck] } as Road], [], () => ground ?? undefined)(p, layer);
+  const under = DECK_THICKNESS_M + FIXED_COVER_CLEARANCE_M.trams;
+  assert.equal(at(104, "primary"), 104 - under);
+  assert.equal(at(104, "tram"), undefined);
+  assert.equal(at(104, "primary", [0, 40]), undefined);
+  assert.equal(at(104, "primary", [0, 0], 1), undefined);
+  assert.equal(at(104, "primary", [0, 0], 0, null), undefined);
+  assert.equal(at(97 + under, "primary"), 97);
+  assert.equal(at(96.9 + under, "primary"), undefined);
 });
