@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { memoryCache } from "./cache.ts";
 import type { Point } from "./geometry.ts";
 import { estimatedLevels, truthy, type Building, type BuildingUse } from "./osm.ts";
-import { applyRegister, parseBuildingRegister, type RegisterBuilding } from "./buildingRegister.ts";
+import { applyRegister, fetchBuildingRegister, parseBuildingRegister, type RegisterBuilding } from "./buildingRegister.ts";
 import { firstOf } from "./sequences.ts";
-import { without } from "./testing.ts";
+import { defined, without } from "./testing.ts";
 
 function square(x: number, size: number, extra: Partial<Building> = {}): Building {
   const outer: Point[] = [[x, 0], [x + size, 0], [x + size, size], [x, size]];
@@ -191,4 +192,113 @@ test("applyRegister gives the storeys its count leaves out to a guessed roof, or
   assert.deepEqual([gabled.levels, gabled.roofLevels, gabled.roofHeight, gabled.height], [1, 1, 3, 6]);
   assert.deepEqual([flat.levels, flat.height], [3, 9]);
   assert.deepEqual([counted.levels, counted.height, elsewhere.levels, elsewhere.height], [2, 6, 1, 3]);
+});
+
+const box = { south: 61, west: 23, north: 62, east: 24 };
+const registerPage = (longitudes: number[], next?: string) => ({
+  features: longitudes.map((longitude) => ({ geometry: { type: "Point", coordinates: [longitude, 61.5] }, properties: {} })),
+  links: [{ rel: "self", href: "https://example.invalid/self" }, ...(next ? [{ rel: "next", href: next }] : [])],
+});
+
+test("fetchBuildingRegister follows the pages, keeps those in the box and asks once", async (t) => {
+  const asked: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    asked.push(url);
+    return new Response(JSON.stringify(asked.length === 1 ? registerPage([23.5, 25], "https://example.invalid/2") : registerPage([23.6])));
+  });
+  const options = { cache: memoryCache(), refresh: false };
+  const first = await fetchBuildingRegister(box, options);
+  assert.deepEqual([first.buildings.map((b) => b.longitude), first.cached], [[23.5, 23.6], false]);
+  assert.match(defined(asked[0]), /bbox=23%2C61%2C24%2C62/);
+  assert.equal(asked[1], "https://example.invalid/2");
+  const again = await fetchBuildingRegister(box, options);
+  assert.deepEqual([again.buildings, again.cached, asked.length], [first.buildings, true, 2]);
+  await fetchBuildingRegister(box, { ...options, refresh: true });
+  assert.equal(asked.length, 3);
+});
+
+test("fetchBuildingRegister fails on an error, on what is not JSON and on too many pages, keeping none of them", async (t) => {
+  let answer = new Response("{}", { status: 500 });
+  t.mock.method(globalThis, "fetch", async () => answer.clone());
+  const options = { cache: memoryCache(), refresh: false };
+  await assert.rejects(fetchBuildingRegister(box, options), /500/);
+  answer = new Response("<ExceptionReport/>");
+  await assert.rejects(fetchBuildingRegister(box, options), /ExceptionReport/);
+  answer = new Response(JSON.stringify(registerPage([23.5], "https://example.invalid/again")));
+  await assert.rejects(fetchBuildingRegister(box, { cache: memoryCache(), refresh: false }), /more than/);
+});
+
+test("parseBuildingRegister takes no storeys, area or year from what cannot be one", () => {
+  const parsed = parseBuildingRegister({
+    features: [
+      { geometry: { type: "Point", coordinates: [23, 61] }, properties: { kerrosluku: 0, kokonaisala: 0, valmistumispaivamaara: "1699-05-01Z" } },
+      { geometry: { type: "Point", coordinates: [23, 61] }, properties: { valmistumispaivamaara: "1700-05-01Z" } },
+      { geometry: { type: "Point", coordinates: [23, 61] }, properties: { valmistumispaivamaara: "built 1950-05-01" } },
+    ],
+  });
+  assert.deepEqual(parsed.map(({ floors, area, year }) => [floors, area, year]), [[undefined, undefined, undefined], [undefined, undefined, 1700], [undefined, undefined, undefined]]);
+});
+
+const inOutlines = (buildings: Building[], register: RegisterBuilding[]) => applyRegister(buildings, register, (r) => [r.longitude, r.latitude]);
+
+test("applyRegister takes a point as its building's only inside the outline", () => {
+  const triangle = square(0, 10);
+  triangle.polygon.outer = [[0, 0], [10, 0], [0, 10]];
+  assert.equal(inOutlines([triangle], [{ longitude: 8, latitude: 8 }]).unmatched, 1);
+});
+
+test("a floor area with no storey count says nothing of where the building is", () => {
+  assert.equal(inOutlines([square(0, 10)], [{ longitude: 5, latitude: 5, area: 500 }]).elsewhere, 0);
+});
+
+test("applyRegister counts the storeys left out only from half a storey up, and not many times over", () => {
+  const storeys = (area: number, extra: Partial<Building> = {}) => {
+    const b = square(0, 10, extra);
+    inOutlines([b], [{ longitude: 5, latitude: 5, floors: 2, area }]);
+    return [b.levels, b.roofLevels, b.height];
+  };
+  assert.deepEqual(storeys(249), [2, undefined, 6]);
+  assert.deepEqual(storeys(250), [3, undefined, 9]);
+  assert.deepEqual(storeys(590), [6, undefined, 18]);
+  assert.deepEqual(storeys(600), [2, undefined, 6]);
+  assert.deepEqual(storeys(400, { roofShape: "gabled", roofHeight: 2, roofHeightEstimated: true }), [2, 1, 9]);
+  assert.deepEqual(storeys(400, { roofShape: "gabled", roofHeight: 2 }), [2, undefined, 8]);
+});
+
+test("a raised building is a storey high at least, and its ground storeys unsaid", () => {
+  const raised = square(0, 10, { minHeight: 9 });
+  inOutlines([raised], [{ longitude: 5, latitude: 5, floors: 1 }]);
+  assert.deepEqual([raised.height, raised.levels], [12, undefined]);
+});
+
+test("applyRegister lends from the longest wall's neighbour, rooms' use to a large enough outline only", () => {
+  const outline = (outer: Point[], osm: string): Building => ({ ...square(0, 1), osm, polygon: { outer, holes: [] } });
+  const west = outline([[0, 0], [10, 0], [10, 4], [10, 10], [0, 10]], "west");
+  const east = outline([[20, 0], [30, 0], [30, 10], [20, 10], [20, 4]], "east");
+  const between = (southEnd: number) => outline([[10, 0], [20, southEnd], [20, 4], [20, 10], [10, 10], [10, 4]], "between");
+  const register: RegisterBuilding[] = [
+    { longitude: 5, latitude: 5, use: "public" },
+    { longitude: 25, latitude: 5, use: "work", frame: "steel" },
+  ];
+  const longer = between(0);
+  longer.polygon.outer = [[10, 0], [20, 0], [20, 4], [20, 10], [10, 4]];
+  inOutlines([west, east, longer], register);
+  assert.deepEqual([longer.use, longer.frameMaterial], ["work", "steel"]);
+  const porch = outline([[10, 0], [13.9, 0], [13.9, 10], [10, 10], [10, 4]], "porch");
+  assert.equal(inOutlines([west, porch], register).adjoined, 0);
+  const room = outline([[10, 0], [14, 0], [14, 10], [10, 10], [10, 4]], "room");
+  assert.equal(inOutlines([west, room], register).adjoined, 1);
+  const own = { ...between(0), frameMaterial: "wood" };
+  inOutlines([east, own], register);
+  assert.equal(own.frameMaterial, "wood");
+});
+
+test("a yard is no floor area, and one register building spans those joined at a point", () => {
+  const yard = square(0, 20);
+  yard.polygon.holes = [[[5, 5], [15, 5], [15, 15], [5, 15]]];
+  inOutlines([yard], [{ longitude: 2, latitude: 2, floors: 1, area: 600 }]);
+  assert.equal(yard.levels, 2);
+  const first = square(0, 10);
+  inOutlines([first, square(10, 10)], [{ longitude: 5, latitude: 5, floors: 1, area: 200 }]);
+  assert.equal(first.levels, 1);
 });
