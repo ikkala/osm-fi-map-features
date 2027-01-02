@@ -159,3 +159,40 @@ test("fairways are the open ways of fairways and recommended tracks, with their 
   assert.equal(speedKmh("slow"), undefined);
   assert.equal(speedKmh(undefined), undefined);
 });
+
+const moored = (osm: string, x: number, y: number, towards: number): Pier => ({ osm, line: [[x, y], [x, y + towards]], width: 2, mooring: "yes" });
+
+test("a fairway of one point, one not a way, one dried up or closed to boats is none, and its speed's unit is known", () => {
+  const origin = { latitude: 61.5, longitude: 23.75 };
+  const geometry = [{ lat: 61.5, lon: 23.75 }, { lat: 61.501, lon: 23.75 }];
+  const way = (tags: Record<string, string>, extra = {}) => ({ type: "way" as const, id: 1, tags: { waterway: "fairway", ...tags }, geometry, ...extra });
+  assert.equal(parseFairways([way({})], origin).length, 1);
+  const none = [way({ boat: "no" }), way({ intermittent: "yes" }), way({}, { geometry: geometry.slice(0, 1) }), { type: "node" as const, id: 2, lat: 61.5, lon: 23.75, tags: { waterway: "fairway" } }];
+  assert.deepEqual(parseFairways(none, origin), []);
+  assert.deepEqual(["10 km/h", "10 kmh", "10 kn", " 6 KNOTS ", "10 furlongs", "about 10"].map(speedKmh), [10, 10, 18.5, 11.1, undefined, undefined]);
+});
+
+test("a strait too narrow for the grid is crossed by a straight path, and moored boats part it", () => {
+  const water: Polygon[] = [square(0, 0, 1000, 1000), square(1000, 494, 1600, 506), square(1600, 0, 2600, 1000)].map((outer) => ({ outer, holes: [] }));
+  const piers = [moored("w1", 500, 0, 30), moored("w2", 2100, 0, 30)];
+  const routes = waterRoutes(water, [], { piers }, inMap, over);
+  assert.ok(connected(routes, "w1", "w2"));
+  assert.ok(routes.edges.some((edge) => Math.abs(nodeAt(routes, edge.b)[0] - nodeAt(routes, edge.a)[0]) > 400));
+  const raft = { osm: "w3", line: [[1300, 490], [1300, 510]] as Point[] };
+  assert.ok(!connected(waterRoutes(water, [], { piers, moorings: [raft] }, inMap, over), "w1", "w2"));
+});
+
+test("a harbour's piers have one entry, and one with no open water near it is left out", () => {
+  const pond: Polygon = { outer: square(0, 0, 1000, 1000), holes: [] };
+  const harbour = { osm: "n1", name: "Satama" };
+  const piers: Pier[] = [
+    { ...moored("w1", 300, 0, 30), harbour },
+    { ...moored("w2", 340, 0, 30), harbour },
+    moored("w3", 500, 3000, 30),
+    { ...moored("w4", 700, 0, 30), mooring: "no" },
+  ];
+  const routes = waterRoutes([pond], [], { piers }, inMap, over);
+  assert.deepEqual(Object.keys(routes.harbours), ["n1"]);
+  assert.equal(routes.harbours.n1?.name, "Satama");
+  assert.ok(Math.abs(nodeAt(routes, entryOf(routes, "n1"))[0] - 320) < 20);
+});
