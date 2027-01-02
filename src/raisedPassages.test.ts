@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Building } from "./osm.ts";
+import type { Building, Opening, PassageRoom } from "./osm.ts";
+import type { Point } from "./geometry.ts";
 import { openPassages } from "./passages.ts";
 import { matchOpeningsToRooms, raisePassagesUpSlopes, raisePassages } from "./raisedPassages.ts";
 
@@ -129,4 +130,62 @@ test("steps down out of a building leave its wall whole over the door at their f
   openPassages([overTunnel], [{ line: [[-3, 0], [15, 0]], width: 2, height: 0 }]);
   raisePassagesUpSlopes([overTunnel], heightAt);
   assert.ok(overTunnel.passages?.length === 2 && overTunnel.passages.every((o) => o.ground === undefined && o.height === 0));
+});
+
+const [west, south] = [700, -400];
+const across = (x: number): [Point, Point] => [[west + x, south + 1], [west + x, south - 1]];
+const opening = (x: number, extra: { height?: number; ground?: number } = {}) => ({ from: across(x)[0], to: across(x)[1], height: 3, ...extra });
+const room = (xs: number[], extra: Partial<PassageRoom> = {}): PassageRoom => ({ sections: xs.map(across), height: 3, closed: [false, false], walls: [], ...extra });
+const slanting = (rise: number) => (x: number) => 84 + (rise * (x - west)) / 12;
+const decked = (rise: number, from = -1, to = 13) => ({ osm: "w2", kind: "footway", layer: 1, bridge: true, tunnel: false, line: [[west + from, south], [west + to, south]] as Point[], width: 2, deck: [slanting(rise)(west + from), slanting(rise)(west + to)] });
+const rounded = (values: (number | undefined)[]) => values.map((v) => (v === undefined ? v : Math.round(v * 100) / 100));
+
+test("a deck gives an opening and a room their height only where it is under them, and a sloping room one for each stretch", () => {
+  const raised = (rise: number, from?: number, to?: number) => {
+    const building = { ...block(), passages: [opening(0), opening(12)], passageRooms: [room([0, 12])] };
+    raisePassages([building], [decked(rise, from, to)]);
+    return { openings: rounded(building.passages.map((o: Opening) => o.ground)), room: building.passageRooms[0] as PassageRoom };
+  };
+  const steep = raised(1.2);
+  assert.deepEqual(steep.openings, [84, 85.2]);
+  assert.equal(rounded([steep.room.ground])[0], 85.2);
+  assert.deepEqual(rounded(steep.room.grounds ?? []), [84, 84.3, 84.6, 84.9, 85.2]);
+  assert.deepEqual(steep.room.sections.map(([l, r]) => [l[0] - west, l[1] - south, r[1] - south]), [0, 3, 6, 9, 12].map((x) => [x, 1, -1]));
+  const gentle = raised(0.2);
+  assert.deepEqual([rounded([gentle.room.ground])[0], gentle.room.grounds, gentle.room.sections.length], [84.2, undefined, 2]);
+  const short = raised(1.2, -1, 6);
+  assert.deepEqual([short.openings[1], short.room.ground], [undefined, undefined]);
+});
+
+test("up a slope, what stands enough over the base or a door far under it is moved, and what has a height is left", () => {
+  const moved = (ground: number, extra: { height?: number; ground?: number } = {}, base: number | undefined = 84) => {
+    const building = { ...block(), base: base as number, passages: [opening(0, extra)] };
+    const count = raisePassagesUpSlopes([building], () => ground);
+    return [count, building.passages[0]?.ground];
+  };
+  assert.deepEqual(moved(84.3), [1, 84.3]);
+  assert.deepEqual(moved(84.1), [0, undefined]);
+  assert.deepEqual(moved(82.4), [1, 82.4]);
+  assert.deepEqual(moved(83), [0, undefined]);
+  assert.deepEqual(moved(82.4, { height: 0 }), [0, undefined]);
+  assert.deepEqual(moved(86, { ground: 85 }), [0, 85]);
+  const baseless = { ...block(), passages: [opening(0)], passageRooms: [room([0, 12])] };
+  delete (baseless as Building).base;
+  assert.equal(raisePassagesUpSlopes([baseless], () => 90), 0);
+});
+
+test("a room only partly over known ground stands at the highest of it, with no slope of its own", () => {
+  const building = { ...block(), passageRooms: [room([0, 12])] };
+  assert.equal(raisePassagesUpSlopes([building], (e) => (e > west + 7 ? undefined : slanting(2.4)(e))), 1);
+  assert.deepEqual([rounded([building.passageRooms[0]?.ground])[0], building.passageRooms[0]?.grounds], [85.2, undefined]);
+});
+
+test("ceilings are matched on from room to room, and an opening reaches up only a strip's height", () => {
+  const building = { ...block(), passages: [opening(0), { from: across(8)[1], to: across(8)[0], height: 3 }], passageRooms: [room([0, 4]), room([4, 8]), room([8, 12], { ground: 85 })] };
+  matchOpeningsToRooms([building]);
+  assert.deepEqual(building.passageRooms.map((r) => (r.ground ?? 84) + r.height), [88, 88, 88]);
+  assert.deepEqual(building.passages.map((o) => o.height), [4, 4]);
+  const far = { ...block(), passages: [opening(0, { ground: 80 })], passageRooms: [room([0, 4])] };
+  matchOpeningsToRooms([far]);
+  assert.equal(far.passages[0]?.height, 3);
 });
