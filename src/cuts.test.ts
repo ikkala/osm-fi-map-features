@@ -216,8 +216,14 @@ test("a way starting over a tunnel starts as a bridge, and bridges and ways with
   const features = mapped([starting, bridge], [tram]);
   assert.deepEqual(coverCutTunnels(features, cut), { tunnels: 1, crossings: 1 });
   assert.deepEqual(features.roads.map((r) => [r.osm, r.overLid]), [["w2", true], ["w3", undefined], ["w2", undefined]]);
-  assert.deepEqual([starting.onLid, bridge.onLid], [true, undefined]);
+  assert.deepEqual(features.roads.map((r) => r.onLid), [true, undefined, undefined]);
   assert.ok(firstOf(starting.line)[1] === 0 && lastOf(starting.line)[1] < 20);
+});
+
+test("a way on a lid before it starts over a tunnel is on a lid past the bridge too", () => {
+  const features = mapped([road("w2", [[30, 0], [30, 20]], { onLid: true })], [rail("w1", [[10, 0], [60, 0]], underground)]);
+  coverCutTunnels(features, cut);
+  assert.deepEqual(features.roads.map((r) => [r.overLid, r.onLid]), [[true, true], [undefined, true]]);
 });
 
 test("fitLidsToDecks takes a deck's lower side, whichever way its bridge runs", () => {
