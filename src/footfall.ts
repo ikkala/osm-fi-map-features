@@ -1,6 +1,6 @@
 // People walking and cycling per average day at each point of a way
 import { FINNISH_DEFAULTS_MEASURED_IN_TAMPERE } from "./measuredDefaults.ts";
-import { distanceToSegment, nearestOnSegment, pushTo, type Point } from "./geometry.ts";
+import { distanceToSegment, pushTo, type Point } from "./geometry.ts";
 import { type Building, type Road } from "./osm.ts";
 import { WALKWAYS } from "./ways.ts";
 import { inTunnel } from "./profile.ts";
@@ -166,7 +166,7 @@ function besideSidewalks(road: Road, sidewalks: SegmentGrid): boolean {
       const t = (s + 0.5) / steps;
       const p: Point = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
       samples++;
-      if (sidewalks.nearest(p, reach)) {
+      if (sidewalks.reaches(p, reach)) {
         beside++;
       }
     }
@@ -210,7 +210,7 @@ function drawField(buildings: Building[]): (p: Point) => number {
 
 class SegmentGrid {
   readonly #cell: number;
-  readonly #cells = new Map<string, { road: Road; a: Point; b: Point }[]>();
+  readonly #cells = new Map<string, { a: Point; b: Point }[]>();
 
   constructor(cell: number) {
     this.#cell = cell;
@@ -225,29 +225,23 @@ class SegmentGrid {
         const key = this.#key([a[0] + ((b[0] - a[0]) * s) / steps, a[1] + ((b[1] - a[1]) * s) / steps]);
         if (!seen.has(key)) {
           seen.add(key);
-          pushTo(this.#cells, key, { road, a, b });
+          pushTo(this.#cells, key, { a, b });
         }
       }
     }
   }
 
-  nearest(p: Point, reach: number): { road: Road; at: Point; a: Point; b: Point } | undefined {
-    let best: { road: Road; at: Point; a: Point; b: Point } | undefined;
-    let bestDistance = reach;
+  reaches(p: Point, reach: number): boolean {
     const r = Math.ceil(reach / this.#cell);
     const [i0, j0] = [Math.floor(p[0] / this.#cell), Math.floor(p[1] / this.#cell)];
     for (let i = i0 - r; i <= i0 + r; i++) {
       for (let j = j0 - r; j <= j0 + r; j++) {
-        for (const { road, a, b } of this.#cells.get(`${i},${j}`) ?? []) {
-          const distance = distanceToSegment(p, a, b);
-          if (distance < bestDistance) {
-            bestDistance = distance;
-            best = { road, at: nearestOnSegment(p, a, b), a, b };
-          }
+        if (this.#cells.get(`${i},${j}`)?.some(({ a, b }) => distanceToSegment(p, a, b) < reach)) {
+          return true;
         }
       }
     }
-    return best;
+    return false;
   }
 
   #key(p: Point): string {
