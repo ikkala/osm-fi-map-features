@@ -152,10 +152,7 @@ export function leaveOutOnDecks(features: MapFeatures, heightAt: (e: number, n: 
     leftOut += cuts.length;
     if (barrier.kind === "fence" && barrier.material === "railing") {
       for (const [from, to] of cuts) {
-        const line = between(barrier.line, lengths, from, to);
-        if (line.length >= 2) {
-          pieces.push({ ...barrier, line, onDeck: true });
-        }
+        pieces.push({ ...barrier, line: between(barrier.line, lengths, from, to), onDeck: true });
       }
     }
   }
