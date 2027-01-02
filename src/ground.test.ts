@@ -177,3 +177,78 @@ test("a tile gets the step lines under a building of its own that reaches far pa
   assert.deepEqual(own.groundSteps, [under]);
   assert.deepEqual(beside.groundSteps, [under, farFromBuilding]);
 });
+
+const planeDm = (columns: number, rows: number, step: number, at: (e: number, n: number) => number) =>
+  Array.from({ length: columns * rows }, (_, i) => at((i % columns) * step, Math.floor(i / columns) * step) * 10);
+const close = (actual: number, expected: number, what = "") => assert.ok(Math.abs(actual - expected) < 1e-6, `${what}: ${actual} for ${expected}`);
+
+test("a tile's ground is the grid's between its points, held at its edges beyond them", () => {
+  const twisted = { step: 2, count: 3, values: [10, 20, 30, 40, 60, 80, 70, 100, 130] };
+  const ground = tileGroundAt(twisted);
+  close(ground(0, 0), 1);
+  close(ground(1, 1), 3.25);
+  close(ground(3, 1), 4.75);
+  close(ground(1, 3), 6.75);
+  close(ground(4, 4), 13);
+  close(ground(-3, 2), 4);
+  close(ground(9, 2), 8);
+  close(ground(2, -3), 2);
+  close(ground(2, 9), 10);
+  const oblong = tileGroundAt({ step: 2, count: 0, columns: 4, rows: 2, values: planeDm(4, 2, 2, (e, n) => e + 10 * n) });
+  close(oblong(5, 1), 15);
+  close(oblong(9, 9), 26);
+});
+
+test("a step line running any way has its ground from the point's own side", () => {
+  const along = (e: number, n: number) => 0.6 * e + 0.8 * n;
+  const across = (e: number, n: number) => 0.6 * n - 0.8 * e;
+  const heights = { step: 2, count: 11, values: planeDm(11, 11, 2, (e, n) => across(e, n) + 20) };
+  const line: Point[] = [[3, 4], [3, 4], [12, 16]];
+  const ground = tileGroundAt(heights, [line]);
+  const reach = stepReach(2);
+  for (const t of [2, 7.5, 13]) {
+    const [e, n] = [3 + 0.6 * t, 4 + 0.8 * t];
+    for (const side of [1, -1]) {
+      const [pe, pn] = [e - 0.8 * 0.5 * side, n + 0.6 * 0.5 * side];
+      close(along(pe, pn), along(e, n), "along");
+      close(ground(pe, pn), 20 + side * reach, `${t} ${side}`);
+    }
+  }
+});
+
+test("the nearest of two step lines has the say, up to the grid's edges", () => {
+  const heights = { step: 2, count: 5, values: planeDm(5, 5, 2, (e) => e) };
+  const north = (e: number): Point[] => [[e, -4], [e, 12]];
+  const ground = tileGroundAt(heights, [north(3), north(4.6)]);
+  const reach = stepReach(2);
+  close(ground(3.5, 4), 3 + reach);
+  close(ground(4.4, 4), 4.6 - reach);
+  close(tileGroundAt(heights, [north(7.5)])(7.8, 7.8), 8);
+  close(tileGroundAt(heights, [north(0.5)])(0.8, 0.2), 0.5 + reach);
+  const topEdge = tileGroundAt({ step: 2, count: 5, values: planeDm(5, 5, 2, (_, n) => n) }, [[[0, 7], [8, 7]]]);
+  close(topEdge(4, 7.5), 8);
+  close(topEdge(4, 6.5), 7 - reach);
+});
+
+test("stretches of another wall, or with the other side low, start a line of their own", () => {
+  const lines = stepLines([stretch("w1", [0, 0], [1, 0], -1), stretch("w2", [1, 0], [2, 0], -1), stretch("w2", [2, 0], [3, 0], 1)], "high");
+  assert.equal(lines.length, 3);
+});
+
+test("a building reaching past any side of its tile gets the step lines under it", () => {
+  const building = (outer: Point[]): Building => ({ osm: "w1", kind: "yes", part: false, hasParts: false, height: 10, minHeight: 0, polygon: { outer, holes: [] } });
+  const empty = { roads: [], rails: [], areas: [], trees: [], lamps: [], crossings: [], signals: [], gates: [], barriers: [], playEquipment: [], bridgeDecks: [] };
+  const reaching: [Point, Point][] = [[[-50, 40], [20, 60]], [[80, 40], [150, 60]], [[40, -50], [60, 20]], [[40, 80], [60, 150]]];
+  for (const [[x0, y0], [x1, y1]] of reaching) {
+    const tile: Tile = { x: 0, y: 0, ...empty, buildings: [building([[x0, y0], [x1, y0], [x1, y1], [x0, y1]])] };
+    const out: Point = [x0 < 0 ? -40 : x1 > 100 ? 140 : 50, y0 < 0 ? -40 : y1 > 100 ? 140 : 50];
+    const line: Point[] = [[out[0] - 1, out[1]], [out[0] + 1, out[1]]];
+    cutGroundSteps(new Map([["0_0", tile]]), [line], 100);
+    assert.deepEqual(tile.groundSteps, [line], `at ${out}`);
+  }
+});
+
+test("a wall standing at a slant keeps its stretches' line", () => {
+  const lines = stepLines([stretch("w1", [10, 20], [13, 24], -1), stretch("w1", [13, 24], [16, 28], -1)], "high", [[[10, 20], [13, 24]]]);
+  assert.deepEqual(lines, [[[10, 20], [13, 24]]]);
+});
