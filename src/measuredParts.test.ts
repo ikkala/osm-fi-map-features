@@ -146,3 +146,38 @@ test("an outline whose parts reach nowhere near its storeys, but for a rim of th
   assert.equal(splitByMeasuredParts([outline({ levels: 12 })], [part(0, 34, 6), part(34, 6, 36)]).split, 1);
   assert.equal(splitByMeasuredParts([without(outline(), "levels")], [part(0, 20, 5), part(20, 20, 11)]).split, 1);
 });
+
+const halves = () => [part(0, 20, 6), part(20, 20, 22)];
+const splits = (b: Building, roads: Road[] = [], parts = halves()) => splitByMeasuredParts([b], parts, roads).split;
+const way = (line: Point[], extra: Partial<Road> = {}): Road => ({ osm: "w9", kind: "service", width: 4, layer: 0, bridge: false, tunnel: false, line, ...extra });
+
+test("only a tunnel reaches past its line, its half width and a metre, and a way run through a passage is no tunnel", () => {
+  assert.equal(splits(outline(), [way([[-5, -2.9], [50, -2.9]], { tunnel: true })]), 0);
+  assert.equal(splits(outline(), [way([[-5, -3.1], [50, -3.1]], { tunnel: true })]), 1);
+  assert.equal(splits(outline(), [way([[-2.9, -9], [-2.9, -2]], { tunnel: true })]), 1);
+  assert.equal(splits(outline(), [way([[-5, -2.9], [50, -2.9]])]), 1);
+  assert.equal(splits(outline(), [way([[-5, -2.9], [50, -2.9]], { tunnel: true, passage: true })]), 1);
+  assert.equal(splits(outline(), [way([[-5, -2.9], [50, -2.9]], { tunnel: true, atGrade: true })]), 1);
+  const courtyard: Point[] = rectangle(18, 3, 4, 4);
+  assert.equal(splits(outline({ polygon: { outer: rectangle(0, 0, 40, 10), holes: [courtyard] } }), [way([[19, 5], [21, 5]])]), 1);
+  assert.equal(splits(outline({ polygon: { outer: rectangle(0, 0, 40, 10), holes: [courtyard] } }), [way([[19, 5], [30, 5]])]), 0);
+});
+
+test("a building with a passage or roof faces is not split, and one with no passage in its list is", () => {
+  assert.equal(splits(outline({ passages: [{ from: [0, 4], to: [0, 6], height: 3 }] })), 0);
+  assert.equal(splits(outline({ passages: [] })), 1);
+  assert.equal(splits(outline({ roofFaces: { rings: [], heights: [] } as unknown as NonNullable<Building["roofFaces"]> })), 0);
+});
+
+test("an entrance on a courtyard's wall goes to the part whose courtyard it is on", () => {
+  const b = outline({ polygon: { outer: rectangle(0, 0, 40, 10), holes: [rectangle(25, 4, 6, 2)] }, entrances: [{ at: [28, 4], kind: "yes" }] });
+  const { parts } = splitByMeasuredParts([b], halves());
+  assert.deepEqual(parts.map((p) => [p.height, p.entrances?.length ?? 0]).sort(([x], [y]) => (x ?? 0) - (y ?? 0)), [[6, 0], [22, 1]]);
+});
+
+test("parts a storey and a half apart are one part, their height the larger area's", () => {
+  const { parts } = splitByMeasuredParts([outline()], [part(0, 10, 6), part(10, 5, 7.4), part(15, 25, 24)]);
+  assert.deepEqual(parts.map((p) => [p.height, Math.round(area(p))]), [[6, 150], [24, 250]]);
+  const chained = splitByMeasuredParts([outline()], [part(0, 5, 6), part(5, 10, 7.4), part(15, 5, 8.8), part(20, 20, 24)]);
+  assert.deepEqual(chained.parts.map((p) => Math.round(p.height * 10) / 10), [7.4, 24]);
+});
