@@ -268,14 +268,12 @@ function bridgeOverLids<T extends Way>(ways: T[], tunnels: { way: Way; width: nu
       continue;
     }
     way.line = first.line;
-    if (first.bridge) {
-      way.onLid = true;
-    }
     for (const piece of rest) {
       added.push({ ...way, line: piece.line, ...(piece.bridge && { onLid: true, overLid: true }) });
     }
     // only once the others are copied from it
     if (first.bridge) {
+      way.onLid = true;
       way.overLid = true;
     }
     count += merged.length;
