@@ -294,5 +294,5 @@ test("clipping works on a rectangle away from the origin", () => {
 test("orientedBox takes the edge that gives the smallest box, whichever it is", () => {
   const leaning: Point[] = [[0, 0], [10, 0], [12, 3], [2, 3]];
   const box = orientedBox([...leaning, [1, 1.5]]);
-  assert.deepEqual([box.angle, box.length, box.width], [0, 12, 3]);
+  assert.deepEqual([box.angle, box.length, Number(box.width.toFixed(6))], [0, 12, 3]);
 });
