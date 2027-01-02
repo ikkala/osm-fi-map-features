@@ -138,3 +138,42 @@ test("a point another way has stays in the line, a level crossing on a straight 
   assert.ok(tram.line.some(([e]) => e === 37));
   assert.equal(plain.line.length, 2);
 });
+
+test("only railways and tramways get beds, and a bed is never far under the ground, nor made without any", () => {
+  const disused = rail("w1", [[0, 0], [100, 0]], { kind: "disused" });
+  assert.equal(setTrackBeds([disused], () => 100), 0);
+  assert.equal(setTrackBeds([rail("w1", [[0, 0], [100, 0]])], () => undefined), 0);
+  assert.equal(setTrackBeds([rail("w1", [[0, 0]])], () => 100), 0);
+  const ridge = (e: number) => (Math.abs(e - 100) <= 4 ? 103 : 100);
+  const track = rail("w1", [[0, 0], [100, 0], [200, 0]]);
+  setTrackBeds([track], ridge);
+  const i = track.line.findIndex(([e]) => e === 100);
+  assert.equal(itemAt(defined(track.bed), i), 102.5);
+});
+
+test("a bed starts and ends at the height of a tunnel's floor or a bridge's deck there, and eases to it", () => {
+  const tunnel = rail("w0", [[-40, 0], [0, 0]], { tunnel: true, floor: [90, 96] });
+  const track = rail("w1", [[0, 0], [200, 0]]);
+  setTrackBeds([tunnel, track], () => 100);
+  const bed = defined(track.bed);
+  assert.deepEqual([bed[0], lastOf(bed)], [96, 100]);
+  assert.ok(bed.every((h, i) => h >= 99.5 - 1e-9 || i === 0));
+});
+
+test("tramways meeting end to end are one line whichever way each is drawn and in whatever order they come", () => {
+  const ground = (e: number) => 100 + 2 * Math.sin(e / 40);
+  const whole = rail("w0", [[0, 0], [60, 0], [120, 0], [180, 0]], { kind: "tram" });
+  setTrackBeds([whole], ground);
+  const heightsOf = (rails: Rail[]) => new Map(rails.flatMap((r) => r.line.map(([e], i) => [e, Math.round(itemAt(defined(r.bed), i) * 100) / 100] as const)));
+  const expected = heightsOf([whole]);
+  for (const order of [[0, 1, 2], [2, 0, 1], [1, 2, 0]]) {
+    for (const flipped of [0, 1, 2, 3, 5]) {
+      const pieces = [0, 60, 120].map((e, i) => rail(`w${i + 1}`, flipped & (1 << i) ? [[e + 60, 0], [e, 0]] : [[e, 0], [e + 60, 0]], { kind: "tram" }));
+      assert.equal(setTrackBeds(order.map((i) => itemAt(pieces, i)), ground), 3);
+      for (const [e, h] of heightsOf(pieces)) {
+        const same = expected.get(e);
+        assert.ok(same === undefined || Math.abs(same - h) <= 0.03, `${order} ${flipped} at ${e}: ${h}, ${same}`);
+      }
+    }
+  }
+});
