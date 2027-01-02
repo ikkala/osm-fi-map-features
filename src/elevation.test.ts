@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { elevationAt, mergeGrids, parseAsciiGrid, sampleElevation, toTm35fin } from "./elevation.ts";
+import { test, type TestContext } from "node:test";
+import { memoryCache } from "./cache.ts";
+import { elevationAt, fetchElevation, mergeGrids, parseAsciiGrid, sampleElevation, toTm35fin } from "./elevation.ts";
 import { LocalProjection } from "./projection.ts";
 import { latticeProjection, tileHeights } from "./tiles.ts";
 
@@ -103,4 +104,91 @@ test("elevationAt takes a point between two pieces' grids from the one with cell
 test("parseAsciiGrid refuses a text that ends in its header", () => {
   assert.throws(() => parseAsciiGrid("Not found"), /not an ASCII grid/);
   assert.throws(() => parseAsciiGrid("ncols 3\nnrows 2"), /not an ASCII grid/);
+});
+
+test("parseAsciiGrid reads negative, long, exponential and unread heights as numbers, whatever the line ends and header's case", () => {
+  const grid = parseAsciiGrid("NCOLS 3\r\nNROWS 2\r\nXLLCENTER 1001\r\nYLLCENTER 5001\r\nCELLSIZE 2\r\n-1.5 -20 109.90000000000000001\r\n1.5e2 x 7.\r\n");
+  assert.deepEqual([grid.west, grid.south, grid.noData], [1000, 5000, undefined]);
+  assert.deepEqual([...grid.values], [...new Float32Array([-1.5, -20, 109.9, 150, Number.NaN, 7])]);
+});
+
+test("parseAsciiGrid refuses a grid with too few or many heights, or no size or corner", () => {
+  const header = "ncols 2\nnrows 1\nxllcorner 0\nyllcorner 0\ncellsize 2\n";
+  assert.throws(() => parseAsciiGrid(`${header}1\n`), /has 1 values/);
+  assert.throws(() => parseAsciiGrid(`${header}1 2 3\n`), /has 3 values/);
+  for (const missing of ["ncols", "nrows", "cellsize"]) {
+    assert.throws(() => parseAsciiGrid(`${header}1 2\n`.replace(new RegExp(`${missing} .*\n`), "")), /not an ASCII grid/);
+  }
+  for (const missing of ["xllcorner", "yllcorner"]) {
+    assert.throws(() => parseAsciiGrid(`${header}1 2\n`.replace(new RegExp(`${missing} .*\n`), "")), /lower left corner/);
+  }
+});
+
+test("sampleElevation reaches the grid's outer edges, and none past any of them", () => {
+  const grid = parseAsciiGrid("ncols 2\nnrows 2\nxllcorner 0\nyllcorner 0\ncellsize 2\n1 2\n3 4\n");
+  assert.deepEqual([sampleElevation(grid, 0, 4), sampleElevation(grid, 4, 4), sampleElevation(grid, 0, 0), sampleElevation(grid, 4, 0)], [1, 2, 3, 4]);
+  for (const [e, n] of [[-0.1, 2], [4.1, 2], [2, -0.1], [2, 4.1]] as const) {
+    assert.equal(sampleElevation(grid, e, n), undefined);
+  }
+});
+
+test("mergeGrids leaves out what of a piece is past the box on any side", () => {
+  const piece = parseAsciiGrid("ncols 3\nnrows 3\nxllcorner -2\nyllcorner -2\ncellsize 2\n1 2 3\n4 5 6\n7 8 9\n");
+  assert.deepEqual([...mergeGrids({ minE: 0, minN: 0, maxE: 2, maxN: 2 }, 2, [piece]).values], [5]);
+});
+
+function wcs(t: TestContext) {
+  const asked: { box: number[]; authorization: string | null; url: URL }[] = [];
+  t.mock.method(globalThis, "fetch", async (input: string, init?: RequestInit) => {
+    const box = [...input.matchAll(/SUBSET=[EN]\((\d+),(\d+)\)/g)].flatMap((m) => [Number(m[1]), Number(m[2])]);
+    asked.push({ box, authorization: new Headers(init?.headers).get("authorization"), url: new URL(input) });
+    const [minE = 0, maxE = 0, minN = 0, maxN = 0] = box;
+    const [cols, rows] = [(maxE - minE) / 2, (maxN - minN) / 2];
+    const row = Array.from({ length: cols }, (_, i) => minE + 2 * i + 1).join(" ");
+    const text = [`ncols ${cols}`, `nrows ${rows}`, `xllcorner ${minE}`, `yllcorner ${minN}`, "cellsize 2", ...Array<string>(rows).fill(row)].join("\n");
+    return new Response(text, { headers: { "content-type": "text/plain;charset=UTF-8" } });
+  });
+  return asked;
+}
+
+test("fetchElevation asks for the whole cells around the box with the key, once unless refreshed", async (t) => {
+  const asked = wcs(t);
+  const options = { apiKey: "secret", cache: memoryCache(), refresh: false };
+  const box = { minE: 1001, minN: 5001, maxE: 1005, maxN: 5003 };
+  const first = await fetchElevation(box, options);
+  assert.deepEqual([first.cached, first.grid.west, first.grid.south, first.grid.cols, first.grid.rows], [false, 1000, 5000, 3, 2]);
+  assert.deepEqual(asked.map((a) => [a.box, a.authorization, a.url.searchParams.get("request")]), [[[1000, 1006, 5000, 5004], `Basic ${btoa("secret:")}`, "GetCoverage"]]);
+  assert.ok(!String(asked[0]?.url).includes("secret"));
+  const again = await fetchElevation(box, options);
+  assert.deepEqual([again.cached, [...again.grid.values], asked.length], [true, [...first.grid.values], 1]);
+  assert.deepEqual([(await fetchElevation(box, { ...options, refresh: true })).cached, asked.length], [false, 2]);
+});
+
+test("fetchElevation puts a box too long for one request together from pieces covering it", async (t) => {
+  const asked = wcs(t);
+  const options = { apiKey: "k", cache: memoryCache(), refresh: false };
+  for (const [long, short] of [["E", "N"], ["N", "E"]] as const) {
+    const box = { minE: 0, minN: 0, maxE: 4, maxN: 4, [`max${long}`]: 12_000, [`max${short}`]: 4 };
+    const { grid, cached } = await fetchElevation(box, options);
+    assert.equal(cached, false);
+    assert.deepEqual([grid.cols * 2, grid.rows * 2], [box.maxE, box.maxN]);
+    assert.ok(grid.values.every((v) => !Number.isNaN(v)));
+    assert.equal(sampleElevation(grid, box.maxE - 1, box.maxN - 1), box.maxE - 1);
+  }
+  assert.equal(asked.length, 4);
+  assert.equal((await fetchElevation({ minE: 0, minN: 0, maxE: 12_000, maxN: 4 }, options)).cached, true);
+  assert.equal((await fetchElevation({ minE: 0, minN: 0, maxE: 10_000, maxN: 4 }, options)).grid.cols, 5000);
+  assert.equal(asked.length, 5);
+});
+
+test("fetchElevation fails on an error and on an answer that is no grid, and keeps neither", async (t) => {
+  let answer = () => new Response("no such key", { status: 401, headers: { "content-type": "text/plain" } });
+  t.mock.method(globalThis, "fetch", async () => answer());
+  const options = { apiKey: "k", cache: memoryCache(), refresh: false };
+  const box = { minE: 0, minN: 0, maxE: 2, maxN: 2 };
+  await assert.rejects(fetchElevation(box, options), /401.*no such key/);
+  answer = () => new Response("<ExceptionReport/>", { headers: { "content-type": "text/xml" } });
+  await assert.rejects(fetchElevation(box, options), /request failed \(200\)/);
+  answer = () => new Response("ncols 1\nnrows 1\nxllcorner 0\nyllcorner 0\ncellsize 2\n5\n", { headers: { "content-type": "text/plain" } });
+  assert.deepEqual([(await fetchElevation(box, options)).cached, (await fetchElevation(box, options)).cached], [false, true]);
 });
