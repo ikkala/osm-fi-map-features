@@ -283,3 +283,16 @@ test("lines cross where they meet, and a wall opens as wide as the slant needs, 
     assert.equal(through(p, q), undefined, `${p} to ${q}`);
   }
 });
+
+test("clipping works on a rectangle away from the origin", () => {
+  const tile = { minX: 100, minY: 200, maxX: 110, maxY: 210 };
+  assert.deepEqual(clipPolyline([[104, 190], [104, 220]], tile), [[[104, 200], [104, 210]]]);
+  assert.deepEqual(clipPolyline([[90, 203], [120, 203]], tile), [[[100, 203], [110, 203]]]);
+  assert.equal(polygonArea(defined(clipPolygon({ outer: square(95, 195, 30), holes: [] }, tile))), 100);
+});
+
+test("orientedBox takes the edge that gives the smallest box, whichever it is", () => {
+  const leaning: Point[] = [[0, 0], [10, 0], [12, 3], [2, 3]];
+  const box = orientedBox([...leaning, [1, 1.5]]);
+  assert.deepEqual([box.angle, box.length, box.width], [0, 12, 3]);
+});
