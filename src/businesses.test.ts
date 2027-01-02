@@ -116,3 +116,125 @@ test("placeBusinesses: shops in a shopping centre show only at their own doors",
   assert.equal(inside.front, undefined);
   assert.deepEqual(withDoor.front, { at: [50, 0], toward: 270, entrance: true });
 });
+
+function fronted(point: Point, buildings: Building[], roads: Road[] = []) {
+  const business = shop("n1", point);
+  placeBusinesses(buildings, [business], roads);
+  return business.front && { at: business.front.at.map((v) => Math.round(v * 100) / 100), toward: Math.round(business.front.toward) };
+}
+
+const homeOf = (point: Point, buildings: Building[], osm = "n1") => {
+  const business = shop(osm, point);
+  const copies = buildings.map((b) => ({ ...b }));
+  placeBusinesses(copies, [business], []);
+  return copies.find((b) => b.businesses)?.osm;
+};
+
+test("parseBusinesses reads every kind of business, with its cuisine, and needs a place for a node", () => {
+  const node = (id: number, tags: Record<string, string>) => ({ type: "node" as const, id, lat: 61.5, lon: 23.7, tags });
+  const parsed = parseBusinesses(
+    [
+      node(1, { tourism: "hotel" }),
+      node(2, { leisure: "sauna" }),
+      node(3, { craft: "tailor" }),
+      node(4, { healthcare: "physiotherapist" }),
+      node(5, { amenity: "cafe", cuisine: "coffee_shop", "brand:wikidata": " Q7 " }),
+      { type: "node", id: 6, lat: 61.5, tags: { shop: "kiosk" } },
+      { type: "node", id: 7, lon: 23.7, tags: { shop: "kiosk" } },
+      { type: "node", id: 8, lat: 61.5, lon: 23.7 },
+    ],
+    { latitude: 61.5, longitude: 23.7 },
+  );
+  assert.deepEqual(parsed.map((b) => b.category), ["tourism", "leisure", "craft", "healthcare", "amenity"]);
+  assert.deepEqual([defined(parsed[4]).cuisine, defined(parsed[4]).brandWikidata], ["coffee_shop", "Q7"]);
+  assert.ok(parsed.slice(0, 4).every((b) => !("cuisine" in b) && !("level" in b)));
+});
+
+test("lowestLevel reads half and two-digit levels, and nothing of other text", () => {
+  assert.deepEqual(["0.5", "-1.5", " 1 - 2 ", "12;10", "10-12.5", "1a", "a1", "1 2"].map(lowestLevel), [0.5, -1.5, 1, 10, 10, undefined, undefined, undefined]);
+});
+
+test("a business goes in the lowest and then smallest building around it, before any it is tagged on but beside", () => {
+  const big = rectangle("big", 0, 0, 40, 40);
+  const small = rectangle("small", 0, 0, 20, 20);
+  const raised = rectangle("raised", 0, 0, 10, 10, { minHeight: 3 });
+  for (const buildings of [[big, small, raised], [raised, small, big]]) {
+    assert.equal(homeOf([5, 5], buildings), "small");
+    assert.equal(homeOf([5, 5], buildings, "big"), "big");
+  }
+  assert.equal(homeOf([50, 5], [big, small], "small"), "small");
+  assert.equal(homeOf([5, 5], [rectangle("roof", 0, 0, 10, 10, { shelter: "roof" })]), undefined);
+});
+
+test("a business by a wall goes in the building with the nearest, a yard's walls too", () => {
+  const left = rectangle("left", 0, 0, 10, 10);
+  const right = rectangle("right", 13, 0, 10, 10);
+  for (const buildings of [[left, right], [right, left]]) {
+    assert.equal(homeOf([11, 5], buildings), "left");
+    assert.equal(homeOf([12, 5], buildings), "right");
+  }
+  assert.equal(homeOf([-2.1, 5], [left]), undefined);
+  const ring = rectangle("ring", 0, 0, 30, 30);
+  ring.polygon.holes = [[[10, 10], [10, 20], [20, 20], [20, 10]]];
+  assert.equal(homeOf([11, 15], [ring]), "ring");
+});
+
+test("a front is on the wall facing a street, whichever side it is, else on the nearest", () => {
+  const house = () => rectangle("h", 0, 0, 30, 20);
+  const point: Point = [6, 8];
+  assert.deepEqual(fronted(point, [house()], [street([[-20, 30], [50, 30]])]), { at: [6, 20], toward: 90 });
+  assert.deepEqual(fronted([22, 8], [house()], [street([[40, -20], [40, 40]])]), { at: [30, 8], toward: 0 });
+  assert.deepEqual(fronted(point, [house()], [street([[-10, -20], [-10, 40]])]), { at: [0, 8], toward: 180 });
+  assert.deepEqual(fronted(point, [house()]), { at: [0, 8], toward: 180 });
+  assert.deepEqual(fronted(point, [house()], [street([[-20, 47], [50, 47]])]), { at: [0, 8], toward: 180 });
+  assert.deepEqual(fronted(point, [house()], [street([[-20, 44], [50, 44]])]), { at: [6, 20], toward: 90 });
+});
+
+test("only a street in the open faces a front: a pedestrian street, not a footway or a tunnel", () => {
+  const house = () => rectangle("h", 0, 0, 30, 20);
+  const north: Point[] = [[-20, 30], [50, 30]];
+  const onStreet = (road: Road) => fronted([6, 8], [house()], [road])?.toward;
+  assert.equal(onStreet(street(north, "pedestrian")), 90);
+  assert.equal(onStreet(street(north, "footway")), 180);
+  assert.equal(onStreet({ ...street(north), tunnel: true }), 180);
+});
+
+test("a front is not on a wall against another building, nor far inside one, but may be on a yard's wall", () => {
+  const house = rectangle("h", 0, 0, 30, 20);
+  const neighbour = rectangle("n", -10, 0, 10, 20);
+  assert.deepEqual(fronted([6, 8], [house, neighbour]), { at: [6, 0], toward: 270 });
+  assert.equal(fronted([21, 30], [rectangle("deep", 0, 0, 42, 60)]), undefined);
+  assert.ok(fronted([19, 30], [rectangle("deep", 0, 0, 42, 60)]));
+  const yard = rectangle("y", 0, 0, 60, 60);
+  yard.polygon.holes = [[[25, 25], [25, 35], [35, 35], [35, 25]]];
+  assert.deepEqual(fronted([23, 30], [yard]), { at: [25, 30], toward: 0 });
+});
+
+test("a front is at a shop's door near it before a main door close by, never at a guessed one", () => {
+  const doors = (...entrances: [Point, string, boolean?][]) => rectangle("h", 0, 0, 40, 20, { entrances: entrances.map(([at, kind, guessed]) => ({ at, kind, ...(guessed && { guessed }) })) });
+  const at = (b: Building) => fronted([10, 2], [b])?.at;
+  assert.deepEqual(at(doors([[12, 0], "main"], [[29, 0], "restaurant"])), [29, 0]);
+  assert.deepEqual(at(doors([[12, 0], "main"], [[31, 0], "shop"])), [12, 0]);
+  assert.deepEqual(at(doors([[17, 0], "yes"])), [17, 0]);
+  assert.deepEqual(at(doors([[19, 0], "main"])), [10, 0]);
+  assert.deepEqual(at(doors([[12, 0], "shop", true])), [10, 0]);
+  assert.deepEqual(at(doors([[12, 0], "staircase"])), [10, 0]);
+  assert.deepEqual(at(doors([[20, 0], "shop"], [[5, 0], "shop"])), [5, 0]);
+});
+
+test("fronts sharing a slanting wall keep apart and off its corners, the one at a door staying", () => {
+  const turn = (x: number, y: number): Point => [100 + 0.8 * x - 0.6 * y, 200 + 0.6 * x + 0.8 * y];
+  const along = (b: Business) => b.front && Math.round((0.8 * (b.front.at[0] - 100) + 0.6 * (b.front.at[1] - 200)) * 100) / 100;
+  const block = (length: number, door: number) => {
+    const b = rectangle("b", 0, 0, 1, 1, { entrances: [{ at: turn(door, 0), kind: "main" }] });
+    b.polygon.outer = [turn(0, 0), turn(length, 0), turn(length, 20), turn(0, 20)];
+    return b;
+  };
+  const [behind, atDoor] = [shop("n1", turn(8, 7)), shop("n2", turn(12, 1))];
+  placeBusinesses([block(24, 12)], [behind, atDoor], []);
+  assert.deepEqual([along(behind), along(atDoor), atDoor.front?.entrance], [2, 12, true]);
+  assert.equal(Math.round(atDoor.front?.toward ?? 0), 307);
+  const crowd = [shop("n3", turn(9, 1)), shop("n4", turn(9, 2)), shop("n5", turn(9, 3))];
+  placeBusinesses([block(14, 9)], crowd, []);
+  assert.deepEqual(crowd.map(along), [9, 3, undefined]);
+});
