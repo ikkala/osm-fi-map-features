@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { byNorthing, parseWorld } from "./testing.ts";
 import { areaKind, type Area, type OverpassResponse, type Rail } from "./osm.ts";
-import { setPlatformTops } from "./platforms.ts";
+import { platformTopAt, setPlatformTops } from "./platforms.ts";
 import { LocalProjection } from "./projection.ts";
 
 const origin = { latitude: 61.5, longitude: 23.75 };
@@ -87,4 +87,32 @@ test("a rising tram stop's platform is nowhere more than 0.4 m over the bed besi
     const bed = e <= 20 ? 100 + 0.01 * e : 100.2 + 0.04 * (e - 20);
     assert.ok(topAt(e) <= bed + 0.4 + 1e-9, `${e}: ${topAt(e)} over ${bed}`);
   }
+});
+
+test("a rising platform rises the same wherever it lies and whichever way it points, and its top is asked for at a place", () => {
+  const [e0, n0] = [3000, -2000];
+  const place = (s: number, across: number): [number, number] => [e0 + 0.6 * s - 0.8 * across, n0 + 0.8 * s + 0.6 * across];
+  const stop: Area = { osm: "w1", kind: "platform", polygon: { outer: [place(0, 1.5), place(30, 1.5), place(30, 4), place(0, 4)], holes: [] } };
+  const tram: Rail = { osm: "w3", kind: "tram", layer: 0, bridge: false, tunnel: false, line: [place(-20, 0), place(70, 0)], bed: [99, 102] };
+  assert.equal(setPlatformTops([stop], () => 100.5, [tram]), 1);
+  for (const s of [0, 7, 30]) {
+    const top = platformTopAt(stop, place(s, 3)) ?? NaN;
+    assert.ok(Math.abs(top - (99 + (s + 20) / 30 + 0.4)) < 0.11, `${s}: ${top}`);
+  }
+  assert.equal(stop.top, Math.min(...(stop.slope?.tops ?? [])));
+  assert.equal(platformTopAt({ osm: "w2", kind: "platform", top: 12, polygon: stop.polygon }, [0, 0]), 12);
+});
+
+test("only a tramway's bed beside the platform lowers it from the ground's median", () => {
+  const polygon = { outer: [[0, 0], [20, 0], [20, 6], [0, 6]] as [number, number][], holes: [] };
+  const uneven = byNorthing((n) => (n < 2 ? 103 : n < 4 ? 101 : 102));
+  const topWith = (rail: Partial<Rail>) => {
+    const area: Area = { osm: "w1", kind: "platform", polygon };
+    setPlatformTops([area], uneven, [{ osm: "w3", kind: "tram", layer: 0, bridge: false, tunnel: false, line: [[0, -2], [20, -2]], bed: [101, 101], ...rail }]);
+    return area.top;
+  };
+  assert.equal(topWith({}), 101.4);
+  assert.equal(topWith({ kind: "rail" }), 102);
+  assert.equal(topWith({ line: [[0, -5], [20, -5]] }), 102);
+  assert.equal(topWith({ line: [[10, -20], [10, -2.5]] }), 101.4);
 });
